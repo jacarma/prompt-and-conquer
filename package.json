@@ -1,0 +1,19 @@
+{
+  "name": "prompt-and-conquer",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.17.1",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @pac/client dev",
+    "build": "pnpm --filter @pac/client build",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.3"
+  }
+}

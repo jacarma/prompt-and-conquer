@@ -1,0 +1,14 @@
+{
+  "name": "@pac/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AG-UI subset + game:* events, and the pure projection from events to world state.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

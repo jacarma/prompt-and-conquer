@@ -1,0 +1,59 @@
+# Prompt & Conquer
+
+Una interfaz tipo RTS (estrategia en tiempo real), pensada para el móvil, para dirigir agentes de IA que trabajan en tus proyectos reales.
+
+Cada proyecto es una partida. Empieza como tierra virgen: montañas, bosques, un río. Cada módulo que construyen los agentes (landing, auth, API…) aparece como un edificio que va creciendo. Cuando un agente necesita una decisión, sale un marcador sobre el mapa y eliges entre unas pocas opciones en segundos. Los incidentes de producción son fuegos que hay que apagar, y lo comercial es territorio por conquistar al otro lado del río.
+
+La idea es sustituir el scroll infinito por algo igual de rápido en los ratos muertos, pero que deje algo útil detrás.
+
+## Estado
+
+Primer esqueleto. El mapa 3D funciona con un **simulador** que hace de backend de agentes. Todavía no hay agentes reales.
+
+## Arquitectura
+
+```
+ backend de agentes            protocolo                       cliente (PWA)
+ ┌──────────────────┐   eventos AG-UI + game:*   ┌───────────────────────────────┐
+ │ simulador (hoy)  │ ─────────────────────────► │ store: reduce(estado, evento) │
+ │ OpenClaw (luego) │ ◄───────────────────────── │ World3D (Three.js) + overlay  │
+ └──────────────────┘   resume (respuestas)      │ tarjeta de decisión           │
+                                                 └───────────────────────────────┘
+```
+
+- **`packages/protocol`**: el contrato. Un subconjunto de [AG-UI](https://docs.ag-ui.com) (runs, interrupciones con `responseSchema`, eventos `CUSTOM`), los eventos de juego `game:*` y `reduce()`, una proyección pura de eventos a `WorldState`. Si el mapa muestra algo, es porque hay un evento detrás.
+- **`packages/simulator`**: escenarios guionizados que hablan AG-UI igual que lo haría un backend real. Las ejecuciones terminan con interrupciones y solo continúan cuando llega el `resume`. `firstWeek` construye la base, pregunta por el login, descubre una comunidad y provoca un incendio en producción.
+- **`apps/client`**: PWA con Vite y Three.js. Cámara ortográfica en 3/4, render bajo demanda (se para del todo tras 12 s sin actividad), terreno estático fusionado por material y overlays en HTML.
+
+### Decisiones de diseño
+
+- **El estado del mundo es una proyección de eventos.** El cliente no inventa nada: si no hay evento, no hay edificio, fuego ni marcador.
+- **Las decisiones son interrupciones estándar de AG-UI** (`reason: "input_required"`). Las opciones van como `enum` en el `responseSchema` (para cualquier cliente AG-UI) y con etiquetas en `metadata["game:options"]` (para este juego). Ver `decisionInterrupt()`.
+- **No hay respuestas parciales.** AG-UI exige contestar todas las interrupciones abiertas de una ejecución a la vez. `answer()` guarda las respuestas hasta tenerlas todas y solo entonces devuelve el `ResumeInput`.
+- **Nada sale hacia fuera sin aprobación.** Las acciones de conquista (publicar, responder, enviar) siempre pasan por una decisión.
+- **El backend es intercambiable.** El cliente solo ve eventos AG-UI. Cambiar el simulador por OpenClaw es cosa de `apps/client/src/backend.ts`.
+
+## Uso
+
+Requiere Node ≥ 22.6 y pnpm.
+
+```sh
+pnpm install
+pnpm dev          # abre la URL que imprime Vite (también accesible desde el móvil en la misma red)
+pnpm test         # tests de protocol y simulator (node --test con strip-types)
+pnpm typecheck
+```
+
+`?speed=4` en la URL reproduce el escenario cuatro veces más rápido.
+
+## Próximos pasos
+
+- [ ] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI, y convención de preguntas en la skill del agente.
+- [ ] Persistir los eventos (Supabase) para poder cerrar la app y volver.
+- [ ] Notificaciones push cuando aparece una decisión.
+- [ ] Clima ligado a la salud del sistema; ciclo de día y noche.
+- [ ] Varias partidas, una por proyecto.
+
+## Créditos
+
+Modelos 3D: [Tower Defense Kit](https://kenney.nl/assets/tower-defense-kit) y [Nature Kit](https://kenney.nl/assets/nature-kit) de [Kenney](https://www.kenney.nl), bajo licencia CC0. Las licencias están en `apps/client/public/models/`.

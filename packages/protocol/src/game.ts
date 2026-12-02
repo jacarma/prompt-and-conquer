@@ -1,0 +1,95 @@
+import type { CustomEvent, Interrupt } from './agui.ts';
+
+/** A cell on the map. x grows east, z grows south. */
+export interface Tile {
+  x: number;
+  z: number;
+}
+
+export type ModuleKind = 'web' | 'auth' | 'api' | 'data' | 'payments' | 'infra';
+export type AgentRole = 'builder' | 'scout' | 'watcher';
+export type Severity = 'warning' | 'critical';
+
+/**
+ * Game facts, carried as AG-UI CUSTOM events. The world state is a pure
+ * projection of these plus the standard run/interrupt events (see world.ts).
+ */
+export interface GameEventMap {
+  'game:module_planned': { moduleId: string; name: string; kind: ModuleKind; tile: Tile };
+  'game:module_progress': { moduleId: string; progress: number };
+  'game:module_completed': { moduleId: string };
+  'game:incident': { incidentId: string; moduleId: string; severity: Severity; message: string };
+  'game:incident_resolved': { incidentId: string };
+  'game:agent_moved': { agentId: string; role: AgentRole; tile: Tile; activity?: string };
+  'game:territory_discovered': { territoryId: string; name: string; tile: Tile };
+  'game:cost': { amountEur: number };
+  'game:clock': { day: number };
+}
+
+export type GameEventName = keyof GameEventMap;
+export type GameEvent = { [N in GameEventName]: CustomEvent<N, GameEventMap[N]> }[GameEventName];
+
+export function gameEvent<N extends GameEventName>(name: N, value: GameEventMap[N]): CustomEvent<N, GameEventMap[N]> {
+  return { type: 'CUSTOM', name, value };
+}
+
+export function isGameEvent(e: { type: string; name?: unknown }): e is GameEvent {
+  return e.type === 'CUSTOM' && typeof e.name === 'string' && e.name.startsWith('game:');
+}
+
+/** How a decision shows up in the game. */
+export type DecisionKind = 'build' | 'defense' | 'conquest';
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+/** `game:*` keys this project puts in Interrupt.metadata. */
+export interface GameInterruptMeta {
+  'game:kind': DecisionKind;
+  'game:moduleId'?: string;
+  'game:territoryId'?: string;
+  'game:options': DecisionOption[];
+  'game:recommended'?: string;
+  'game:risk'?: string;
+}
+
+export interface DecisionSpec {
+  id: string;
+  question: string;
+  kind: DecisionKind;
+  options: DecisionOption[];
+  recommended?: string;
+  risk?: string;
+  moduleId?: string;
+  territoryId?: string;
+  expiresAt?: string;
+}
+
+/**
+ * Builds a standard `input_required` interrupt whose payload is `{ choice }`,
+ * with the choices both as a JSON-Schema enum (for generic AG-UI clients)
+ * and as labelled options in metadata (for this game).
+ */
+export function decisionInterrupt(spec: DecisionSpec): Interrupt {
+  const meta: GameInterruptMeta = { 'game:kind': spec.kind, 'game:options': spec.options };
+  if (spec.moduleId !== undefined) meta['game:moduleId'] = spec.moduleId;
+  if (spec.territoryId !== undefined) meta['game:territoryId'] = spec.territoryId;
+  if (spec.recommended !== undefined) meta['game:recommended'] = spec.recommended;
+  if (spec.risk !== undefined) meta['game:risk'] = spec.risk;
+  const interrupt: Interrupt = {
+    id: spec.id,
+    reason: 'input_required',
+    message: spec.question,
+    responseSchema: {
+      type: 'object',
+      properties: { choice: { type: 'string', enum: spec.options.map((o) => o.id) } },
+      required: ['choice'],
+    },
+    metadata: { ...meta },
+  };
+  if (spec.expiresAt !== undefined) interrupt.expiresAt = spec.expiresAt;
+  return interrupt;
+}

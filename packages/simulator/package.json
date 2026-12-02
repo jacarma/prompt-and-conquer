@@ -1,0 +1,17 @@
+{
+  "name": "@pac/simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scripted scenarios that speak AG-UI like a real agent backend, to drive the client without one.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pac/protocol": "workspace:*"
+  }
+}

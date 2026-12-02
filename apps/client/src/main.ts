@@ -1,0 +1,74 @@
+import './style.css';
+import { simulatorBackend } from './backend.ts';
+import { createStore } from './store.ts';
+import { loadModels } from './scene/models.ts';
+import { World3D } from './scene/world3d.ts';
+import { createOverlay } from './ui/overlay.ts';
+import { createDecisionCard } from './ui/decisions.ts';
+
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+
+function toast(msg: string) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(Number(t.dataset['h']));
+  t.dataset['h'] = String(setTimeout(() => t.classList.remove('on'), 3200));
+}
+
+async function main() {
+  const models = await loadModels((done, total) => {
+    $('lbar').style.width = `${(done / total) * 100}%`;
+    $('ltxt').textContent = `${done} / ${total} modelos`;
+  });
+
+  // ?speed=4 plays the simulated scenario four times faster.
+  const speed = Number(new URLSearchParams(location.search).get('speed')) || 1;
+  const backend = simulatorBackend({ speed });
+  const store = createStore(backend);
+  const world = new World3D(models);
+  const card = createDecisionCard(store.get, (id, choice) => {
+    store.decide(id, choice);
+    toast('Orden enviada.');
+  });
+  const overlay = createOverlay($('overlay'), world, store.get, (decisionId, incident) => {
+    if (!card.open(decisionId) && incident) toast(incident);
+  });
+
+  world.onProject = (project) => overlay.update(project);
+  world.onFrame = ({ fps, calls, idle }) => {
+    $('fps').textContent = String(fps);
+    $('calls').textContent = String(calls);
+    $('pstate').textContent = idle ? 'en reposo: GPU parada' : 'activo (30 fps máx.)';
+  };
+
+  store.subscribe((state, prev) => {
+    world.sync(state);
+    card.sync(state);
+    $('day').textContent = `Día ${state.day}`;
+    $('budget').textContent = `${eur.format(state.budget.spentEur)} / ${eur.format(state.budget.limitEur)}`;
+    const n = Object.keys(state.agents).length;
+    $('agents').textContent = `${n} ${n === 1 ? 'agente' : 'agentes'}`;
+    const badge = $('badge');
+    badge.textContent = String(state.decisions.length);
+    badge.classList.toggle('off', state.decisions.length === 0);
+    if (state.decisions.length > prev.decisions.length && 'vibrate' in navigator) navigator.vibrate?.(30);
+    if (state.log.length > prev.log.length) toast(state.log.at(-1) ?? '');
+  });
+
+  $('bQueue').addEventListener('click', () => {
+    if (card.isOpen()) card.close();
+    else if (!card.open()) toast('No hay decisiones pendientes.');
+  });
+  $('bBuild').addEventListener('click', () => toast('Próximamente: elegir un módulo nuevo y dónde levantarlo.'));
+  $('bExplore').addEventListener('click', () => toast('Próximamente: mandar a un explorador a por un territorio.'));
+
+  $('load').style.display = 'none';
+  world.sync(store.get());
+  backend.start();
+}
+
+main().catch((err: unknown) => {
+  $('ltxt').textContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
+});
