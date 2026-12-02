@@ -46,6 +46,10 @@ pnpm typecheck
 
 `?speed=4` en la URL reproduce el escenario cuatro veces más rápido.
 
+## Despliegue
+
+Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (configuración en `netlify.toml`). GitHub Actions pasa tests, typecheck y build en cada push y PR.
+
 ## Próximos pasos
 
 - [ ] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI, y convención de preguntas en la skill del agente.
