@@ -90,3 +90,9 @@ test('no partial resumes: wait until every interrupt of the run is answered', ()
     { interruptId: 'int2', status: 'cancelled' },
   ]);
 });
+
+test('discovering a territory is logged once', () => {
+  const found = gameEvent('game:territory_discovered', { territoryId: 'r', name: 'r/SideProject', tile: { x: 36, z: 0 } });
+  const s = play([found, found]);
+  assert.equal(s.log.filter((l) => l.includes('r/SideProject')).length, 1);
+});

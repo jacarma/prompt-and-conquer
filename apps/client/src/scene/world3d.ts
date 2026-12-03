@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import type { Agent, Module, WorldState } from '@pac/protocol';
 import type { ModelName, Models } from './models.ts';
-import { GROUND_Y, buildTerrain, mergeStatic, placeModel, tileToWorld } from './terrain.ts';
+import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.ts';
+import { generateWorld } from './worldgen.ts';
+import type { WorldOpts } from './worldgen.ts';
 
 const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
+const ZOOM_MIN = 2.2, ZOOM_MAX = 14;
+const SHADOW_MAX_ZOOM = 9; // further out, shadows cost more than they add
+const SUN_OFFSET = new THREE.Vector3(-6, 12, 5);
 
 export interface FrameInfo { fps: number; calls: number; idle: boolean }
 
@@ -34,8 +39,10 @@ interface Drone { obj: THREE.Object3D; target: THREE.Vector3; phase: number }
 export class World3D {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-  private target = new THREE.Vector3(0, 0, 1.5);
+  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  private target: THREE.Vector3;
+  private sun: THREE.DirectionalLight;
+  readonly layout: Layout;
   private zoom = 4.6;
   private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)).multiplyScalar(30);
   private modules = new Map<string, { sig: string; obj: THREE.Object3D }>();
@@ -54,8 +61,10 @@ export class World3D {
 
   private models: Models;
 
-  constructor(models: Models) {
+  constructor(models: Models, worldOpts: WorldOpts = {}) {
     this.models = models;
+    this.layout = new Layout(generateWorld(worldOpts));
+    this.target = this.layout.rel(0, 1.5, 0);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -63,17 +72,17 @@ export class World3D {
     this.renderer.shadowMap.autoUpdate = false;
     document.body.prepend(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color('#1d2a21');
+    this.scene.background = new THREE.Color('#2a5f86');
     this.scene.add(new THREE.HemisphereLight(0xe4f0ff, 0x4d5c34, 1.3));
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.4);
-    sun.position.set(-6, 12, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
     sun.shadow.bias = -0.0008;
-    this.scene.add(sun);
+    this.sun = sun;
+    this.scene.add(sun, sun.target);
 
-    this.scene.add(mergeStatic(buildTerrain(models)));
+    this.scene.add(waterPlane(this.layout));
+    this.scene.add(buildChunks(models, decorate(this.layout.map), this.layout));
     this.resize();
     this.bindControls();
     addEventListener('resize', () => { this.resize(); this.wake(); });
@@ -89,7 +98,11 @@ export class World3D {
       if (cur?.sig === sig) continue;
       if (cur) this.scene.remove(cur.obj);
       const obj = new THREE.Group();
-      stack.forEach((name, i) => obj.add(placeModel(this.models, name, m.tile.x, m.tile.z, { y: GROUND_Y + i * FLOOR_H })));
+      stack.forEach((name, i) => {
+        const piece = this.models[name].clone(true);
+        piece.position.copy(this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + i * FLOOR_H));
+        obj.add(piece);
+      });
       this.scene.add(obj);
       this.modules.set(m.id, { sig, obj });
       this.shadowsDirty = true;
@@ -99,7 +112,7 @@ export class World3D {
   }
 
   private syncAgent(a: Agent): void {
-    const target = tileToWorld(a.tile.x, a.tile.z, 1.5).add(new THREE.Vector3(0.35, 0, 0.25));
+    const target = this.layout.rel(a.tile.x, a.tile.z, 1.5).add(new THREE.Vector3(0.35, 0, 0.25));
     const d = this.drones.get(a.id);
     if (d) { d.target.copy(target); return; }
     const obj = this.models['enemy-ufo-a'].clone(true);
@@ -114,7 +127,7 @@ export class World3D {
   moduleTop(state: WorldState, moduleId: string): THREE.Vector3 | null {
     const m = state.modules[moduleId];
     if (!m) return null;
-    return tileToWorld(m.tile.x, m.tile.z, GROUND_Y + moduleStack(m).length * FLOOR_H + 0.3);
+    return this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + moduleStack(m).length * FLOOR_H + 0.3);
   }
 
   wake(): void {
@@ -169,13 +182,28 @@ export class World3D {
     this.cam.position.copy(this.target).add(this.offset);
     this.cam.lookAt(this.target);
     this.cam.updateProjectionMatrix();
+    this.followSun(w, h);
+  }
+
+  /** The shadow map only covers what the camera sees, so it stays sharp on a big map. */
+  private followSun(w: number, h: number): void {
+    const sun = this.sun;
+    sun.castShadow = this.zoom <= SHADOW_MAX_ZOOM;
+    sun.position.copy(this.target).add(SUN_OFFSET);
+    sun.target.position.copy(this.target);
+    sun.target.updateMatrixWorld();
+    const ext = Math.max(this.zoom, (this.zoom * h / w) / Math.sin(TILT)) + 3;
+    Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 60 });
+    sun.shadow.camera.updateProjectionMatrix();
+    this.shadowsDirty = true;
   }
 
   private bindControls(): void {
     const cv = this.renderer.domElement;
     const ptrs = new Map<number, { x: number; y: number }>();
     let pinch0 = 0, zoom0 = this.zoom;
-    const clampZoom = (z: number) => THREE.MathUtils.clamp(z, 2.2, 6.5);
+    const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
+    const half = this.layout.half;
     cv.addEventListener('pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -187,8 +215,8 @@ export class World3D {
       if (!p) return;
       if (ptrs.size === 1) {
         const k = (2 * this.zoom) / innerWidth;
-        this.target.x = THREE.MathUtils.clamp(this.target.x - (e.clientX - p.x) * k, -3.5, 3.5);
-        this.target.z = THREE.MathUtils.clamp(this.target.z - (e.clientY - p.y) * k / Math.sin(TILT), -7, 7);
+        this.target.x = THREE.MathUtils.clamp(this.target.x - (e.clientX - p.x) * k, -half.x, half.x);
+        this.target.z = THREE.MathUtils.clamp(this.target.z - (e.clientY - p.y) * k / Math.sin(TILT), -half.z, half.z);
       }
       p.x = e.clientX; p.y = e.clientY;
       if (ptrs.size === 2 && pinch0) {

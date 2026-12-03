@@ -6,6 +6,9 @@ Mobile-first RTS-style client for steering AI agents. See README.md for the idea
 - `packages/protocol` — AG-UI subset, `game:*` events, pure `reduce()` → `WorldState`, `answer()` → `ResumeInput`. No runtime dependencies.
 - `packages/simulator` — scripted scenarios emitting AG-UI events; `Simulator.resume()` continues interrupted runs.
 - `apps/client` — Vite + Three.js PWA. `backend.ts` is the only place that knows where events come from.
+  - `scene/worldgen.ts` is pure (no three.js): procedural peninsula, tested in Node. `toAscii()` previews a seed.
+  - `scene/terrain.ts` renders the map as 16×16 chunks of BatchedMesh; never merge or add static meshes outside it.
+- Event tiles are relative to the base centre; convert with `layout.rel()`, never with absolute map coordinates.
 
 ## Rules
 - TypeScript strict, ESM, `.ts` extensions in relative imports, erasable syntax only (no enums, namespaces or parameter properties): tests run with `node --experimental-strip-types`.

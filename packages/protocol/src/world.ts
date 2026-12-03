@@ -143,7 +143,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
     }
     case 'game:territory_discovered': {
       const v = e.value;
-      return { ...state, territories: { ...state.territories, [v.territoryId]: { id: v.territoryId, name: v.name, tile: v.tile } } };
+      const next = { ...state, territories: { ...state.territories, [v.territoryId]: { id: v.territoryId, name: v.name, tile: v.tile } } };
+      return state.territories[v.territoryId] ? next : withLog(next, `Territorio descubierto: ${v.name}`);
     }
     case 'game:cost':
       return { ...state, budget: { ...state.budget, spentEur: round2(state.budget.spentEur + e.value.amountEur) } };

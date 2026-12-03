@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { WorldState } from '@pac/protocol';
-import { tileToWorld } from '../scene/terrain.ts';
 import type { World3D } from '../scene/world3d.ts';
 
 type Project = (p: THREE.Vector3) => { x: number; y: number };
@@ -10,6 +9,7 @@ type Project = (p: THREE.Vector3) => { x: number; y: number };
  * DOM through textContent: names and messages come from agents.
  */
 export function createOverlay(root: HTMLElement, world: World3D, getState: () => WorldState, onMarker: (decisionId: string | null, incidentMessage?: string) => void) {
+  const layout = world.layout;
   const els = new Map<string, HTMLElement>();
   let seen = new Set<string>();
 
@@ -57,7 +57,7 @@ export function createOverlay(root: HTMLElement, world: World3D, getState: () =>
         if (!bar) { const b = document.createElement('span'); b.className = 'bar'; bar = document.createElement('i'); b.appendChild(bar); tag.appendChild(b); }
         bar.style.width = `${m.progress}%`;
       } else tag.querySelector('.bar')?.remove();
-      at(tag, project(tileToWorld(m.tile.x, m.tile.z + 0.55, 0.15)));
+      at(tag, project(layout.rel(m.tile.x, m.tile.z + 0.55, 0.15)));
 
       const top = world.moduleTop(state, m.id);
       const decision = state.decisions.find((d) => d.moduleId === m.id);
@@ -76,7 +76,7 @@ export function createOverlay(root: HTMLElement, world: World3D, getState: () =>
     for (const t of discovered) {
       const tag = el(`ter:${t.id}`, div('tag px'));
       text(tag, t.name.toUpperCase());
-      const pos = tileToWorld(t.tile.x + 0.5, t.tile.z, 1.0);
+      const pos = layout.rel(t.tile.x, t.tile.z, 1.0);
       at(tag, project(pos));
       const decision = state.decisions.find((d) => d.territoryId === t.id);
       if (decision) {
@@ -84,11 +84,17 @@ export function createOverlay(root: HTMLElement, world: World3D, getState: () =>
         at(mk, project(pos.clone().setY(1.6)), true);
       }
     }
-    if (discovered.length === 0) {
-      const fog = el('market:fog', div('tag px fog'));
-      text(fog, 'MERCADO · SIN EXPLORAR');
-      at(fog, project(tileToWorld(7.5, 8, 1.0)));
+    // The ways out of the peninsula, until something is built there.
+    const { harbor, pass } = layout.map;
+    const harborUsed = discovered.some((t) => t.tile.x === harbor.x - layout.map.base.x && t.tile.z === harbor.z - layout.map.base.z);
+    if (!harborUsed) {
+      const port = el('way:harbor', div('tag px fog'));
+      text(port, 'COSTA · SIN PUERTO');
+      at(port, project(layout.abs(harbor.x, harbor.z, 0.6)));
     }
+    const gate = el('way:pass', div('tag px fog'));
+    text(gate, 'PASO · SIN DEFENSAS');
+    at(gate, project(layout.abs(pass.x, layout.map.rangeEnd, 0.6)));
 
     for (const [key, e] of els) if (!seen.has(key)) { e.remove(); els.delete(key); }
   }

@@ -23,10 +23,13 @@ Primer esqueleto. El mapa 3D funciona con un **simulador** que hace de backend d
 
 - **`packages/protocol`**: el contrato. Un subconjunto de [AG-UI](https://docs.ag-ui.com) (runs, interrupciones con `responseSchema`, eventos `CUSTOM`), los eventos de juego `game:*` y `reduce()`, una proyección pura de eventos a `WorldState`. Si el mapa muestra algo, es porque hay un evento detrás.
 - **`packages/simulator`**: escenarios guionizados que hablan AG-UI igual que lo haría un backend real. Las ejecuciones terminan con interrupciones y solo continúan cuando llega el `resume`. `firstWeek` construye la base, pregunta por el login, descubre una comunidad y provoca un incendio en producción.
-- **`apps/client`**: PWA con Vite y Three.js. Cámara ortográfica en 3/4, render bajo demanda (se para del todo tras 12 s sin actividad), terreno estático fusionado por material y overlays en HTML.
+- **`apps/client`**: PWA con Vite y Three.js. Cámara ortográfica en 3/4, render bajo demanda (se para del todo tras 12 s sin actividad) y overlays en HTML.
+  - **El mapa** (`scene/worldgen.ts`) se genera de forma procedural y determinista por semilla: una península de 96×128 casillas cerrada al norte por una cordillera con un único paso, con mar alrededor, río, lagos y bosques. La base empieza en un claro del interior. La costa (puertos: webs públicas, canales de venta) y el paso (defensas) son las salidas al mundo.
+  - **El render va por trozos** de 16×16 casillas, con un `BatchedMesh` por material en cada trozo. Los trozos fuera de cámara se descartan enteros, así que el coste por fotograma depende de lo que se ve y no del tamaño del mapa. Las sombras siguen a la cámara y se apagan con el zoom muy alejado.
 
 ### Decisiones de diseño
 
+- **Las casillas de los eventos son relativas a la base.** El backend no necesita saber cómo se generó el mapa.
 - **El estado del mundo es una proyección de eventos.** El cliente no inventa nada: si no hay evento, no hay edificio, fuego ni marcador.
 - **Las decisiones son interrupciones estándar de AG-UI** (`reason: "input_required"`). Las opciones van como `enum` en el `responseSchema` (para cualquier cliente AG-UI) y con etiquetas en `metadata["game:options"]` (para este juego). Ver `decisionInterrupt()`.
 - **No hay respuestas parciales.** AG-UI exige contestar todas las interrupciones abiertas de una ejecución a la vez. `answer()` guarda las respuestas hasta tenerlas todas y solo entonces devuelve el `ResumeInput`.

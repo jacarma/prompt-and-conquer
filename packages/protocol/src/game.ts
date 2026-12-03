@@ -1,6 +1,10 @@
 import type { CustomEvent, Interrupt } from './agui.ts';
 
-/** A cell on the map. x grows east, z grows south. */
+/**
+ * A cell on the map, relative to the player's base (0,0 is its centre).
+ * x grows east, z grows south. Relative so a backend never needs to know
+ * how the client generated the land.
+ */
 export interface Tile {
   x: number;
   z: number;

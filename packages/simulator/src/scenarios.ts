@@ -5,20 +5,21 @@ import type { SimContext } from './simulator.ts';
  * users should log in, a scout finds a community on the other side of the
  * river, and production catches fire once.
  *
- * Tiles use the client's map: the base clearing is x 1–5, z 9–13 (z = 11 is
- * the path), the river runs along x = 6 and the crystal field is x 7–8, z 7–9.
+ * Tiles are relative to the base centre. The base clearing has radius 5; the
+ * camp sits at (-1, 1) and (0, 1). On the default map (seed 7) the nearest
+ * stretch of east coast is at (36, 0): that's where the first port goes.
  */
 export async function firstWeek(ctx: SimContext): Promise<void> {
   const { fact, wait, ask } = ctx;
 
   fact('game:clock', { day: 1 });
-  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 3, z: 12 }, activity: 'En el campamento' });
-  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 2, z: 12 }, activity: 'En el campamento' });
+  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 0, z: 1 }, activity: 'En el campamento' });
+  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: -1, z: 1 }, activity: 'En el campamento' });
   await wait(1500);
 
   // Landing
-  fact('game:module_planned', { moduleId: 'landing', name: 'Landing', kind: 'web', tile: { x: 2, z: 10 } });
-  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 2, z: 10 }, activity: 'Construyendo la landing' });
+  fact('game:module_planned', { moduleId: 'landing', name: 'Landing', kind: 'web', tile: { x: -2, z: -2 } });
+  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: -2, z: -2 }, activity: 'Construyendo la landing' });
   for (const p of [15, 40, 70, 90]) {
     await wait(1800);
     fact('game:module_progress', { moduleId: 'landing', progress: p });
@@ -29,9 +30,9 @@ export async function firstWeek(ctx: SimContext): Promise<void> {
 
   // Auth, with a decision halfway
   fact('game:clock', { day: 2 });
-  fact('game:module_planned', { moduleId: 'auth', name: 'Auth', kind: 'auth', tile: { x: 4, z: 10 } });
-  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 4, z: 10 }, activity: 'Construyendo auth' });
-  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 5, z: 9 }, activity: 'Explorando la orilla' });
+  fact('game:module_planned', { moduleId: 'auth', name: 'Auth', kind: 'auth', tile: { x: 1, z: -2 } });
+  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 1, z: -2 }, activity: 'Construyendo auth' });
+  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 4, z: 0 }, activity: 'Saliendo a explorar' });
   await wait(1500);
   fact('game:module_progress', { moduleId: 'auth', progress: 34 });
   fact('game:cost', { amountEur: 0.2 });
@@ -57,10 +58,10 @@ export async function firstWeek(ctx: SimContext): Promise<void> {
     fact('game:module_completed', { moduleId: 'auth' });
   }
 
-  // The scout crosses the river
-  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 7, z: 8 }, activity: 'Explorando el mercado' });
+  // The scout reaches the east coast
+  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 36, z: 0 }, activity: 'Explorando la costa' });
   await wait(2500);
-  fact('game:territory_discovered', { territoryId: 'r-sideproject', name: 'r/SideProject', tile: { x: 7, z: 8 } });
+  fact('game:territory_discovered', { territoryId: 'r-sideproject', name: 'r/SideProject', tile: { x: 36, z: 0 } });
   fact('game:cost', { amountEur: 0.1 });
   const reply = await ask({
     kind: 'conquest',
@@ -80,7 +81,7 @@ export async function firstWeek(ctx: SimContext): Promise<void> {
   fact('game:clock', { day: 3 });
   await wait(2000);
   fact('game:incident', { incidentId: 'inc-1', moduleId: 'landing', severity: 'critical', message: 'Errores 500 en la landing tras el último deploy' });
-  fact('game:agent_moved', { agentId: 'watcher', role: 'watcher', tile: { x: 2, z: 9 }, activity: 'Vigilando la landing' });
+  fact('game:agent_moved', { agentId: 'watcher', role: 'watcher', tile: { x: -2, z: -3 }, activity: 'Vigilando la landing' });
   const fix = await ask({
     kind: 'defense',
     moduleId: 'landing',
@@ -100,8 +101,8 @@ export async function firstWeek(ctx: SimContext): Promise<void> {
   }
 
   // Next module
-  fact('game:module_planned', { moduleId: 'api', name: 'API', kind: 'api', tile: { x: 4, z: 12 } });
-  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 4, z: 12 }, activity: 'Construyendo la API' });
+  fact('game:module_planned', { moduleId: 'api', name: 'API', kind: 'api', tile: { x: 2, z: 1 } });
+  fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 2, z: 1 }, activity: 'Construyendo la API' });
   for (const p of [20, 45]) {
     await wait(2000);
     fact('game:module_progress', { moduleId: 'api', progress: p });
