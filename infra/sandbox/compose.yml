@@ -1,0 +1,100 @@
+# Prompt & Conquer: local sandbox for real agents.
+#
+# Three networks, three roles:
+#   agents  internal, no route out. Forgejo, OpenClaw and pac-bridge live here.
+#   egress  the only way out, and only the proxy is on it (domain allowlist).
+#   edge    the only way in: Caddy publishes fixed upstreams on the Mac's ports.
+#
+# Docker does not publish ports of containers that are only on an internal
+# network, hence `edge`. Caddy reverse-proxies to fixed upstreams, so agents
+# cannot use it to reach anything else.
+#
+# OpenClaw is installed with its own script and joins `pac-agents` through
+# openclaw.override.example.yml. See README.md.
+
+name: pac-sandbox
+
+services:
+  proxy:
+    image: ubuntu/squid:latest
+    restart: unless-stopped
+    volumes:
+      - ./squid/squid.conf:/etc/squid/squid.conf:ro
+      - ./squid/allowlist.txt:/etc/squid/allowlist.txt:ro
+      - squid-logs:/var/log/squid
+    networks:
+      agents: {}
+      egress: {}
+
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:11
+    restart: unless-stopped
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__server__ROOT_URL: ${FORGEJO_ROOT_URL:-http://localhost:3000/}
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      # Forgejo has no egress anyway; these keep it that way if that changes.
+      FORGEJO__migrations__ALLOW_LOCALNETWORKS: "false"
+      FORGEJO__migrations__ALLOWED_DOMAINS: "none.invalid"
+      FORGEJO__webhook__ALLOWED_HOST_LIST: "pac-bridge"
+      FORGEJO__mirror__ENABLED: "false"
+      FORGEJO__federation__ENABLED: "false"
+      FORGEJO__packages__ENABLED: "false"
+      FORGEJO__actions__ENABLED: "false"
+    volumes:
+      - forgejo-data:/data
+    networks:
+      agents: {}
+
+  bridge:
+    # Arrives with step 2 of docs/sandbox-plan.md (packages/bridge).
+    # Until then: `docker compose --profile bridge up` will fail to build.
+    profiles: [bridge]
+    build:
+      context: ../..
+      dockerfile: packages/bridge/Dockerfile
+    restart: unless-stopped
+    hostname: pac-bridge
+    environment:
+      PORT: "8080"
+      OPENCLAW_GATEWAY_URL: ${OPENCLAW_GATEWAY_URL:-ws://openclaw-gateway:18789}
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+    networks:
+      agents:
+        aliases: [pac-bridge]
+
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      # 127.0.0.1 by default: reachable through `tailscale serve` only.
+      # Set PAC_BIND=0.0.0.0 in .env to reach it from the LAN.
+      - ${PAC_BIND:-127.0.0.1}:8080:8080
+      - ${PAC_BIND:-127.0.0.1}:3000:3000
+    networks:
+      edge: {}
+      agents: {}
+
+networks:
+  agents:
+    name: pac-agents
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  egress:
+    name: pac-egress
+  edge:
+    name: pac-edge
+
+volumes:
+  forgejo-data:
+  squid-logs:

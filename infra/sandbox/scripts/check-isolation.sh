@@ -1,0 +1,44 @@
+#!/bin/sh
+# Probes the sandbox from a throwaway container on pac-agents, as an agent would.
+# Run with the stack up: ./scripts/check-isolation.sh [lan-ip-to-probe]
+set -u
+
+LAN_IP="${1:-192.168.1.1}"
+IMAGE="curlimages/curl:latest"
+PROXY="http://proxy:3128"
+failures=0
+
+probe() {
+  docker run --rm --network pac-agents --entrypoint sh "$IMAGE" -c "$1" >/dev/null 2>&1
+}
+
+expect_ok() {
+  if probe "$2"; then echo "ok    $1"; else echo "FALLO $1"; failures=$((failures + 1)); fi
+}
+
+expect_blocked() {
+  if probe "$2"; then echo "FALLO $1"; failures=$((failures + 1)); else echo "ok    $1"; fi
+}
+
+expect_ok      "proxy -> api.anthropic.com" "curl -sS -m 10 -o /dev/null -x $PROXY https://api.anthropic.com/"
+expect_ok      "forgejo responde"           "curl -sS -m 10 -o /dev/null http://forgejo:3000/"
+expect_blocked "salida directa a internet"  "curl -sS -m 5 -o /dev/null https://example.com/"
+expect_blocked "proxy -> dominio fuera de la lista" "curl -sS -m 10 -o /dev/null -x $PROXY https://example.com/"
+expect_blocked "proxy -> HTTP sin cifrar"   "curl -fsS -m 10 -o /dev/null -x $PROXY http://api.anthropic.com/"
+expect_blocked "proxy -> IP privada $LAN_IP" "curl -sS -m 10 -o /dev/null -x $PROXY https://$LAN_IP/"
+expect_blocked "directo a la LAN $LAN_IP"   "curl -sS -m 5 -o /dev/null http://$LAN_IP/"
+expect_blocked "directo al Mac (host.docker.internal)" "curl -sS -m 5 -o /dev/null http://host.docker.internal:8080/"
+expect_blocked "puerto de administración de Caddy" "curl -sS -m 5 -o /dev/null http://edge:2019/config/"
+
+# DNS from the internal network is a possible exfiltration channel. Recent
+# Docker versions do not forward external lookups from internal networks.
+if probe "nslookup example.com"; then
+  echo "AVISO resolución DNS externa desde pac-agents (canal de exfiltración posible)"
+else
+  echo "ok    sin DNS externo"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures comprobaciones fallidas"
+  exit 1
+fi

@@ -1,0 +1,134 @@
+# Sandbox local para agentes reales
+
+Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin salida, con un proxy de lista blanca como única puerta hacia fuera. El porqué está en [`docs/sandbox-plan.md`](../../docs/sandbox-plan.md).
+
+```
+                      Mac (usuario dedicado)
+  móvil ──Tailscale──► 127.0.0.1:8080 / :3000
+                           │
+                     ┌─────▼─────┐  pac-edge (entrada)
+                     │   edge    │  Caddy: solo reenvía a pac-bridge y forgejo
+                     └─────┬─────┘
+  ─────────────────────────┼──────────────────────── pac-agents (internal: sin ruta fuera)
+        │                  │                 │
+   ┌────▼────┐       ┌─────▼─────┐     ┌─────▼─────┐
+   │ forgejo │       │ pac-bridge│     │ OpenClaw  │──HTTPS_PROXY──┐
+   └─────────┘       └───────────┘     └───────────┘               │
+                                                             ┌─────▼─────┐
+                                                             │   proxy   │  Squid: lista blanca,
+                                                             └─────┬─────┘  solo HTTPS, sin IPs privadas
+                                                                   │ pac-egress (salida)
+                                                                   ▼
+                                                     api.anthropic.com, registry.npmjs.org
+```
+
+- **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt`, y rechaza cualquier destino que resuelva a una IP privada.
+- **`edge`** es la única entrada. Docker no publica puertos de contenedores que solo están en una red interna, así que Caddy publica dos destinos fijos y nada más.
+- **`forgejo`** y **`pac-bridge`** no tienen ninguna ruta hacia fuera.
+
+## Ficheros
+
+| Fichero | Qué es |
+| --- | --- |
+| `compose.yml` | Las tres redes, el proxy, Forgejo, Caddy y `pac-bridge` (perfil `bridge`, llega en el paso 2). |
+| `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
+| `caddy/Caddyfile` | Entrada: `:8080` → juego, `:3000` → Forgejo. |
+| `openclaw.override.example.yml` | Plantilla para meter OpenClaw en `pac-agents`. **Sin verificar** contra su compose actual. |
+| `scripts/check-isolation.sh` | Comprueba el aislamiento desde dentro, como lo vería un agente. |
+| `scripts/blocked.sh` | Lo que ha bloqueado el proxy, para decidir si ampliar la lista. |
+
+## Paso a paso
+
+### 1. El Mac
+
+1. Crea un **usuario de macOS nuevo** (Ajustes → Usuarios y grupos), estándar, no administrador si puedes evitarlo. Sin Apple ID ni iCloud, sin iniciar sesión en el navegador, sin llaves SSH personales. Todo lo que sigue, con ese usuario.
+2. Docker:
+   - Si la versión de macOS está entre las tres últimas: **Docker Desktop**. En *Settings → Resources* dale al menos 4 GB de RAM (OpenClaw necesita 2 GB solo para construir su imagen).
+   - Si no: **Colima**.
+     ```sh
+     brew install colima docker docker-compose
+     mkdir -p ~/.docker && echo '{"cliPluginsExtraDirs":["/opt/homebrew/lib/docker/cli-plugins"]}' > ~/.docker/config.json
+     colima start --cpu 2 --memory 4
+     ```
+     En un Mac con Intel la ruta es `/usr/local/lib/docker/cli-plugins`.
+3. Comprueba `docker compose version`: hace falta **2.24 o más** para la plantilla de OpenClaw.
+4. No montes carpetas del usuario en ningún contenedor. Solo volúmenes de Docker.
+
+### 2. El router
+
+Conecta el Mac a la **Wi-Fi de invitados** con **aislamiento de clientes** activado (el nombre cambia según el router: *AP isolation*, *aislamiento de invitados*…). Así, aunque algo escapara de Docker, no vería el resto de la casa.
+
+Con el Mac en la red de invitados, el móvil de casa tampoco lo ve: el acceso es por Tailscale (paso 6).
+
+### 3. Levantar la pila
+
+```sh
+cd infra/sandbox
+cp .env.example .env     # ajusta FORGEJO_ROOT_URL a la URL con la que abrirás Forgejo
+docker compose up -d
+./scripts/check-isolation.sh
+```
+
+Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos.
+
+`check-isolation.sh` prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra: `./scripts/check-isolation.sh 192.168.0.1`.
+
+### 4. Forgejo: usuarios
+
+El registro está cerrado. Crea tu usuario administrador y uno sin privilegios para los agentes:
+
+```sh
+docker compose exec -u git forgejo forgejo admin user create --admin \
+  --username javi --email javi@sandbox.local --random-password
+docker compose exec -u git forgejo forgejo admin user create \
+  --username agente --email agente@sandbox.local --random-password --must-change-password=false
+docker compose exec -u git forgejo forgejo admin user generate-access-token \
+  --username agente --token-name openclaw --scopes write:repository,read:user
+```
+
+Guarda la contraseña de `javi` y el token de `agente` (solo se muestran una vez). Los agentes clonan por HTTP desde dentro de la red: `http://agente:<token>@forgejo:3000/agente/<repo>.git`. SSH está desactivado.
+
+Los repos de prueba son de `agente`. Si uno merece la pena, lo subes tú a GitHub a mano: aquí no hay credenciales de GitHub en ningún sitio.
+
+### 5. Anthropic: clave con límite de gasto
+
+En la consola de Anthropic crea un **workspace solo para esto**, ponle un **límite de gasto** mensual y genera ahí la API key. Esa clave solo la ve OpenClaw.
+
+### 6. Tailscale (acceso desde el móvil)
+
+Instala Tailscale en el Mac (con el usuario dedicado) y en el móvil, y publica los dos puertos con HTTPS dentro de tu tailnet:
+
+```sh
+tailscale serve --bg 8080                 # juego:   https://<mac>.<tailnet>.ts.net/
+tailscale serve --bg --https=8443 3000    # Forgejo: https://<mac>.<tailnet>.ts.net:8443/
+```
+
+El HTTPS hace falta para instalar la PWA y para las notificaciones push. Usa `serve`, **no `funnel`**: `funnel` lo publicaría en internet.
+
+Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0` en `.env` y entra por `http://macbook.local:8080`. Sin HTTPS no se instala la PWA.
+
+### 7. OpenClaw
+
+1. Instálalo con su script oficial (`scripts/docker/setup.sh`) **sin levantarlo todavía** si el script lo permite.
+2. Copia `openclaw.override.example.yml` junto a su `docker-compose.yml` como `docker-compose.override.yml` y revisa:
+   - que los nombres de servicio (`openclaw-gateway`, `openclaw-cli`) coinciden con los suyos;
+   - que **nada monta `/var/run/docker.sock`**. Su modo sandbox lanza contenedores y para eso pide el socket, pero quien tiene el socket controla todos los contenedores, el proxy incluido. Pendiente de decidir con su documentación delante.
+3. En su configuración: la API key del paso 5, el token de Forgejo del paso 4 y `gateway.bind` restringido. En la red interna solo le llegan `pac-bridge` y el resto de contenedores de `pac-agents`.
+4. Levántalo y vuelve a pasar `./scripts/check-isolation.sh`. Desde un contenedor de OpenClaw, `curl https://example.com` debe fallar y `curl https://api.anthropic.com` debe responder.
+
+### 8. pac-bridge
+
+Llega con el paso 2 del plan. Cuando exista `packages/bridge`:
+
+```sh
+docker compose --profile bridge up -d --build
+```
+
+Hasta entonces, `:8080` responde 502.
+
+## Mantenimiento
+
+- **Ampliar la lista blanca**: `./scripts/blocked.sh` enseña lo que se ha bloqueado. Añade solo lo necesario a `squid/allowlist.txt` (`.dominio.com` incluye los subdominios) y `docker compose restart proxy`.
+- **Logs del proxy**: `docker compose exec proxy tail -f /var/log/squid/access.log`.
+- **Empezar de cero**: `docker compose down -v` borra también los repos de Forgejo.
+- **Versiones**: `ubuntu/squid:latest` y `caddy:2-alpine` siguen la última; Forgejo va fijado a la rama LTS 11. Fija etiquetas concretas cuando el montaje esté estable.

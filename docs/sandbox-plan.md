@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 3 de diciembre de 2026. Nada de esto está implementado todavía.
+Estado a 3 de diciembre de 2026. Paso 1 hecho (`infra/sandbox/`, aislamiento comprobado con `check-isolation.sh`); el resto, pendiente.
 
 ## Objetivo
 
@@ -16,6 +16,7 @@ Conectar el juego a agentes reales (OpenClaw) sin darles acceso a GitHub ni a la
 ## Aislamiento de red (las dos capas)
 
 1. **Docker**: OpenClaw y Forgejo en una red `internal: true`, sin ruta hacia fuera. Un proxy de salida (Squid o similar) es el único contenedor con un pie en cada red: deja pasar solo los dominios de una lista blanca (`api.anthropic.com`, `registry.npmjs.org` para empezar) y rechaza IPs privadas. OpenClaw sale con `HTTPS_PROXY`. El proxy registra lo que bloquea, para ir ampliando la lista.
+   - Docker no publica puertos de una red interna, así que la entrada es otro contenedor con un pie en cada lado: **Caddy** como proxy inverso a destinos fijos (`pac-bridge` y Forgejo). Forgejo y el bridge no tienen salida.
 2. **Router**: el MacBook en la Wi-Fi de invitados con aislamiento de clientes, para que no vea el resto de la casa.
 
 Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde fuera, o con el Mac en la red de invitados, por **Tailscale**; `tailscale serve` da además HTTPS, necesario para instalar la PWA y para las notificaciones push.
@@ -30,7 +31,7 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
 
 ## Por hacer
 
-1. `infra/sandbox/`: docker-compose con las dos redes (`agents` interna, `egress` con salida), el proxy y su lista blanca, Forgejo y `pac-bridge`; un README paso a paso (Mac, router, Tailscale, usuario de Forgejo para los agentes, límite de gasto).
+1. ~~`infra/sandbox/`~~ (hecho): docker-compose con las dos redes (`agents` interna, `egress` con salida), el proxy y su lista blanca, Forgejo y `pac-bridge`; un README paso a paso (Mac, router, Tailscale, usuario de Forgejo para los agentes, límite de gasto).
 2. `packages/bridge`: se conecta al WebSocket del Gateway de OpenClaw, traduce a eventos AG-UI + `game:*` y los sirve a la PWA (WebSocket o SSE). Recibe los `ResumeInput` y los devuelve al Gateway. La traducción, con tests.
 3. Convención de preguntas: una skill o instrucción en `AGENTS.md` para que los agentes de OpenClaw emitan las decisiones en JSON (pregunta, tipo, opciones, recomendada, riesgo), y el bridge las convierta en interrupciones con `decisionInterrupt()`.
 4. Cliente: un backend `?backend=ws://…` además del simulador, en `apps/client/src/backend.ts`.

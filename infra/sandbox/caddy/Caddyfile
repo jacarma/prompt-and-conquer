@@ -1,0 +1,15 @@
+# The only way in. Fixed upstreams only; HTTPS comes from `tailscale serve`.
+{
+	admin off
+	auto_https off
+}
+
+# The game (PWA) and its event stream, both served by pac-bridge.
+:8080 {
+	reverse_proxy pac-bridge:8080
+}
+
+# Forgejo web UI, for Javi.
+:3000 {
+	reverse_proxy forgejo:3000
+}
