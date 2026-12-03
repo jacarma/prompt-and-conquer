@@ -26,6 +26,7 @@ export function placeModel(models: Models, name: ModelName, x: number, z: number
 export const RIVER_X = 6;
 export const PATH_Z = 11;
 export const isBase = (x: number, z: number) => x >= 1 && x <= 5 && z >= 9 && z <= 13;
+export const isMountain = (x: number, z: number) => z <= 2 && x <= 5;
 export const isMarket = (x: number, z: number) => x >= 7 && z >= 7 && z <= 9;
 
 /**
@@ -43,21 +44,7 @@ export function buildTerrain(models: Models, seed = 11): THREE.Group {
   for (let z = 0; z < MAP_D; z++) for (let x = 0; x < MAP_W; x++) {
     if (x === RIVER_X) { add('tile-river-straight', x, z); continue; }
     if (z === PATH_Z && x >= 2 && x <= 5) { add(x === 2 ? 'tile-end' : 'tile-straight', x, z, { rot: Math.PI / 2 }); continue; }
-    if (z === 0 && x <= 5) {
-      add('tile', x, z); add('cliff_block_rock', x, z, { y: GROUND_Y });
-      if (rnd() < 0.7) add(pick(['rock_tallA', 'rock_tallC'] as const), x, z, { y: 1.2, s: 0.8, rot: rnd() * 6 });
-      continue;
-    }
-    if (z === 1 && x <= 5) {
-      add(pick(['tile-rock', 'tile-hill'] as const), x, z);
-      if (rnd() < 0.5) add('rock_tallC', x, z, { y: 0.4, s: 0.6, rot: rnd() * 6, ox: 0.2 });
-      continue;
-    }
-    if (z === 2 && x <= 4) {
-      add(x < 2 ? 'tile-hill' : 'tile', x, z);
-      if (x >= 2) add('rock_largeA', x, z, { y: GROUND_Y, s: 0.6, rot: rnd() * 6 });
-      continue;
-    }
+    if (isMountain(x, z)) { add(z === 2 ? 'tile-hill' : pick(['tile-rock', 'tile-hill'] as const), x, z, { rot: quarter() }); continue; }
     if (isMarket(x, z)) { add('tile-crystal', x, z, { rot: quarter() }); continue; }
     const dense = (x >= 7 && z <= 5) || (x <= 1 && z >= 3 && z <= 8) || z >= 14;
     if (dense && !isBase(x, z)) { add(pick(['tile-tree-quad', 'tile-tree-quad', 'tile-tree-double', 'tile-tree'] as const), x, z, { rot: quarter() }); continue; }
@@ -67,6 +54,15 @@ export function buildTerrain(models: Models, seed = 11): THREE.Group {
     if (r < 0.3) add(pick(['tree_pineTallA', 'tree_pineRoundC', 'tree_default', 'tree_oak'] as const), x, z, { y: GROUND_Y, s: 0.5, rot: rnd() * 6, ox: rnd() * 0.4 - 0.2, oz: rnd() * 0.4 - 0.2 });
     else if (r < 0.42) add(pick(['flower_yellowA', 'flower_redA', 'plant_bush'] as const), x, z, { y: GROUND_Y, s: 0.7, rot: rnd() * 6 });
   }
+  // The mountain range: big rocks scaled well above the towers (~1.3–1.8 high),
+  // overlapping so they read as one massif rather than a row of props.
+  const peaks: [number, number, number, ModelName][] = [
+    [0.4, 0.3, 3.4, 'rock_tallA'], [2.0, 0.1, 3.9, 'rock_tallB'], [3.7, 0.4, 3.2, 'rock_tallA'], [5.1, 0.2, 2.7, 'rock_tallB'],
+    [1.2, 1.4, 2.4, 'rock_tallB'], [2.9, 1.5, 2.6, 'rock_tallA'], [4.5, 1.5, 2.1, 'rock_tallB'],
+    [0.2, 2.3, 1.5, 'rock_tallG'], [2.2, 2.5, 1.1, 'rock_tallD'], [3.9, 2.6, 1.3, 'rock_tallG'], [5.3, 2.2, 1.0, 'rock_tallD'],
+  ];
+  for (const [x, z, sc, name] of peaks) add(name, x, z, { y: GROUND_Y, s: sc, rot: rnd() * 6 });
+
   // The agents' camp
   add('tent_detailedOpen', 2, 12, { y: GROUND_Y, s: 0.6, rot: 0.3 });
   add('campfire_logs', 3, 12, { y: GROUND_Y, s: 0.9 });
