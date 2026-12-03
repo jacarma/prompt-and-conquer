@@ -94,7 +94,13 @@ export function reduce(state: WorldState, event: AguiEvent): WorldState {
   if (isGameEvent(event)) return reduceGame(state, event);
   switch (event.type) {
     case 'RUN_STARTED':
-      return { ...state, runs: { ...state.runs, [event.runId]: { threadId: event.threadId, status: 'running', open: [], answers: {} } } };
+      // A new run on a thread supersedes the interrupts of earlier runs on it
+      // (answered, resolved elsewhere, or expired).
+      return {
+        ...state,
+        decisions: state.decisions.filter((d) => d.threadId !== event.threadId),
+        runs: { ...state.runs, [event.runId]: { threadId: event.threadId, status: 'running', open: [], answers: {} } },
+      };
     case 'RUN_FINISHED': {
       const outcome = event.outcome;
       if (outcome?.type === 'interrupt') {

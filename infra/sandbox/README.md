@@ -30,7 +30,7 @@ Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin sa
 
 | Fichero | Qué es |
 | --- | --- |
-| `compose.yml` | Las tres redes, el proxy, Forgejo, Caddy y `pac-bridge` (perfil `bridge`, llega en el paso 2). |
+| `compose.yml` | Las tres redes, el proxy, Forgejo, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
 | `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
 | `caddy/Caddyfile` | Entrada: `:8080` → juego, `:3000` → Forgejo. |
 | `openclaw.override.example.yml` | Plantilla para meter OpenClaw en `pac-agents`. **Sin verificar** contra su compose actual. |
@@ -109,26 +109,34 @@ Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0`
 
 ### 7. OpenClaw
 
-1. Instálalo con su script oficial (`scripts/docker/setup.sh`) **sin levantarlo todavía** si el script lo permite.
-2. Copia `openclaw.override.example.yml` junto a su `docker-compose.yml` como `docker-compose.override.yml` y revisa:
-   - que los nombres de servicio (`openclaw-gateway`, `openclaw-cli`) coinciden con los suyos;
-   - que **nada monta `/var/run/docker.sock`**. Su modo sandbox lanza contenedores y para eso pide el socket, pero quien tiene el socket controla todos los contenedores, el proxy incluido. Pendiente de decidir con su documentación delante.
-3. En su configuración: la API key del paso 5, el token de Forgejo del paso 4 y `gateway.bind` restringido. En la red interna solo le llegan `pac-bridge` y el resto de contenedores de `pac-agents`.
-4. Levántalo y vuelve a pasar `./scripts/check-isolation.sh`. Desde un contenedor de OpenClaw, `curl https://example.com` debe fallar y `curl https://api.anthropic.com` debe responder.
+1. Instálalo con su script oficial (`scripts/docker/setup.sh`). El script hace el onboarding (pide la API key del paso 5 y genera el token del Gateway en su `.env`) y levanta el Gateway: páralo después (`docker compose stop openclaw-gateway`) para meterlo en la red aislada.
+2. Copia `openclaw.override.example.yml` junto a su `docker-compose.yml` como `docker-compose.override.yml`. Mete solo el Gateway en `pac-agents` (el CLI comparte su red) y les pone el proxy a los dos.
+3. **No actives su sandbox** (`OPENCLAW_SANDBOX` sin definir). Usa el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
+4. `gateway.bind` en `lan`, que es lo que deja su guía de Docker: el bridge llega desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
+5. Dale a los agentes el token de Forgejo del paso 4.
+6. Levántalo (`docker compose up -d openclaw-gateway`) y vuelve a pasar `./scripts/check-isolation.sh`. Desde el Gateway, `curl https://example.com` debe fallar y `curl https://api.anthropic.com` debe responder.
 
 ### 8. pac-bridge
 
-Llega con el paso 2 del plan. Cuando exista `packages/bridge`:
+Se construye y arranca con el resto (`docker compose up -d --build`). Sirve el juego en `:8080` y habla con el Gateway de OpenClaw por la red interna. Detalles en [`packages/bridge/README.md`](../../packages/bridge/README.md).
 
-```sh
-docker compose --profile bridge up -d --build
-```
+1. En `.env`: `OPENCLAW_GATEWAY_TOKEN` (el `gateway.auth.token` de OpenClaw) y `PAC_SESSIONS`, las sesiones que salen en el mapa (`openclaw sessions --json` da las claves completas; por defecto `agent:main:main`).
+2. **Emparejarlo, una vez.** El bridge tiene su propia identidad de dispositivo (una clave Ed25519 en el volumen `bridge-data`) y OpenClaw pide aprobar cada dispositivo nuevo que no llegue por loopback:
+   ```sh
+   docker compose logs bridge          # «dispositivo … sin emparejar … approve <requestId>»
+   openclaw devices list               # en el host de OpenClaw
+   openclaw devices approve <requestId>
+   ```
+   El bridge reintenta cada 30 s; tras la aprobación guarda el token de dispositivo y no vuelve a pedirlo. Si borras el volumen, hay que emparejar otra vez.
+3. Comprueba `docker compose logs bridge`: debe decir «Conectado con OpenClaw» y «siguiendo la sesión …».
 
-Hasta entonces, `:8080` responde 502.
+Sin OpenClaw, el juego carga igual y su registro dice «Sin conexión con OpenClaw».
+
+El bridge no tiene autenticación propia: quien llega a `:8080` puede aprobar comandos. Por eso solo se publica en `127.0.0.1` y se entra por tu tailnet.
 
 ## Mantenimiento
 
 - **Ampliar la lista blanca**: `./scripts/blocked.sh` enseña lo que se ha bloqueado. Añade solo lo necesario a `squid/allowlist.txt` (`.dominio.com` incluye los subdominios) y `docker compose restart proxy`.
 - **Logs del proxy**: `docker compose exec proxy tail -f /var/log/squid/access.log`.
-- **Empezar de cero**: `docker compose down -v` borra también los repos de Forgejo.
+- **Empezar de cero**: `docker compose down -v` borra también los repos de Forgejo, el mapa (registro de eventos) y el emparejamiento del bridge.
 - **Versiones**: `ubuntu/squid:latest` y `caddy:2-alpine` siguen la última; Forgejo va fijado a la rama LTS 11. Fija etiquetas concretas cuando el montaje esté estable.

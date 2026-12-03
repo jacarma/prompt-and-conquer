@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 3 de diciembre de 2026. Paso 1 hecho (`infra/sandbox/`, aislamiento comprobado con `check-isolation.sh`); el resto, pendiente.
+Estado a 3 de diciembre de 2026. Pasos 1 y 2 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`) y `packages/bridge` (probado contra un Gateway falso, todavía no contra OpenClaw). El resto, pendiente.
 
 ## Objetivo
 
@@ -27,12 +27,15 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
 - Sin carpetas del usuario montadas en los contenedores; solo volúmenes de datos.
 - Docker Desktop si la versión de macOS está soportada (las tres últimas); si no, **Colima**.
 - OpenClaw necesita al menos 2 GB de RAM para construir su imagen. Instalación con su script oficial (`scripts/docker/setup.sh`) y `gateway.bind` restringido.
-- **Pendiente de revisar en la documentación de OpenClaw**: su modo de sandboxing lanza contenedores. No darle el socket de Docker sin entender las consecuencias (quien tiene el socket controla todos los contenedores).
+- **Sandbox de OpenClaw apagado** (es lo que trae por defecto; se activa con `OPENCLAW_SANDBOX=1`). Para lanzar contenedores necesita el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
+- `gateway.bind` en `lan`: el bridge entra desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
 
 ## Por hacer
 
 1. ~~`infra/sandbox/`~~ (hecho): docker-compose con las dos redes (`agents` interna, `egress` con salida), el proxy y su lista blanca, Forgejo y `pac-bridge`; un README paso a paso (Mac, router, Tailscale, usuario de Forgejo para los agentes, límite de gasto).
-2. `packages/bridge`: se conecta al WebSocket del Gateway de OpenClaw, traduce a eventos AG-UI + `game:*` y los sirve a la PWA (WebSocket o SSE). Recibe los `ResumeInput` y los devuelve al Gateway. La traducción, con tests.
+2. ~~`packages/bridge`~~ (hecho; ver su README): se conecta al WebSocket del Gateway de OpenClaw, traduce a eventos AG-UI + `game:*` y los sirve a la PWA (WebSocket o SSE). Recibe los `ResumeInput` y los devuelve al Gateway. La traducción, con tests.
+   - Usa el cliente de referencia `@openclaw/gateway-client`. El bridge tiene identidad de dispositivo propia (Ed25519) y hay que emparejarlo una vez con `openclaw devices approve`.
+   - Las aprobaciones de OpenClaw (`session.approval`) son las interrupciones; se responden con `approval.resolve`. El servidor usa SSE y un registro de eventos en disco.
 3. Convención de preguntas: una skill o instrucción en `AGENTS.md` para que los agentes de OpenClaw emitan las decisiones en JSON (pregunta, tipo, opciones, recomendada, riesgo), y el bridge las convierta en interrupciones con `decisionInterrupt()`.
 4. Cliente: un backend `?backend=ws://…` además del simulador, en `apps/client/src/backend.ts`.
 5. Primera prueba de punta a punta con un repo de juguete en Forgejo.

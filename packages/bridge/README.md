@@ -1,0 +1,70 @@
+# pac-bridge
+
+Conecta el juego con agentes reales de [OpenClaw](https://docs.openclaw.ai). Por un lado habla con el Gateway de OpenClaw (WebSocket, protocolo v4). Por el otro sirve la PWA y un flujo de eventos AG-UI desde el mismo origen.
+
+```
+OpenClaw Gateway ──chat / agent / session.approval──► Translator ──AG-UI + game:*──► EventLog ──SSE──► PWA
+                 ◄────────approval.resolve────────────           ◄────ResumeInput──── POST /resume ◄──
+```
+
+## Cómo se traduce
+
+| OpenClaw | AG-UI / juego |
+| --- | --- |
+| Sesión (`agent:main:main`) | Hilo (`threadId`) y una unidad en el campamento |
+| Ejecución (`runId`) | Una o más ejecuciones AG-UI: AG-UI cierra la ejecución en cada interrupción y sigue en otra tras la respuesta |
+| `chat` `status`/`delta` | `RUN_STARTED` (si no había una abierta) |
+| `chat` `final` / `aborted` / `error` | `RUN_FINISHED` / `RUN_ERROR` |
+| `agent` `tool` `start` / `result` | `TOOL_CALL_START` / `TOOL_CALL_END` y la actividad de la unidad («Ejecutando comandos», «Escribiendo código»…) |
+| `session.approval` `pending` | Interrupción con las opciones permitidas («Permitir esta vez», «Permitir siempre», «Denegar») |
+| `session.approval` `terminal` (resuelta en otro sitio, caducada) | Desaparece del mapa |
+| Respuesta del jugador | `approval.resolve`. Cancelar, o cualquier opción no permitida, se envía como `deny` |
+
+- Las aprobaciones de un mismo hilo salen juntas en un solo `RUN_FINISHED`: AG-UI no admite respuestas parciales.
+- Si la aprobación afecta a algo que sale del sandbox (publicar, enviar mensajes fuera, pagos), la decisión es de tipo `conquest`.
+- Al suscribirse (y en cada reconexión) el Gateway manda las aprobaciones pendientes (`approvalReplay`). Con eso el bridge pone el mapa al día.
+
+## Estado y reinicios
+
+`EventLog` guarda cada evento publicado en `$PAC_DATA_DIR/events.jsonl`. Un cliente que se conecta recibe el registro entero y reconstruye el mismo mundo con `reduce()`. Si se reconecta, `Last-Event-ID` le manda solo lo que le falta.
+
+Tras un reinicio, el traductor empieza vacío: `closeStaleRuns()` cierra las decisiones que quedaron abiertas en el registro, y el `approvalReplay` levanta otra vez las que siguen pendientes.
+
+## Identidad y emparejamiento
+
+El Gateway exige que cada cliente firme el reto de conexión con una identidad de dispositivo. La del bridge es una clave Ed25519 que se crea la primera vez en `$PAC_DATA_DIR/device.json`; el `deviceId` es el SHA-256 de la clave pública. Los dispositivos que no llegan por loopback hay que aprobarlos una vez (`openclaw devices approve <requestId>`). Después, el Gateway emite un token de dispositivo que se guarda en `device-token.json`. El handshake, las firmas y las reconexiones son cosa del cliente de referencia `@openclaw/gateway-client`.
+
+## Configuración
+
+| Variable | Por defecto | |
+| --- | --- | --- |
+| `OPENCLAW_GATEWAY_URL` | `ws://openclaw-gateway:18789` | |
+| `OPENCLAW_GATEWAY_TOKEN` | | El `gateway.auth.token` de OpenClaw |
+| `PAC_SESSIONS` | `agent:main:main` | Sesiones a seguir, separadas por comas |
+| `PAC_DATA_DIR` | `./data` | Registro de eventos, clave y token |
+| `PAC_STATIC_DIR` | | La PWA compilada; sin ella solo se sirve la API |
+| `PORT` | `8080` | |
+| `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS` | | `1` para usar `ws://` con un nombre de contenedor. El cliente de OpenClaw solo acepta `ws://` sin TLS hacia IPs privadas, `.local` o `.ts.net` |
+
+## API
+
+- `GET /events`: Server-Sent Events, un evento AG-UI por mensaje.
+- `POST /resume`: un `ResumeInput` en JSON. Solo acepta `application/json` y rechaza otros orígenes, para que una web cualquiera no pueda aprobar comandos desde tu navegador.
+- Todo lo demás: la PWA.
+
+**Sin autenticación propia**: quien llegue al puerto puede aprobar comandos. En el sandbox solo se publica en `127.0.0.1` y se entra por Tailscale.
+
+## Desarrollo
+
+```sh
+pnpm --filter @pac/bridge test
+PAC_STATIC_DIR=../../apps/client/dist OPENCLAW_GATEWAY_URL=ws://127.0.0.1:18789 OPENCLAW_GATEWAY_TOKEN=… pnpm --filter @pac/bridge start
+```
+
+Los tests de `gateway.test.ts` levantan un Gateway falso que comprueba la firma del dispositivo igual que OpenClaw.
+
+## Pendiente
+
+- Probarlo contra un Gateway de verdad (paso 5 del plan). El protocolo sale de `@openclaw/gateway-protocol` 2026.12.2 y del código del Gateway de esa versión. El contenido de los eventos `agent` no tiene esquema publicado y se lee con cuidado.
+- Coste (`game:cost`): el uso llega en los eventos, pero falta ver de dónde sale el importe en euros.
+- Módulos del mapa: hoy no salen de OpenClaw. Vendrán con la convención de preguntas y hechos del paso 3.

@@ -53,18 +53,21 @@ services:
       agents: {}
 
   bridge:
-    # Arrives with step 2 of docs/sandbox-plan.md (packages/bridge).
-    # Until then: `docker compose --profile bridge up` will fail to build.
-    profiles: [bridge]
     build:
       context: ../..
       dockerfile: packages/bridge/Dockerfile
     restart: unless-stopped
-    hostname: pac-bridge
     environment:
       PORT: "8080"
       OPENCLAW_GATEWAY_URL: ${OPENCLAW_GATEWAY_URL:-ws://openclaw-gateway:18789}
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+      # OpenClaw sessions shown on the map, comma-separated.
+      PAC_SESSIONS: ${PAC_SESSIONS:-agent:main:main}
+      # Plain ws:// to a container name: the traffic never leaves pac-agents.
+      OPENCLAW_ALLOW_INSECURE_PRIVATE_WS: "1"
+    volumes:
+      # Event log, device key and device token.
+      - bridge-data:/data
     networks:
       agents:
         aliases: [pac-bridge]
@@ -96,5 +99,6 @@ networks:
     name: pac-edge
 
 volumes:
+  bridge-data:
   forgejo-data:
   squid-logs:

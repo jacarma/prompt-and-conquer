@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { ResumeInput } from '@pac/protocol';
+import { EventLog } from '../src/log.ts';
+import { createBridgeServer } from '../src/server.ts';
+
+async function start(opts: { staticDir?: string } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-server-'));
+  const log = new EventLog(join(dir, 'events.jsonl'));
+  const resumes: ResumeInput[] = [];
+  const server = createBridgeServer({ log, onResume: (r) => resumes.push(r), ...opts });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { dir, log, resumes, base, close: () => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); }) };
+}
+
+/** Reads SSE messages until `n` have arrived. */
+async function readEvents(base: string, n: number, headers: Record<string, string> = {}) {
+  const ac = new AbortController();
+  const res = await fetch(`${base}/events`, { headers, signal: ac.signal });
+  assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  const msgs: { id: number; data: any }[] = [];
+  while (msgs.length < n) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const id = /^id: (\d+)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (id && data) msgs.push({ id: Number(id), data: JSON.parse(data) });
+    }
+  }
+  ac.abort();
+  return msgs;
+}
+
+test('events: the whole log, then live; Last-Event-ID resumes where it left off', async () => {
+  const s = await start();
+  try {
+    s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r1' });
+    s.log.append({ type: 'RUN_FINISHED', threadId: 't', runId: 'r1' });
+    const pending = readEvents(s.base, 3);
+    setTimeout(() => s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r2' }), 50);
+    const msgs = await pending;
+    assert.deepEqual(msgs.map((m) => [m.id, m.data.type]), [[1, 'RUN_STARTED'], [2, 'RUN_FINISHED'], [3, 'RUN_STARTED']]);
+    assert.ok(typeof msgs[0]!.data.timestamp === 'number', 'events are stamped');
+
+    const again = await readEvents(s.base, 1, { 'last-event-id': '2' });
+    assert.deepEqual(again.map((m) => [m.id, m.data.runId]), [[3, 'r2']]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('the log survives a restart', async () => {
+  const s = await start();
+  s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r1' });
+  await s.close();
+  const again = new EventLog(join(s.dir, 'events.jsonl'));
+  assert.deepEqual(again.since().map((e) => e.type), ['RUN_STARTED']);
+});
+
+test('resume: accepts a ResumeInput as JSON, refuses everything else', async () => {
+  const s = await start();
+  const input: ResumeInput = { threadId: 't', runId: 'r1', resume: [{ interruptId: 'ap1', status: 'resolved', payload: { choice: 'deny' } }] };
+  const post = (body: string, headers: Record<string, string> = { 'content-type': 'application/json' }) =>
+    fetch(`${s.base}/resume`, { method: 'POST', body, headers }).then((r) => r.status);
+  try {
+    assert.equal(await post(JSON.stringify(input)), 204);
+    assert.deepEqual(s.resumes, [input]);
+    assert.equal(await post(JSON.stringify(input), { 'content-type': 'text/plain' }), 415, 'no simple cross-site POST');
+    assert.equal(await post(JSON.stringify(input), { 'content-type': 'application/json', origin: 'https://evil.example' }), 403);
+    assert.equal(await post('{nope'), 400);
+    assert.equal(await post(JSON.stringify({ threadId: 't', runId: 'r', resume: [{ interruptId: 'x', status: 'maybe' }] })), 400);
+    assert.equal(await post(JSON.stringify({ ...input, pad: 'x'.repeat(70_000) })), 413);
+    assert.equal((await fetch(`${s.base}/resume`)).status, 405);
+    assert.equal(s.resumes.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('static: serves the PWA, falls back to the shell, never leaves its folder', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pac-static-'));
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'index.html'), '<!doctype html><title>PaC</title>');
+  writeFileSync(join(root, 'assets', 'app-123.js'), 'console.log(1)');
+  writeFileSync(join(root, '..', 'secret.txt'), 'no');
+  const s = await start({ staticDir: root });
+  try {
+    const shell = await fetch(`${s.base}/`);
+    assert.equal(shell.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(shell.headers.get('cache-control'), 'no-cache');
+    const js = await fetch(`${s.base}/assets/app-123.js`);
+    assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(await (await fetch(`${s.base}/partida/1`)).text(), '<!doctype html><title>PaC</title>');
+    for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/..%2f..%2fsecret.txt']) {
+      const body = await (await fetch(`${s.base}${p}`)).text();
+      assert.notEqual(body, 'no', p);
+    }
+  } finally {
+    await s.close();
+  }
+});

@@ -1,34 +1,37 @@
-# Template: puts OpenClaw's containers on pac-agents (no route out) and sends
-# them through the proxy. Copy it next to OpenClaw's docker-compose.yml as
-# docker-compose.override.yml and adjust the service names to the ones in its
-# compose file. Needs Docker Compose >= 2.24 (`!override` and `!reset`).
+# Template: puts OpenClaw on pac-agents (no route out) and sends it through the
+# proxy. Copy it next to OpenClaw's docker-compose.yml as
+# docker-compose.override.yml. Needs Docker Compose >= 2.24 (`!override`, `!reset`).
 #
-# UNVERIFIED against OpenClaw's current compose file: check service names,
-# gateway port, and whether anything mounts /var/run/docker.sock (it must not
-# without a deliberate decision: whoever has the socket owns every container,
-# including the proxy).
+# Checked against OpenClaw's Docker docs (release 2026.12.2), not against a
+# running install:
+# - Services are `openclaw-gateway` and `openclaw-cli`; the CLI shares the
+#   Gateway's network namespace, so only the Gateway gets `networks`.
+# - The Gateway must listen beyond loopback for pac-bridge to reach it:
+#   gateway.bind = "lan" (the Docker docs' default). Only pac-agents can reach it.
+# - The agent sandbox is off unless OPENCLAW_SANDBOX=1. Keep it off: it needs
+#   the Docker socket, and whoever has the socket owns every container,
+#   the proxy included.
 
-x-sandboxed: &sandboxed
-  environment:
-    HTTPS_PROXY: http://proxy:3128
-    HTTP_PROXY: http://proxy:3128
-    https_proxy: http://proxy:3128
-    http_proxy: http://proxy:3128
-    NO_PROXY: localhost,127.0.0.1,forgejo,pac-bridge
-    no_proxy: localhost,127.0.0.1,forgejo,pac-bridge
-    # Node's fetch ignores HTTPS_PROXY unless this is set (Node >= 24).
-    NODE_USE_ENV_PROXY: "1"
-  networks: !override
-    - pac-agents
-  # Ports cannot be published from an internal network; pac-bridge reaches the
-  # gateway over pac-agents instead.
-  ports: !reset []
+x-proxy-env: &proxy-env
+  HTTPS_PROXY: http://proxy:3128
+  HTTP_PROXY: http://proxy:3128
+  https_proxy: http://proxy:3128
+  http_proxy: http://proxy:3128
+  NO_PROXY: localhost,127.0.0.1,forgejo,pac-bridge
+  no_proxy: localhost,127.0.0.1,forgejo,pac-bridge
+  # Node's fetch ignores HTTPS_PROXY unless this is set.
+  NODE_USE_ENV_PROXY: "1"
 
 services:
   openclaw-gateway:
-    <<: *sandboxed
+    environment: *proxy-env
+    networks: !override
+      - pac-agents
+    # Ports can't be published from an internal network; pac-bridge reaches
+    # the Gateway over pac-agents, and you reach the game through Caddy.
+    ports: !reset []
   openclaw-cli:
-    <<: *sandboxed
+    environment: *proxy-env
 
 networks:
   pac-agents:

@@ -23,6 +23,7 @@ Primer esqueleto. El mapa 3D funciona con un **simulador** que hace de backend d
 
 - **`packages/protocol`**: el contrato. Un subconjunto de [AG-UI](https://docs.ag-ui.com) (runs, interrupciones con `responseSchema`, eventos `CUSTOM`), los eventos de juego `game:*` y `reduce()`, una proyección pura de eventos a `WorldState`. Si el mapa muestra algo, es porque hay un evento detrás.
 - **`packages/simulator`**: escenarios guionizados que hablan AG-UI igual que lo haría un backend real. Las ejecuciones terminan con interrupciones y solo continúan cuando llega el `resume`. `firstWeek` construye la base, pregunta por el login, descubre una comunidad y provoca un incendio en producción.
+- **`packages/bridge`**: el adaptador de OpenClaw. Se conecta al Gateway, traduce sus ejecuciones y aprobaciones a AG-UI y sirve la PWA con un flujo SSE. Ver su README y `infra/sandbox/` para montarlo aislado.
 - **`apps/client`**: PWA con Vite y Three.js. Cámara ortográfica en 3/4, render bajo demanda (se para del todo tras 12 s sin actividad) y overlays en HTML.
   - **El mapa** (`scene/worldgen.ts`) se genera de forma procedural y determinista por semilla: una península de 96×128 casillas cerrada al norte por una cordillera con un único paso, con mar alrededor, río, lagos y bosques. La base empieza en un claro del interior. La costa (puertos: webs públicas, canales de venta) y el paso (defensas) son las salidas al mundo.
   - **El render va por trozos** de 16×16 casillas, con un `BatchedMesh` por material en cada trozo. Los trozos fuera de cámara se descartan enteros, así que el coste por fotograma depende de lo que se ve y no del tamaño del mapa. Las sombras siguen a la cámara y se apagan con el zoom muy alejado.
@@ -55,7 +56,8 @@ Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (co
 
 ## Próximos pasos
 
-- [ ] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI, y convención de preguntas en la skill del agente.
+- [x] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI (`packages/bridge`).
+- [ ] Convención de preguntas en la skill del agente, y backend `?backend=` en el cliente.
 - [ ] Persistir los eventos (Supabase) para poder cerrar la app y volver.
 - [ ] Notificaciones push cuando aparece una decisión.
 - [ ] Clima ligado a la salud del sistema; ciclo de día y noche.

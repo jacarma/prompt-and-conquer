@@ -96,3 +96,13 @@ test('discovering a territory is logged once', () => {
   const s = play([found, found]);
   assert.equal(s.log.filter((l) => l.includes('r/SideProject')).length, 1);
 });
+
+test('a new run on the thread supersedes the decisions of earlier runs', () => {
+  const s = play([
+    { type: 'RUN_FINISHED', threadId: 't1', runId: 'r1', outcome: { type: 'interrupt', interrupts: [authQuestion] } },
+    { type: 'RUN_FINISHED', threadId: 't2', runId: 'r9', outcome: { type: 'interrupt', interrupts: [{ ...authQuestion, id: 'other' }] } },
+    { type: 'RUN_STARTED', threadId: 't1', runId: 'r2' },
+  ]);
+  assert.deepEqual(s.decisions.map((d) => d.interruptId), ['other'], 'only the decisions of thread t1 go away');
+  assert.equal(s.runs['r2']?.status, 'running');
+});
