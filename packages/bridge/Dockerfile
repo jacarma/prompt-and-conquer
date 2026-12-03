@@ -4,19 +4,19 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 RUN corepack enable
-COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages ./packages
 COPY apps ./apps
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @pac/client build
 
 FROM node:22-alpine
 WORKDIR /app
 RUN corepack enable
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/protocol ./packages/protocol
 COPY packages/bridge ./packages/bridge
-RUN pnpm install --prod --no-frozen-lockfile --filter "@pac/bridge..." && rm -rf /root/.cache /root/.local/share/pnpm
+RUN pnpm install --prod --frozen-lockfile --filter "@pac/bridge..." && rm -rf /root/.cache /root/.local/share/pnpm
 COPY --from=build /app/apps/client/dist ./public
 
 ENV NODE_ENV=production \

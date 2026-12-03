@@ -1,6 +1,6 @@
 # For Netlify: connect the repo and these settings are picked up automatically.
 [build]
-  command = "pnpm install --no-frozen-lockfile && pnpm build"
+  command = "pnpm install --frozen-lockfile && pnpm build"
   publish = "apps/client/dist"
 
 [build.environment]
