@@ -36,6 +36,7 @@ const TYPES: Record<string, string> = {
  *   log first, then live. Event ids are log positions, so a reconnecting
  *   EventSource (Last-Event-ID) gets only what it missed.
  * - `POST /resume`: the client's ResumeInput, as JSON.
+ * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  */
 export function createBridgeServer(opts: ServerOptions): Server {
@@ -43,6 +44,10 @@ export function createBridgeServer(opts: ServerOptions): Server {
     const url = new URL(req.url ?? '/', 'http://bridge');
     if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts);
     if (url.pathname === '/resume') return void resume(req, res, opts);
+    // Tells the PWA it is served by a bridge (and not, say, Netlify).
+    if (url.pathname === '/backend.json' && req.method === 'GET') {
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"backend":"bridge"}');
+    }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
     res.writeHead(405).end();
   });
@@ -70,10 +75,10 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions):
 
 async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOptions): Promise<void> {
   if (req.method !== 'POST') return void res.writeHead(405).end();
-  // JSON only: a cross-site page can't send it without a CORS preflight, which this server never answers.
+  // JSON only: a cross-site page can't send it without a CORS preflight, which
+  // this server never answers, so the browser never sends the POST. (No Origin
+  // check: Tailscale and Caddy sit in front and may rewrite Host.)
   if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return void res.writeHead(415).end();
-  const origin = req.headers.origin;
-  if (origin && URL.parse(origin)?.host !== req.headers.host) return void res.writeHead(403).end();
   let body = '';
   for await (const chunk of req) {
     body += chunk;

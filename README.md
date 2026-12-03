@@ -50,6 +50,16 @@ pnpm typecheck
 
 `?speed=4` en la URL reproduce el escenario cuatro veces más rápido.
 
+Con agentes de verdad, el juego lo sirve `packages/bridge`, y la PWA lo detecta sola. Para probarlo sin OpenClaw hay un Gateway falso que juega una sesión corta con una aprobación y una pregunta:
+
+```sh
+pnpm build
+pnpm --filter @pac/bridge fake-gateway
+OPENCLAW_GATEWAY_URL=ws://127.0.0.1:18789 PAC_STATIC_DIR=../../apps/client/dist pnpm --filter @pac/bridge start   # http://localhost:8080
+```
+
+`?backend=sim` o `?backend=bridge` fuerzan uno u otro. `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` hace de proxy a un bridge local mientras desarrollas el cliente.
+
 ## Despliegue
 
 Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (configuración en `netlify.toml`). GitHub Actions pasa tests, typecheck y build en cada push y PR.
@@ -58,7 +68,8 @@ Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (co
 
 - [x] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI (`packages/bridge`).
 - [x] Preguntas de los agentes como decisiones (`ask_user` de OpenClaw + `infra/sandbox/openclaw/AGENTS.md`).
-- [ ] Backend `?backend=` en el cliente para hablar con el bridge.
+- [x] El cliente habla con el bridge cuando lo sirve uno.
+- [ ] Primera prueba de punta a punta con OpenClaw de verdad.
 - [ ] Persistir los eventos (Supabase) para poder cerrar la app y volver.
 - [ ] Notificaciones push cuando aparece una decisión.
 - [ ] Clima ligado a la salud del sistema; ciclo de día y noche.

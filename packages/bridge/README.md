@@ -52,7 +52,8 @@ El Gateway exige que cada cliente firme el reto de conexión con una identidad d
 ## API
 
 - `GET /events`: Server-Sent Events, un evento AG-UI por mensaje.
-- `POST /resume`: un `ResumeInput` en JSON. Solo acepta `application/json` y rechaza otros orígenes, para que una web cualquiera no pueda aprobar comandos desde tu navegador.
+- `POST /resume`: un `ResumeInput` en JSON. Solo acepta `application/json`, y el bridge no responde a CORS: así el navegador no deja que otra web abierta apruebe comandos.
+- `GET /backend.json`: `{"backend":"bridge"}`. La PWA lo usa para saber que la sirve un bridge.
 - Todo lo demás: la PWA.
 
 **Sin autenticación propia**: quien llegue al puerto puede aprobar comandos. En el sandbox solo se publica en `127.0.0.1` y se entra por Tailscale.
@@ -65,6 +66,8 @@ PAC_STATIC_DIR=../../apps/client/dist OPENCLAW_GATEWAY_URL=ws://127.0.0.1:18789 
 ```
 
 Los tests de `gateway.test.ts` levantan un Gateway falso que comprueba la firma del dispositivo igual que OpenClaw.
+
+`pnpm --filter @pac/bridge fake-gateway` levanta otro Gateway falso (`scripts/fake-gateway.ts`) para desarrollar sin OpenClaw. Acepta cualquier cliente y juega una sesión corta: el agente trabaja, pide permiso para un `npm install`, pregunta con `ask_user` y termina. Espera tus respuestas reales.
 
 ## Pendiente
 

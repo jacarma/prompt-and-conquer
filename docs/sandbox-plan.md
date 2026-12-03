@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 3 de diciembre de 2026. Pasos 1 a 3 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge` y la convención de preguntas (probados contra un Gateway falso, todavía no contra OpenClaw). El resto, pendiente.
+Estado a 3 de diciembre de 2026. Pasos 1 a 4 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge`, la convención de preguntas y el cliente conectado al bridge. Probado de punta a punta en el navegador contra un Gateway falso (`pnpm --filter @pac/bridge fake-gateway`), todavía no contra OpenClaw. Falta el paso 5.
 
 ## Objetivo
 
@@ -37,5 +37,5 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
    - Usa el cliente de referencia `@openclaw/gateway-client`. El bridge tiene identidad de dispositivo propia (Ed25519) y hay que emparejarlo una vez con `openclaw devices approve`.
    - Las aprobaciones de OpenClaw (`session.approval`) son las interrupciones; se responden con `approval.resolve`. El servidor usa SSE y un registro de eventos en disco.
 3. ~~Convención de preguntas~~ (hecho, con un cambio): en vez de que los agentes escriban JSON, se usa la herramienta `ask_user` que OpenClaw ya trae (preguntas con 2–4 opciones y la recomendada marcada). El bridge las recibe por `question.requested`, las convierte en interrupciones y responde con `question.resolve`. Lo único nuestro es `infra/sandbox/openclaw/AGENTS.md`: el tipo de decisión va en `header` (Construir / Defensa / Conquista).
-4. Cliente: un backend `?backend=ws://…` además del simulador, en `apps/client/src/backend.ts`.
+4. ~~Cliente~~ (hecho, con un cambio): no hay `?backend=ws://…`, porque el bridge solo acepta respuestas de su propio origen. La PWA servida por un bridge lo detecta sola (`/backend.json`) y lo usa; en Netlify o en `pnpm dev` sigue el simulador. `?backend=sim|bridge` fuerza uno u otro, y `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` hace de proxy a un bridge local.
 5. Primera prueba de punta a punta con un repo de juguete en Forgejo.

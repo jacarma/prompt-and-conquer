@@ -1,5 +1,6 @@
 import './style.css';
-import { simulatorBackend } from './backend.ts';
+import { bridgeBackend, chooseBackend, simulatorBackend } from './backend.ts';
+import type { BridgeStatus } from './backend.ts';
 import { createStore } from './store.ts';
 import { loadModels } from './scene/models.ts';
 import { World3D } from './scene/world3d.ts';
@@ -8,6 +9,12 @@ import { createDecisionCard } from './ui/decisions.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+
+const BRIDGE_STATUS: Record<BridgeStatus, string> = {
+  connected: 'Conectado con los agentes.',
+  disconnected: 'Sin conexión con el bridge. Reintentando…',
+  'answer-failed': 'La respuesta no llegó al bridge. Vuelve a intentarlo.',
+};
 
 function toast(msg: string) {
   const t = $('toast');
@@ -23,9 +30,12 @@ async function main() {
     $('ltxt').textContent = `${done} / ${total} modelos`;
   });
 
-  // ?speed=4 plays the simulated scenario four times faster.
-  const speed = Number(new URLSearchParams(location.search).get('speed')) || 1;
-  const backend = simulatorBackend({ speed });
+  const params = new URLSearchParams(location.search);
+  const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  const backend = (await chooseBackend(params.get('backend'), base)) === 'bridge'
+    ? bridgeBackend(base, (s) => toast(BRIDGE_STATUS[s]))
+    // ?speed=4 plays the simulated scenario four times faster.
+    : simulatorBackend({ speed: Number(params.get('speed')) || 1 });
   const store = createStore(backend);
   const world = new World3D(models);
   const card = createDecisionCard(store.get, (id, choice) => {

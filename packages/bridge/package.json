@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node --experimental-strip-types --no-warnings src/main.ts",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "fake-gateway": "node --experimental-strip-types --no-warnings scripts/fake-gateway.ts"
   },
   "engines": {
     "node": ">=22.19"

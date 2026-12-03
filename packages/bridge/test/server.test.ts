@@ -78,12 +78,23 @@ test('resume: accepts a ResumeInput as JSON, refuses everything else', async () 
     assert.equal(await post(JSON.stringify(input)), 204);
     assert.deepEqual(s.resumes, [input]);
     assert.equal(await post(JSON.stringify(input), { 'content-type': 'text/plain' }), 415, 'no simple cross-site POST');
-    assert.equal(await post(JSON.stringify(input), { 'content-type': 'application/json', origin: 'https://evil.example' }), 403);
+    assert.equal((await fetch(`${s.base}/resume`, { method: 'OPTIONS' })).headers.get('access-control-allow-origin'), null, 'no CORS: cross-site JSON never gets past the preflight');
     assert.equal(await post('{nope'), 400);
     assert.equal(await post(JSON.stringify({ threadId: 't', runId: 'r', resume: [{ interruptId: 'x', status: 'maybe' }] })), 400);
     assert.equal(await post(JSON.stringify({ ...input, pad: 'x'.repeat(70_000) })), 413);
     assert.equal((await fetch(`${s.base}/resume`)).status, 405);
     assert.equal(s.resumes.length, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('backend.json tells the PWA it is served by a bridge', async () => {
+  const s = await start();
+  try {
+    const r = await fetch(`${s.base}/backend.json`);
+    assert.deepEqual(await r.json(), { backend: 'bridge' });
+    assert.equal(r.headers.get('cache-control'), 'no-store');
   } finally {
     await s.close();
   }
