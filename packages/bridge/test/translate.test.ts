@@ -18,6 +18,7 @@ function harness() {
     get world() { return world; },
     gw: (name: string, payload: unknown) => take(tr.event(name, payload)),
     replay: (value: unknown) => take(tr.replay(value)),
+    questions: (value: unknown) => take(tr.questions(value)),
     /** The player answers one decision; returns the Gateway calls, if the answer completed the run. */
     decide(interruptId: string, choice: string | null) {
       const res = answer(world, interruptId, choice);
@@ -106,7 +107,10 @@ test('approvals of one thread travel together and are resumed together', () => {
   assert.equal(new Set(h.world.decisions.map((d) => d.runId)).size, 1);
   assert.deepEqual(h.decide('ap1', 'allow-once'), [], 'no partial resumes');
   const calls = h.decide('ap2', null);
-  assert.deepEqual(calls.map((c) => [c.params.id, c.params.decision]), [['ap1', 'allow-once'], ['ap2', 'deny']]);
+  assert.deepEqual(calls, [
+    { method: 'approval.resolve', params: { id: 'ap1', kind: 'exec', decision: 'allow-once' } },
+    { method: 'approval.resolve', params: { id: 'ap2', kind: 'exec', decision: 'deny' } },
+  ]);
 });
 
 test('a choice the approval does not allow is sent as deny', () => {
@@ -115,7 +119,7 @@ test('a choice the approval does not allow is sent as deny', () => {
   h.gw('session.approval', pending(execApproval('ap1', { allowedDecisions: ['allow-once', 'deny'] })));
   assert.deepEqual(h.world.decisions[0]?.options.map((o) => o.id), ['allow-once', 'deny']);
   const out = h.tr.resume({ threadId: S, runId: h.world.decisions[0]!.runId, resume: [{ interruptId: 'ap1', status: 'resolved', payload: { choice: 'allow-always' } }] });
-  assert.equal(out.calls[0]?.params.decision, 'deny');
+  assert.deepEqual(out.calls, [{ method: 'approval.resolve', params: { id: 'ap1', kind: 'exec', decision: 'deny' } }]);
 });
 
 test('an approval settled elsewhere takes its decision off the map', () => {
@@ -208,4 +212,104 @@ test('after a restart, decisions left open in the log are closed', () => {
   const world = [...h.events, ...cleanup].reduce(reduce, initialWorld());
   assert.equal(world.decisions.length, 0);
   assert.deepEqual(closeStaleRuns([...h.events, ...cleanup], 't1'), [], 'a second restart has nothing to close');
+});
+
+const askRecord = (id: string, questions: object[], extra: object = {}) => ({
+  id,
+  questions,
+  sessionKey: S,
+  runId: 'oc1',
+  createdAtMs: 1,
+  expiresAtMs: Date.UTC(2026, 11, 3, 13),
+  status: 'pending',
+  ...extra,
+});
+const deployQuestion = {
+  questionId: 'deploy_target',
+  header: 'Construir',
+  question: '¿Dónde despliego la landing?',
+  options: [
+    { label: 'Staging (Recommended)', description: 'Sin riesgo' },
+    { label: 'Producción', description: 'La ve todo el mundo' },
+  ],
+};
+
+test('an ask_user question becomes a decision; the answer goes back with question.resolve', () => {
+  const h = harness();
+  h.gw('chat', chat('oc1', 'status'));
+  h.gw('question.requested', askRecord('q1', [deployQuestion]));
+  const d = h.world.decisions[0];
+  assert.ok(d);
+  assert.equal(d.question, '¿Dónde despliego la landing?');
+  assert.deepEqual(d.options.map((o) => [o.id, o.label, o.detail]), [
+    ['Staging (Recommended)', 'Staging', 'Sin riesgo'],
+    ['Producción', 'Producción', 'La ve todo el mundo'],
+  ]);
+  assert.equal(d.recommended, 'Staging (Recommended)');
+  assert.equal(d.kind, 'build');
+  assert.equal(d.expiresAt, '2026-12-03T13:00:00.000Z');
+
+  const calls = h.decide(d.interruptId, 'Producción');
+  assert.deepEqual(calls, [{ method: 'question.resolve', params: { id: 'q1', answers: { answers: { deploy_target: ['Producción'] } } } }]);
+  assert.equal(h.world.decisions.length, 0);
+  h.gw('question.resolved', { id: 'q1', status: 'answered', answers: { answers: { deploy_target: ['Producción'] } } });
+  assert.equal(h.world.decisions.length, 0);
+});
+
+test('the questions of one prompt are answered together; skipping one skips the prompt', () => {
+  const h = harness();
+  h.gw('question.requested', askRecord('q1', [deployQuestion, { ...deployQuestion, questionId: 'domain', header: 'Conquista', question: '¿Dominio?', options: [{ label: 'pac.dev' }, { label: 'pac.app' }] }]));
+  assert.deepEqual(h.world.decisions.map((d) => d.kind), ['build', 'conquest'], 'the header names the kind');
+  const [a, b] = h.world.decisions;
+  assert.deepEqual(h.decide(a!.interruptId, 'Staging (Recommended)'), []);
+  assert.deepEqual(h.decide(b!.interruptId, 'pac.dev'), [
+    { method: 'question.resolve', params: { id: 'q1', answers: { answers: { deploy_target: ['Staging (Recommended)'], domain: ['pac.dev'] } } } },
+  ]);
+
+  h.gw('question.requested', askRecord('q2', [deployQuestion, { ...deployQuestion, questionId: 'other' }]));
+  const [c, e] = h.world.decisions;
+  h.decide(c!.interruptId, 'Producción');
+  assert.deepEqual(h.decide(e!.interruptId, null), [{ method: 'question.resolve', params: { id: 'q2', cancel: true } }]);
+});
+
+test('questions and approvals of a thread travel in the same run', () => {
+  const h = harness();
+  h.gw('chat', chat('oc1', 'status'));
+  h.gw('session.approval', pending(execApproval('ap1')));
+  h.gw('question.requested', askRecord('q1', [deployQuestion]));
+  assert.equal(new Set(h.world.decisions.map((d) => d.runId)).size, 1);
+  h.decide('ap1', 'allow-once');
+  const calls = h.decide('q1/deploy_target', 'Staging (Recommended)');
+  assert.deepEqual(calls.map((c) => c.method), ['approval.resolve', 'question.resolve']);
+});
+
+test('a question answered elsewhere, or expired, leaves the map', () => {
+  const h = harness();
+  h.gw('chat', chat('oc1', 'status'));
+  h.gw('question.requested', askRecord('q1', [deployQuestion]));
+  h.gw('question.resolved', { id: 'q1', status: 'expired' });
+  assert.equal(h.world.decisions.length, 0);
+});
+
+test('questions without a session key follow their run', () => {
+  const h = harness();
+  h.gw('chat', chat('oc1', 'status'));
+  h.gw('question.requested', askRecord('q1', [deployQuestion], { sessionKey: undefined }));
+  assert.equal(h.world.decisions[0]?.threadId, S);
+});
+
+test('secrets, forms and free text are left to OpenClaw, with a notice', () => {
+  const h = harness();
+  h.gw('question.requested', askRecord('q1', [{ ...deployQuestion, isSecret: true }]));
+  h.gw('question.requested', askRecord('q1', [{ ...deployQuestion, isSecret: true }]));
+  h.gw('question.requested', askRecord('q2', [{ ...deployQuestion, options: [] }]));
+  assert.equal(h.world.decisions.length, 0);
+  assert.equal(h.world.log.filter((l) => l.includes('contestar en OpenClaw')).length, 2, 'once per prompt');
+});
+
+test('question.list after reconnecting raises what is pending and drops what is not', () => {
+  const h = harness();
+  h.gw('question.requested', askRecord('q1', [deployQuestion]));
+  h.questions({ questions: [askRecord('q2', [deployQuestion]), askRecord('q3', [deployQuestion], { status: 'answered' })] });
+  assert.deepEqual(h.world.decisions.map((d) => d.interruptId), ['q2/deploy_target']);
 });

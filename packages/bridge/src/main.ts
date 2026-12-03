@@ -43,6 +43,7 @@ const gateway = connectGateway({
   sessions,
   onEvent: (name, payload) => publish(translator.event(name, payload)),
   onReplay: (replay) => publish(translator.replay(replay)),
+  onQuestions: (list) => publish(translator.questions(list)),
   onStatus,
 });
 

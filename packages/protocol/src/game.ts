@@ -28,6 +28,8 @@ export interface GameEventMap {
   'game:territory_discovered': { territoryId: string; name: string; tile: Tile };
   'game:cost': { amountEur: number };
   'game:clock': { day: number };
+  /** Something worth telling the player that has no place on the map. */
+  'game:notice': { message: string };
 }
 
 export type GameEventName = keyof GameEventMap;

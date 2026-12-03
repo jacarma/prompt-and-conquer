@@ -57,7 +57,8 @@ Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (co
 ## Próximos pasos
 
 - [x] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI (`packages/bridge`).
-- [ ] Convención de preguntas en la skill del agente, y backend `?backend=` en el cliente.
+- [x] Preguntas de los agentes como decisiones (`ask_user` de OpenClaw + `infra/sandbox/openclaw/AGENTS.md`).
+- [ ] Backend `?backend=` en el cliente para hablar con el bridge.
 - [ ] Persistir los eventos (Supabase) para poder cerrar la app y volver.
 - [ ] Notificaciones push cuando aparece una decisión.
 - [ ] Clima ligado a la salud del sistema; ciclo de día y noche.

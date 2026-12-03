@@ -106,3 +106,8 @@ test('a new run on the thread supersedes the decisions of earlier runs', () => {
   assert.deepEqual(s.decisions.map((d) => d.interruptId), ['other'], 'only the decisions of thread t1 go away');
   assert.equal(s.runs['r2']?.status, 'running');
 });
+
+test('notices go to the log', () => {
+  const s = play([gameEvent('game:notice', { message: 'Contesta en OpenClaw' })]);
+  assert.equal(s.log.at(-1), 'Contesta en OpenClaw');
+});

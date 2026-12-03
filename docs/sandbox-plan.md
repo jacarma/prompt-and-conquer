@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 3 de diciembre de 2026. Pasos 1 y 2 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`) y `packages/bridge` (probado contra un Gateway falso, todavía no contra OpenClaw). El resto, pendiente.
+Estado a 3 de diciembre de 2026. Pasos 1 a 3 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge` y la convención de preguntas (probados contra un Gateway falso, todavía no contra OpenClaw). El resto, pendiente.
 
 ## Objetivo
 
@@ -36,6 +36,6 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
 2. ~~`packages/bridge`~~ (hecho; ver su README): se conecta al WebSocket del Gateway de OpenClaw, traduce a eventos AG-UI + `game:*` y los sirve a la PWA (WebSocket o SSE). Recibe los `ResumeInput` y los devuelve al Gateway. La traducción, con tests.
    - Usa el cliente de referencia `@openclaw/gateway-client`. El bridge tiene identidad de dispositivo propia (Ed25519) y hay que emparejarlo una vez con `openclaw devices approve`.
    - Las aprobaciones de OpenClaw (`session.approval`) son las interrupciones; se responden con `approval.resolve`. El servidor usa SSE y un registro de eventos en disco.
-3. Convención de preguntas: una skill o instrucción en `AGENTS.md` para que los agentes de OpenClaw emitan las decisiones en JSON (pregunta, tipo, opciones, recomendada, riesgo), y el bridge las convierta en interrupciones con `decisionInterrupt()`.
+3. ~~Convención de preguntas~~ (hecho, con un cambio): en vez de que los agentes escriban JSON, se usa la herramienta `ask_user` que OpenClaw ya trae (preguntas con 2–4 opciones y la recomendada marcada). El bridge las recibe por `question.requested`, las convierte en interrupciones y responde con `question.resolve`. Lo único nuestro es `infra/sandbox/openclaw/AGENTS.md`: el tipo de decisión va en `header` (Construir / Defensa / Conquista).
 4. Cliente: un backend `?backend=ws://…` además del simulador, en `apps/client/src/backend.ts`.
 5. Primera prueba de punta a punta con un repo de juguete en Forgejo.

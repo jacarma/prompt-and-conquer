@@ -18,11 +18,14 @@ OpenClaw Gateway ──chat / agent / session.approval──► Translator ─�
 | `agent` `tool` `start` / `result` | `TOOL_CALL_START` / `TOOL_CALL_END` y la actividad de la unidad («Ejecutando comandos», «Escribiendo código»…) |
 | `session.approval` `pending` | Interrupción con las opciones permitidas («Permitir esta vez», «Permitir siempre», «Denegar») |
 | `session.approval` `terminal` (resuelta en otro sitio, caducada) | Desaparece del mapa |
-| Respuesta del jugador | `approval.resolve`. Cancelar, o cualquier opción no permitida, se envía como `deny` |
+| `question.requested` (herramienta `ask_user`) | Una interrupción por pregunta, con sus opciones; la que acaba en `(Recommended)` sale como recomendada y el `header` da el tipo (Construir / Defensa / Conquista) |
+| `question.resolved` | Desaparece del mapa |
+| Respuesta del jugador | `approval.resolve`: cancelar, o cualquier opción no permitida, se envía como `deny`. `question.resolve`: las preguntas de un mismo `ask_user` se contestan juntas, y si una se salta se cancela el conjunto |
 
-- Las aprobaciones de un mismo hilo salen juntas en un solo `RUN_FINISHED`: AG-UI no admite respuestas parciales.
+- Aprobaciones y preguntas de un mismo hilo salen juntas en un solo `RUN_FINISHED`: AG-UI no admite respuestas parciales.
+- Secretos, formularios, ficheros y texto libre no se contestan desde el juego: sale un aviso (`game:notice`) para contestarlos en la Control UI.
 - Si la aprobación afecta a algo que sale del sandbox (publicar, enviar mensajes fuera, pagos), la decisión es de tipo `conquest`.
-- Al suscribirse (y en cada reconexión) el Gateway manda las aprobaciones pendientes (`approvalReplay`). Con eso el bridge pone el mapa al día.
+- Al conectar (y en cada reconexión), el bridge pone el mapa al día con `question.list` y con las aprobaciones pendientes que el Gateway manda al suscribirse (`approvalReplay`).
 
 ## Estado y reinicios
 
@@ -67,4 +70,5 @@ Los tests de `gateway.test.ts` levantan un Gateway falso que comprueba la firma 
 
 - Probarlo contra un Gateway de verdad (paso 5 del plan). El protocolo sale de `@openclaw/gateway-protocol` 2026.12.2 y del código del Gateway de esa versión. El contenido de los eventos `agent` no tiene esquema publicado y se lee con cuidado.
 - Coste (`game:cost`): el uso llega en los eventos, pero falta ver de dónde sale el importe en euros.
-- Módulos del mapa: hoy no salen de OpenClaw. Vendrán con la convención de preguntas y hechos del paso 3.
+- Módulos del mapa: hoy no salen de OpenClaw. `ask_user` cubre las decisiones, pero no los edificios; falta decidir de dónde salen.
+- Preguntas con `multiSelect`: desde el juego se elige una sola opción.

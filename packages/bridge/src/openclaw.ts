@@ -186,3 +186,81 @@ export function readToolData(data: Record<string, unknown>): { phase: string; na
   if (isRecord(data['args'])) t.args = data['args'];
   return t;
 }
+
+/** One question of an `ask_user` prompt. */
+export interface AskQuestion {
+  questionId: string;
+  header: string;
+  question: string;
+  options: { label: string; description?: string; value?: string }[];
+  multiSelect: boolean;
+  /**
+   * Whether the game can answer it: a plain choice among options. Secrets,
+   * forms, file pickers and free text belong in OpenClaw's own UI.
+   */
+  answerable: boolean;
+}
+
+/** `question.requested` payload and `question.list` rows: an `ask_user` prompt (1–3 questions). */
+export interface QuestionRecord {
+  id: string;
+  sessionKey?: string;
+  runId?: string;
+  expiresAtMs: number;
+  status: string;
+  questions: AskQuestion[];
+}
+
+function readQuestion(v: unknown): AskQuestion | undefined {
+  if (!isRecord(v)) return undefined;
+  const questionId = str(v['questionId']);
+  const question = str(v['question']);
+  if (!questionId || !question) return undefined;
+  const options: AskQuestion['options'] = [];
+  if (Array.isArray(v['options'])) {
+    for (const o of v['options']) {
+      if (!isRecord(o)) continue;
+      const label = str(o['label']);
+      if (!label) continue;
+      const opt: AskQuestion['options'][number] = { label };
+      const d = str(o['description']); if (d) opt.description = d;
+      const val = str(o['value']); if (val) opt.value = val;
+      options.push(opt);
+    }
+  }
+  const special = v['isSecret'] === true || v['presentation'] !== undefined || v['resource'] !== undefined || v['secretStore'] !== undefined || v['answerFormat'] !== undefined;
+  return {
+    questionId,
+    header: str(v['header']) ?? '',
+    question,
+    options,
+    multiSelect: v['multiSelect'] === true,
+    answerable: !special && options.length >= 2,
+  };
+}
+
+export function readQuestionRecord(v: unknown): QuestionRecord | undefined {
+  if (!isRecord(v)) return undefined;
+  const id = str(v['id']);
+  if (!id || !Array.isArray(v['questions'])) return undefined;
+  const questions = v['questions'].map(readQuestion).filter((q): q is AskQuestion => q !== undefined);
+  if (questions.length === 0) return undefined;
+  const r: QuestionRecord = { id, questions, expiresAtMs: typeof v['expiresAtMs'] === 'number' ? v['expiresAtMs'] : 0, status: str(v['status']) ?? 'pending' };
+  const sessionKey = str(v['sessionKey']); if (sessionKey) r.sessionKey = sessionKey;
+  const runId = str(v['runId']); if (runId) r.runId = runId;
+  return r;
+}
+
+/** `question.resolved` payload. */
+export function readQuestionResolved(v: unknown): { id: string; status: string } | undefined {
+  if (!isRecord(v)) return undefined;
+  const id = str(v['id']);
+  const status = str(v['status']);
+  return id && status ? { id, status } : undefined;
+}
+
+/** `question.list` result. */
+export function readQuestionList(v: unknown): QuestionRecord[] | undefined {
+  if (!isRecord(v) || !Array.isArray(v['questions'])) return undefined;
+  return v['questions'].map(readQuestionRecord).filter((r): r is QuestionRecord => r !== undefined);
+}

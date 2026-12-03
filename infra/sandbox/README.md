@@ -113,7 +113,7 @@ Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0`
 2. Copia `openclaw.override.example.yml` junto a su `docker-compose.yml` como `docker-compose.override.yml`. Mete solo el Gateway en `pac-agents` (el CLI comparte su red) y les pone el proxy a los dos.
 3. **No actives su sandbox** (`OPENCLAW_SANDBOX` sin definir). Usa el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
 4. `gateway.bind` en `lan`, que es lo que deja su guía de Docker: el bridge llega desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
-5. Dale a los agentes el token de Forgejo del paso 4.
+5. Dale a los agentes el token de Forgejo del paso 4 y añade [`openclaw/AGENTS.md`](openclaw/AGENTS.md) al `AGENTS.md` de su workspace: así sus preguntas salen bien en el mapa.
 6. Levántalo (`docker compose up -d openclaw-gateway`) y vuelve a pasar `./scripts/check-isolation.sh`. Desde el Gateway, `curl https://example.com` debe fallar y `curl https://api.anthropic.com` debe responder.
 
 ### 8. pac-bridge

@@ -16,6 +16,8 @@ export interface GatewayOptions {
   onEvent: (name: string, payload: unknown) => void;
   /** The `approvalReplay` of each (re)subscription. */
   onReplay: (replay: unknown) => void;
+  /** The `question.list` result after each (re)connection. */
+  onQuestions: (list: unknown) => void;
   onStatus: (status: GatewayStatus) => void;
   log?: (line: string) => void;
   /** How long to wait before trying again when the client gives up (pairing, auth). */
@@ -29,8 +31,8 @@ export type GatewayStatus =
   | { state: 'pairing'; requestId?: string };
 
 const ROLE = 'operator';
-// read: events; write: chat.send (questions, step 3); approvals: approval.resolve.
-const SCOPES = ['operator.read', 'operator.write', 'operator.approvals'];
+// read: events; write: chat.send; approvals: approval.resolve; questions: question.list/resolve (ask_user).
+const SCOPES = ['operator.read', 'operator.write', 'operator.approvals', 'operator.questions'];
 
 /**
  * The Gateway connection, through OpenClaw's reference client: it owns the
@@ -47,6 +49,11 @@ export function connectGateway(opts: GatewayOptions) {
   const retryPausedMs = opts.retryPausedMs ?? 30_000;
 
   const subscribe = async (c: GatewayClient) => {
+    try {
+      opts.onQuestions(await c.request('question.list', {}));
+    } catch (e) {
+      log(`no se pudieron leer las preguntas pendientes: ${describe(e)}`);
+    }
     for (const key of opts.sessions) {
       try {
         const ack = await c.request<{ approvalReplay?: unknown }>('sessions.messages.subscribe', {

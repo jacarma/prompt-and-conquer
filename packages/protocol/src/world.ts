@@ -156,6 +156,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, budget: { ...state.budget, spentEur: round2(state.budget.spentEur + e.value.amountEur) } };
     case 'game:clock':
       return { ...state, day: e.value.day };
+    case 'game:notice':
+      return withLog(state, e.value.message);
   }
 }
 

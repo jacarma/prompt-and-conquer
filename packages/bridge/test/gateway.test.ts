@@ -78,7 +78,7 @@ const hello = (deviceToken?: string) => ({
   server: { version: 'test', connId: 'c1' },
   features: { methods: ['sessions.messages.subscribe', 'approval.resolve'], events: ['chat', 'agent', 'session.approval'] },
   snapshot: { presence: [], health: {}, stateVersion: { presence: 0, health: 0 }, uptimeMs: 1 },
-  auth: { role: 'operator', scopes: ['operator.read', 'operator.write', 'operator.approvals'], ...(deviceToken ? { deviceToken } : {}) },
+  auth: { role: 'operator', scopes: ['operator.read', 'operator.write', 'operator.approvals', 'operator.questions'], ...(deviceToken ? { deviceToken } : {}) },
   policy: { maxPayload: 1_000_000, maxBufferedBytes: 1_000_000, tickIntervalMs: 15_000 },
 });
 
@@ -96,6 +96,7 @@ test('connects with a signed device proof, follows sessions, relays events and a
   const gw = await fakeGateway(
     () => ({ ok: true, payload: hello('dt-1') }),
     (f, ws) => {
+      if (f.method === 'question.list') return { questions: [] };
       if (f.method === 'sessions.messages.subscribe') {
         setTimeout(() => ws.send(JSON.stringify({ type: 'event', event: 'chat', seq: 1, payload: { runId: 'r1', sessionKey: f.params!['key'], seq: 1, state: 'status' } })), 10);
         return { subscribed: true, key: f.params!['key'], approvalReplay: { sessionKey: f.params!['key'], updatedAtMs: 1, approvals: [approval], truncated: false } };
@@ -114,6 +115,7 @@ test('connects with a signed device proof, follows sessions, relays events and a
     sessions: ['agent:main:main'],
     onEvent: (name) => events.push(name),
     onReplay: (r) => replays.push(r),
+    onQuestions: () => {},
     onStatus: (s) => statuses.push(s),
     log: () => {},
   });
@@ -149,6 +151,7 @@ test('an unpaired device reports the request to approve', async () => {
     sessions: [],
     onEvent: () => {},
     onReplay: () => {},
+    onQuestions: () => {},
     onStatus: (s) => statuses.push(s),
     log: () => {},
     retryPausedMs: 60_000,
