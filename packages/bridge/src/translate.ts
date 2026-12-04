@@ -72,6 +72,10 @@ interface Thread {
   tile: Tile;
   camp: Tile;
   activity?: string;
+  /** The step it is on, from its own plan («2/4 · Estilos»); shown above the activity. */
+  task?: string | undefined;
+  /** What was last shown, task included. */
+  shown?: string | undefined;
 }
 
 const CAMP: readonly Tile[] = [
@@ -209,7 +213,9 @@ export class Translator {
       case 'agent': {
         const e = readAgent(payload);
         if (!e) return [];
-        const key = e.sessionKey ?? this.runThread.get(e.runId);
+        // Agent events don't always say their session. A run we never saw start
+        // (the bridge restarted mid-run) belongs to the only session, if there is one.
+        const key = e.sessionKey ?? this.runThread.get(e.runId) ?? (this.threads.size === 1 ? [...this.threads.keys()][0] : undefined);
         if (!key) return [];
         this.runThread.set(e.runId, key);
         if (e.stream === 'lifecycle') {
@@ -342,8 +348,8 @@ export class Translator {
     const target = tile ?? t.camp;
     if (t.tile.x === target.x && t.tile.z === target.z) return this.moved(t, activity);
     t.tile = target;
-    t.activity = activity;
-    return [gameEvent('game:agent_moved', { agentId: t.agentId, role: 'builder', tile: t.tile, activity })];
+    t.shown = undefined;
+    return this.moved(t, activity);
   }
 
   /** The session an OpenClaw run belongs to, while it runs. */
@@ -403,9 +409,18 @@ export class Translator {
   }
 
   private moved(t: Thread, activity: string): AguiEvent[] {
-    if (t.activity === activity) return [];
     t.activity = activity;
-    return [gameEvent('game:agent_moved', { agentId: t.agentId, role: 'builder', tile: t.tile, activity })];
+    const shown = t.task ? `${t.task}\n${activity}` : activity;
+    if (t.shown === shown) return [];
+    t.shown = shown;
+    return [gameEvent('game:agent_moved', { agentId: t.agentId, role: 'builder', tile: t.tile, activity: shown })];
+  }
+
+  /** The step the session's unit is on, or none. */
+  setTask(key: string, task: string | undefined): AguiEvent[] {
+    const t = this.thread(key);
+    t.task = task;
+    return this.moved(t, t.activity ?? 'Trabajando');
   }
 
   /** The OpenClaw run is doing something: make sure an AG-UI run is open for it. */

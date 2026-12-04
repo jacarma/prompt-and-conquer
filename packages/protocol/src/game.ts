@@ -17,6 +17,8 @@ export interface ModuleReport {
   plan?: string;
   /** The agent's own account of what it built. */
   summary?: string;
+  /** The agent's own step list, as it works through it. */
+  steps?: { step: string; status: 'pending' | 'in_progress' | 'completed' }[];
   /** Changes that went into it, e.g. commits: short id and first line. */
   changes?: { id: string; message: string }[];
   /** Where to see it (http/https only). */

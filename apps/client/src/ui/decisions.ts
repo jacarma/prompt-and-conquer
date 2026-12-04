@@ -45,7 +45,7 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
     text.placeholder = input ?? '';
   }
 
-  function open(interruptId?: string | null) {
+  function open(interruptId?: string | null, opts: { animate?: boolean } = {}) {
     const s = getState();
     const d = (interruptId ? s.decisions.find((x) => x.interruptId === interruptId) : undefined) ?? s.decisions[0];
     if (!d) { close(); return false; }
@@ -54,6 +54,12 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
     picked = d.recommended ?? d.options[0]?.id ?? null;
     render();
     card.classList.add('on');
+    // A different question slides in, so it doesn't look like the same one.
+    if (opts.animate) {
+      card.classList.remove('next');
+      void card.offsetWidth;
+      card.classList.add('next');
+    }
     return true;
   }
 
@@ -72,12 +78,22 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
     if (asks) decide(id, picked, words);
     else decide(id, picked);
     text.value = '';
+    answeredAt = Date.now();
+    // Straight on to the next question, if there is one.
+    if (getState().decisions.length > 0) open(null, { animate: true });
   });
+
+  let answeredAt = 0;
+  /** Questions that arrive soon after an answer (the agent's next round) open by themselves. */
+  function arrived(blocked: boolean) {
+    if (current || blocked || Date.now() - answeredAt > 60_000) return;
+    open(null, { animate: true });
+  }
 
   /** Closes the card if its decision disappeared (answered elsewhere, expired…). */
   function sync(state: WorldState) {
     if (current && !state.decisions.some((d) => d.interruptId === current?.interruptId)) close();
   }
 
-  return { open, close, sync, isOpen: () => current !== null };
+  return { open, close, sync, arrived, isOpen: () => current !== null };
 }

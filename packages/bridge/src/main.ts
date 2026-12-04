@@ -6,9 +6,9 @@ import { loadOrCreateIdentity } from './identity.ts';
 import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
 import type { GatewayCall } from './translate.ts';
-import { Orders } from './orders.ts';
+import { Orders, PLAN_TOOLS, readSteps } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
-import { readChat } from './openclaw.ts';
+import { readAgent, readChat, readToolData } from './openclaw.ts';
 
 /**
  * pac-bridge: OpenClaw Gateway → AG-UI events for the game, and the game's
@@ -92,6 +92,13 @@ const gateway = connectGateway({
     if (name === 'chat') {
       const e = readChat(payload);
       if (e) applyLater(orders.chat(e));
+    } else if (name === 'agent') {
+      // The agent's own step list: progress and the step it is on.
+      const e = readAgent(payload);
+      const tool = e?.stream === 'tool' ? readToolData(e.data) : undefined;
+      const steps = tool && PLAN_TOOLS.has(tool.name.toLowerCase()) && tool.phase === 'start' ? readSteps(tool.args) : undefined;
+      const key = e && (e.sessionKey ?? translator.sessionOfRun(e.runId) ?? sessions[0]);
+      if (steps && key) apply(orders.steps(key, steps));
     }
   },
   onReplay: (replay) => publish(translator.replay(replay)),

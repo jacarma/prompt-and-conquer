@@ -42,6 +42,8 @@ export interface Order {
   /** The agent's «CONSTRUIDO:» line. */
   summary?: string;
   changes?: { id: string; message: string }[];
+  /** The agent's step list (progress_card / update_plan). */
+  steps?: PlanStep[];
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
   decision?: Interrupt;
   decisions: number;
@@ -70,6 +72,24 @@ export interface OrdersOptions {
 export interface Step {
   events: AguiEvent[];
   calls: GatewayCall[];
+}
+
+type StepStatus = 'pending' | 'in_progress' | 'completed';
+export interface PlanStep { step: string; status: StepStatus }
+
+/** OpenClaw's step-list tools. */
+export const PLAN_TOOLS = new Set(['progress_card', 'update_plan']);
+
+/** The steps in a progress_card / update_plan call: `{ plan: [{ step, status }] }`. */
+export function readSteps(args: unknown): PlanStep[] | undefined {
+  const plan = (args as { plan?: unknown } | undefined)?.plan;
+  if (!Array.isArray(plan)) return undefined;
+  const steps = plan.flatMap((p: unknown): PlanStep[] => {
+    const r = p as { step?: unknown; status?: unknown } | null;
+    const ok = r && typeof r.step === 'string' && r.step.trim() && (r.status === 'pending' || r.status === 'in_progress' || r.status === 'completed');
+    return ok ? [{ step: clip((r.step as string).trim(), 120), status: r.status as StepStatus }] : [];
+  });
+  return steps.length ? steps.slice(0, 50) : undefined;
 }
 
 /** Building sites in the base clearing (radius 5), away from the camp. */
@@ -184,6 +204,30 @@ export class Orders {
     ], 'continue');
   }
 
+  /**
+   * The agent updated its step list. Honest progress: steps done out of the
+   * total (the tower grows with it; no number is shown), and the step it is on.
+   */
+  steps(sessionKey: string, steps: PlanStep[]): Step {
+    const o = this.active(sessionKey);
+    if (!o || o.phase !== 'building') return none();
+    o.steps = steps;
+    const done = steps.filter((x) => x.status === 'completed').length;
+    // Never 100 before it is finished: that takes «CONSTRUIDO» and a commit.
+    o.progress = Math.min(95, Math.round((done / steps.length) * 100));
+    this.save();
+    const current = steps.findIndex((x) => x.status === 'in_progress');
+    const n = current >= 0 ? current : Math.min(done, steps.length - 1);
+    return {
+      events: [
+        gameEvent('game:module_report', { moduleId: o.id, steps }),
+        gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress }),
+        ...this.t.setTask(sessionKey, `Paso ${n + 1}/${steps.length} · ${clip(steps[n]!.step, 60)}`),
+      ],
+      calls: [],
+    };
+  }
+
   /** The player answered one of the orders' decisions. */
   async answer(a: LocalAnswer): Promise<Step> {
     const o = this.orders.find((x) => x.decision?.id === a.interruptId);
@@ -204,6 +248,7 @@ export class Orders {
           events: [
             gameEvent('game:module_removed', { moduleId: o.id }),
             gameEvent('game:notice', { message: `Encargo descartado: «${o.name}»` }),
+            ...this.t.setTask(o.sessionKey, undefined),
             ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
           ],
           calls: [],
@@ -252,6 +297,7 @@ export class Orders {
         gameEvent('game:module_completed', { moduleId: o.id }),
         ...(await this.report(o)),
         gameEvent('game:notice', { message: `«${o.name}» construido: ${clip(summary, 200)}` }),
+        ...this.t.setTask(o.sessionKey, undefined),
         ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
       ],
       calls: [],
@@ -351,6 +397,7 @@ function buildMessage(name: string, repo: string | undefined): string {
   return [
     `Adelante con «${name}».`,
     repo ? `Constrúyelo en ${repo}: clónalo en tu workspace si no lo tienes, haz commits y push a main.` : 'Constrúyelo, con commits, y súbelo.',
+    'Lleva tu progreso con la herramienta progress_card: un paso por cada punto del plan, y márcalos in_progress y completed según avanzas. Es lo que veo para saber por dónde vas.',
     'Si te atascas o hay que decidir algo, pregúntame con ask_user.',
     'Cuando esté construido y subido, termina tu turno con una línea que empiece por «CONSTRUIDO:» y, en una frase, qué hay y cómo probarlo.',
   ].join('\n');

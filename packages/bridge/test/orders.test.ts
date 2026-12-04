@@ -7,7 +7,7 @@ import { answer, initialWorld, reduce } from '@pac/protocol';
 import type { AguiEvent, WorldState } from '@pac/protocol';
 import { Translator, toolActivity } from '../src/translate.ts';
 import type { GatewayCall } from '../src/translate.ts';
-import { Orders, classify, readBuilt, readPlan } from '../src/orders.ts';
+import { Orders, classify, readBuilt, readPlan, readSteps } from '../src/orders.ts';
 import type { Step } from '../src/orders.ts';
 import { readChat } from '../src/openclaw.ts';
 
@@ -38,6 +38,7 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
   let run = 0;
   return {
     orders,
+    take: (e: AguiEvent) => take([e]),
     calls,
     get world() { return world; },
     set head(v: string | undefined) { sha = v; },
@@ -107,6 +108,26 @@ test('an order: the site at once, the plan starts the building, done only with a
   });
   assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
   assert.equal(h.world.agents[S]?.activity, 'En el campamento');
+});
+
+test('the agent\'s step list is the progress, and the step it is on shows on the unit', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  assert.match(h.lastMessage()!, /progress_card/, 'the agent is asked to keep one');
+  const plan = { plan: [
+    { step: 'Estructura HTML', status: 'completed' },
+    { step: 'Guardar en localStorage', status: 'in_progress' },
+    { step: 'Estilos', status: 'pending' },
+    { step: 'Commit y push', status: 'pending' },
+  ] };
+  const step = h.orders.steps(S, readSteps(plan)!);
+  for (const e of step.events) h.take(e);
+  const m = h.world.modules['obra-1']!;
+  assert.equal(m.progress, 25);
+  assert.equal(m.report?.steps?.length, 4);
+  assert.equal(h.world.agents[S]?.activity?.split('\n')[0], 'Paso 2/4 · Guardar en localStorage');
+  assert.equal(readSteps({ plan: [{ step: 'x', status: 'raro' }] }), undefined, 'bad steps are ignored');
 });
 
 test('discarding an order while talking takes its site off the map', async () => {

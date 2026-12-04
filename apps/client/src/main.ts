@@ -76,7 +76,10 @@ async function main() {
     const badge = $('badge');
     badge.textContent = String(state.decisions.length);
     badge.classList.toggle('off', state.decisions.length === 0);
-    if (state.decisions.length > prev.decisions.length && 'vibrate' in navigator) navigator.vibrate?.(30);
+    if (state.decisions.length > prev.decisions.length) {
+      if ('vibrate' in navigator) navigator.vibrate?.(30);
+      card.arrived(modCard.isOpen() || sheet.classList.contains('on'));
+    }
     if (state.log.length > prev.log.length) toast(state.log.at(-1) ?? '');
   });
 
