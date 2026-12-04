@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 3 de diciembre de 2026. Pasos 1 a 4 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge`, la convención de preguntas y el cliente conectado al bridge. Probado de punta a punta en el navegador contra un Gateway falso (`pnpm --filter @pac/bridge fake-gateway`), todavía no contra OpenClaw. Falta el paso 5.
+Estado a 4 de diciembre de 2026. Pasos 1 a 4 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge`, la convención de preguntas y el cliente conectado al bridge. Probado de punta a punta en el navegador contra un Gateway falso (`pnpm --filter @pac/bridge fake-gateway`), todavía no contra OpenClaw. Falta el paso 5.
 
 ## Objetivo
 
@@ -10,7 +10,10 @@ Conectar el juego a agentes reales (OpenClaw) sin darles acceso a GitHub ni a la
 
 - **Todo local en el MacBook**: Forgejo (git), OpenClaw (agentes) y `pac-bridge` (adaptador + servidor de la PWA). El juego y el backend salen del mismo origen, así que no hay problemas de contenido mixto.
 - **Sin credenciales de GitHub en ningún sitio.** Los agentes trabajan contra Forgejo, en repos de prueba. Si un proyecto merece la pena, Javi lo sube a GitHub a mano.
-- **Una API key de Anthropic solo para esto, con límite de gasto** en la consola.
+- **Modelo barato para las pruebas** (4 de diciembre): la API de Claude sale cara para tener agentes funcionando horas. Se empieza con **DeepSeek V4 Flash por API** (pago por uso, sin permanencia y sin restricciones de herramientas), con límite de gasto, para medir cuántos tokens consume el uso real. Con esos datos se decide si compensa un *coding plan* de tarifa plana (el de GLM ronda los 18 $/mes, pero solo se puede usar en herramientas soportadas). Las suscripciones de Claude tampoco sirven en harnesses de terceros. El código de estos repos de prueba pasa por servidores del proveedor: aceptable para proyectos de juguete, no para código de productos.
+  - Pendiente: confirmar en la documentación de OpenClaw cómo se configura DeepSeek como proveedor, y añadir `api.deepseek.com` a `infra/sandbox/squid/allowlist.txt` y a `check-isolation.sh`.
+- **Harness: OpenClaw se queda, por ahora** (4 de diciembre). Se valoró cambiar a **OpenCode**, que es cliente-servidor de serie (`opencode serve` expone una API HTTP con OpenAPI y SDK, y protección con `OPENCODE_SERVER_PASSWORD`) y encajaría igual de bien con el bridge. Pero los pasos 1 a 4 ya están hechos sobre OpenClaw y `ask_user` resuelve las decisiones de forma nativa, así que primero se hace la prueba del paso 5. Si OpenClaw da guerra o consume demasiado contexto, OpenCode es el plan B: el cambio quedaría dentro de `packages/bridge` (`openclaw.ts`, `gateway.ts`), sin tocar el protocolo ni el cliente.
+- **Una API key solo para esto, con límite de gasto**, sea del proveedor que sea.
 - **Netlify** sigue sirviendo la versión con simulador, como escaparate.
 
 ## Aislamiento de red (las dos capas)
