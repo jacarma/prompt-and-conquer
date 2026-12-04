@@ -64,16 +64,33 @@ export function createOverlay(
       text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · EN OBRA`);
       at(tag, project(layout.rel(m.tile.x, m.tile.z + 0.55, 0.15)));
 
+      // Questions are shown on the unit that asks them; the building only shows fires.
       const top = world.moduleTop(state, m.id);
-      const decision = state.decisions.find((d) => d.moduleId === m.id);
-      if (top && (decision || fire)) {
-        const kind = fire ? 'fire' : 'ask';
-        const mk = marker(`mark:${m.id}:${kind}`, kind, fire ? `Incidente en ${m.name}` : `Pregunta sobre ${m.name}`, () => {
+      if (top && fire) {
+        const mk = marker(`mark:${m.id}:fire`, 'fire', `Incidente en ${m.name}`, () => {
           const s = getState();
           const d = s.decisions.find((x) => x.moduleId === m.id);
           onMarker(d?.interruptId ?? null, s.modules[m.id]?.incidents[0]?.message);
         });
         at(mk, project(top), true);
+      }
+    }
+
+    // Units: what each one is doing right now (so a long job visibly isn't stuck), and a «?» when it waits for you.
+    for (const a of Object.values(state.agents)) {
+      const pos = world.dronePos(a.id);
+      if (!pos) continue;
+      if (a.activity && a.activity !== 'En el campamento') {
+        const tag = el(`act:${a.id}`, div('tag act'));
+        text(tag, a.activity);
+        at(tag, project(pos.clone().setY(pos.y - 0.35)));
+      }
+      const decision = state.decisions.find((d) => d.threadId === a.id);
+      if (decision) {
+        const mk = marker(`mark:agent:${a.id}`, 'ask', 'El agente te pregunta algo', () => {
+          onMarker(getState().decisions.find((d) => d.threadId === a.id)?.interruptId ?? null);
+        });
+        at(mk, project(pos.clone().setY(pos.y + 0.3)), true);
       }
     }
 

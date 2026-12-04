@@ -162,13 +162,23 @@ const toInterrupt = (p: Pending): Interrupt =>
 /** Where OpenClaw questions with no session land. */
 const NO_SESSION = 'openclaw';
 
-/** What the agent seems to be doing, from the tool it just called. */
-export function toolActivity(name: string): string {
+/** What the agent seems to be doing, from the tool it just called and, if they say, its arguments. */
+export function toolActivity(name: string, args?: Record<string, unknown>): string {
   const n = name.toLowerCase();
-  if (n === 'exec' || n === 'bash' || n === 'process' || n.includes('shell')) return 'Ejecutando comandos';
-  if (n === 'read' || n.includes('grep') || n.includes('glob') || n.includes('list')) return 'Leyendo código';
-  if (n === 'write' || n === 'edit' || n.includes('patch')) return 'Escribiendo código';
+  const arg = (...keys: string[]) => {
+    for (const k of keys) if (typeof args?.[k] === 'string' && (args[k] as string).trim()) return (args[k] as string).trim();
+    return undefined;
+  };
+  // Just the file name: paths are long and say little on a phone.
+  const file = arg('path', 'file_path', 'filePath', 'file')?.split('/').filter(Boolean).at(-1);
+  if (n === 'exec' || n === 'bash' || n === 'process' || n.includes('shell')) {
+    const cmd = arg('command', 'cmd');
+    return cmd ? `Ejecutando: ${clip(cmd.split('\n')[0]!, 48)}` : 'Ejecutando comandos';
+  }
+  if (n === 'read' || n.includes('grep') || n.includes('glob') || n.includes('list')) return file ? `Leyendo ${clip(file, 40)}` : 'Leyendo código';
+  if (n === 'write' || n === 'edit' || n.includes('patch')) return file ? `Escribiendo ${clip(file, 40)}` : 'Escribiendo código';
   if (n.includes('web') || n.includes('browser') || n.includes('fetch') || n.includes('search')) return 'Buscando en la web';
+  if (n === 'ask_user') return 'Preguntándote';
   return `Usando ${clip(name, 40)}`;
 }
 
@@ -214,7 +224,7 @@ export class Translator {
           if (!tool) return [];
           if (tool.phase === 'start') {
             return [
-              ...this.runActive(key, e.runId, toolActivity(tool.name)),
+              ...this.runActive(key, e.runId, toolActivity(tool.name, tool.args)),
               { type: 'TOOL_CALL_START', toolCallId: tool.toolCallId, toolCallName: tool.name },
             ];
           }

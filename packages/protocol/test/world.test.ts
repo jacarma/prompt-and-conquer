@@ -23,6 +23,18 @@ test('a module report merges: the plan first, the result later', () => {
   assert.deepEqual(s.modules['m']?.report, { plan: '- 25/5', summary: 'Hecho', changes: [{ id: 'abc1234', message: 'Añadir pomodoro' }] });
 });
 
+test('planning a module again renames it and keeps its progress; removing it takes it off the map', () => {
+  let s = play([
+    gameEvent('game:module_planned', { moduleId: 'm', name: 'Un temporizador…', kind: 'web', tile: { x: 1, z: 1 } }),
+    gameEvent('game:module_progress', { moduleId: 'm', progress: 0 }),
+    gameEvent('game:module_report', { moduleId: 'm', plan: '- 25/5' }),
+    gameEvent('game:module_planned', { moduleId: 'm', name: 'Pomodoro', kind: 'web', tile: { x: 1, z: 1 } }),
+  ]);
+  assert.deepEqual([s.modules['m']?.name, s.modules['m']?.status, s.modules['m']?.report?.plan], ['Pomodoro', 'building', '- 25/5']);
+  s = play([gameEvent('game:module_removed', { moduleId: 'm' })], s);
+  assert.deepEqual(s.modules, {});
+});
+
 test('events about unknown modules are ignored', () => {
   const s0 = initialWorld();
   const s = reduce(s0, gameEvent('game:module_progress', { moduleId: 'nope', progress: 10 }));

@@ -30,7 +30,10 @@ export type Severity = 'warning' | 'critical';
  * projection of these plus the standard run/interrupt events (see world.ts).
  */
 export interface GameEventMap {
+  /** A new module, or new name/kind/place for an existing one (its progress and report stay). */
   'game:module_planned': { moduleId: string; name: string; kind: ModuleKind; tile: Tile };
+  /** The module is gone (an order discarded before it was built). */
+  'game:module_removed': { moduleId: string };
   'game:module_progress': { moduleId: string; progress: number };
   'game:module_completed': { moduleId: string };
   /** What a module is and what was done: shown when the player taps it. Fields merge. */

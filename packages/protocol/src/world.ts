@@ -127,7 +127,16 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
   switch (e.name) {
     case 'game:module_planned': {
       const v = e.value;
-      return { ...state, modules: { ...state.modules, [v.moduleId]: { id: v.moduleId, name: v.name, kind: v.kind, tile: v.tile, status: 'planned', progress: 0, incidents: [] } } };
+      const old = state.modules[v.moduleId];
+      const m: Module = old
+        ? { ...old, name: v.name, kind: v.kind, tile: v.tile }
+        : { id: v.moduleId, name: v.name, kind: v.kind, tile: v.tile, status: 'planned', progress: 0, incidents: [] };
+      return { ...state, modules: { ...state.modules, [v.moduleId]: m } };
+    }
+    case 'game:module_removed': {
+      if (!state.modules[e.value.moduleId]) return state;
+      const { [e.value.moduleId]: _gone, ...modules } = state.modules;
+      return { ...state, modules };
     }
     case 'game:module_progress':
       return updateModule(state, e.value.moduleId, (m) => ({ ...m, status: m.status === 'done' ? 'done' : 'building', progress: clamp(e.value.progress) }));

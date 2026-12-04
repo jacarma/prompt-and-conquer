@@ -128,9 +128,11 @@ export class World3D {
       this.shadowsDirty = true;
     }
     for (const a of Object.values(state.agents)) {
-      // A building under construction where the unit stands: it works on it.
+      // A building under construction where the unit stands: it works on it,
+      // unless it is waiting for the player (then it just hovers, with a «?»).
       const site = Object.values(state.modules).find((m) => m.status !== 'done' && m.tile.x === a.tile.x && m.tile.z === a.tile.z);
-      this.syncAgent(a, site ? this.layout.rel(site.tile.x, site.tile.z, GROUND_Y + (moduleStack(site).length * FLOOR_H) / 2) : undefined);
+      const asking = state.decisions.some((d) => d.threadId === a.id);
+      this.syncAgent(a, site && !asking ? this.layout.rel(site.tile.x, site.tile.z, GROUND_Y + (moduleStack(site).length * FLOOR_H) / 2) : undefined);
     }
     this.wake();
   }
@@ -154,6 +156,11 @@ export class World3D {
     d.target.copy(target);
     d.work = work;
     if (!work) { d.spark.visible = false; d.light.intensity = 0; }
+  }
+
+  /** Where a unit is right now, for its labels. */
+  dronePos(agentId: string): THREE.Vector3 | null {
+    return this.drones.get(agentId)?.obj.position ?? null;
   }
 
   /** Top of a module, for markers. */
