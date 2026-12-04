@@ -126,9 +126,9 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
       # 127.0.0.1 by default: reachable through `tailscale serve` only.
-      # Set PAC_BIND=0.0.0.0 in .env to reach it from the LAN.
+      # PAC_BIND=0.0.0.0 in .env opens the game to the LAN; FORGEJO_BIND, Forgejo.
       - ${PAC_BIND:-127.0.0.1}:8080:8080
-      - ${PAC_BIND:-127.0.0.1}:3000:3000
+      - ${FORGEJO_BIND:-127.0.0.1}:3000:3000
     networks:
       edge: {}
       agents: {}

@@ -106,7 +106,7 @@ tailscale serve --bg --https=8443 3000    # Forgejo: https://<mac>.<tailnet>.ts.
 
 El HTTPS hace falta para instalar la PWA y para las notificaciones push. Usa `serve`, **no `funnel`**: `funnel` lo publicaría en internet.
 
-Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0` en `.env` y entra por `http://macbook.local:8080`. Sin HTTPS no se instala la PWA.
+Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0` en `.env` (`FORGEJO_BIND` para Forgejo), `docker compose up -d edge`, y entra por `http://<ip-del-mac>:8080`. Cuidado: el bridge no tiene contraseña, así que cualquiera en esa red puede dar órdenes y contestar decisiones. Sin HTTPS no se instala la PWA.
 
 ### 7. OpenClaw
 
