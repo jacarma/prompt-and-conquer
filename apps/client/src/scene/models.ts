@@ -14,6 +14,44 @@ export const MODEL_NAMES = [
 export type ModelName = (typeof MODEL_NAMES)[number];
 export type Models = Record<ModelName, Object3D>;
 
+const pieces = new Map<string, Promise<Object3D>>();
+const pieceLoader = new GLTFLoader();
+
+/**
+ * A building piece from public/models/<kit>/<name>.glb, loaded the first time
+ * it is needed (buildings use a few of many) and shared after that. Clone it.
+ */
+export function loadPiece(path: string): Promise<Object3D> {
+  let p = pieces.get(path);
+  if (!p) {
+    p = pieceLoader.loadAsync(`${import.meta.env.BASE_URL}models/${path}.glb`).then((gltf) => {
+      gltf.scene.traverse((o) => {
+        if ('isMesh' in o && o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      });
+      return gltf.scene;
+    });
+    // A failed load is retried next time instead of failing forever.
+    p.catch(() => pieces.delete(path));
+    pieces.set(path, p);
+  }
+  return p;
+}
+
+/** Already-loaded pieces, without waiting; undefined if any isn't there yet. */
+export function loadedPieces(paths: string[]): Map<string, Object3D> | undefined {
+  const out = new Map<string, Object3D>();
+  for (const path of paths) {
+    const obj = settled.get(path);
+    if (!obj) return undefined;
+    out.set(path, obj);
+  }
+  return out;
+}
+const settled = new Map<string, Object3D>();
+export async function preloadPieces(paths: string[]): Promise<void> {
+  await Promise.all(paths.map(async (path) => settled.set(path, await loadPiece(path))));
+}
+
 export async function loadModels(onProgress: (done: number, total: number) => void): Promise<Models> {
   const loader = new GLTFLoader();
   const out: Partial<Models> = {};

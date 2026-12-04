@@ -7,7 +7,8 @@ import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
 import type { GatewayCall } from './translate.ts';
 import { Orders, PLAN_TOOLS, readSteps } from './orders.ts';
-import type { Repo, Step } from './orders.ts';
+import type { Change, Repo, Step } from './orders.ts';
+import { classifierArchitect, keywordArchitect } from './architect.ts';
 import { readAgent, readChat, readToolData } from './openclaw.ts';
 
 /**
@@ -31,11 +32,12 @@ const repoPath = env['PAC_REPO'];
 const forgejo = (env['FORGEJO_URL'] ?? 'http://forgejo:3000').replace(/\/$/, '');
 // Where people open Forgejo (its ROOT_URL), for links in the reports.
 const forgejoWeb = (env['FORGEJO_PUBLIC_URL'] ?? 'http://localhost:3000').replace(/\/$/, '');
-const commits = async (limit: number): Promise<{ sha: string; commit: { message: string } }[]> => {
+type Commit = { sha: string; commit: { message: string }; stats?: { total?: number } };
+const commits = async (limit: number, stat = false): Promise<Commit[]> => {
   try {
     const headers: Record<string, string> = env['FORGEJO_TOKEN'] ? { authorization: `token ${env['FORGEJO_TOKEN']}` } : {};
-    const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=${limit}&stat=false&files=false&verification=false`, { headers });
-    return r.ok ? ((await r.json()) as { sha: string; commit: { message: string } }[]) : [];
+    const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=${limit}&stat=${stat}&files=false&verification=false`, { headers });
+    return r.ok ? ((await r.json()) as Commit[]) : [];
   } catch {
     return [];
   }
@@ -45,17 +47,22 @@ const repo: Repo | undefined = repoPath
       url: `${forgejo}/${repoPath}.git`,
       head: async () => (await commits(1))[0]?.sha,
       async changes(since) {
-        const out: { id: string; message: string }[] = [];
-        for (const c of await commits(50)) {
+        const out: Change[] = [];
+        for (const c of await commits(50, true)) {
           if (c.sha === since) break;
-          out.push({ id: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0]!.slice(0, 120) });
+          out.push({ id: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0]!.slice(0, 120), ...(typeof c.stats?.total === 'number' ? { lines: c.stats.total } : {}) });
         }
         return out;
       },
       webUrl: (base, head) => (base ? `${forgejoWeb}/${repoPath}/compare/${base}...${head}` : `${forgejoWeb}/${repoPath}/commit/${head}`),
     }
   : undefined;
-const orders = new Orders({ translator, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}) });
+// How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one) or keywords.
+const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
+  ? classifierArchitect({ url: env['PAC_ARCHITECT_URL'], model: env['PAC_ARCHITECT_MODEL'], ...(env['PAC_ARCHITECT_KEY'] ? { key: env['PAC_ARCHITECT_KEY'] } : {}) })
+  : keywordArchitect;
+console.log(`[bridge] arquitecto: ${architect.name}`);
+const orders = new Orders({ translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}) });
 publish(orders.reopen());
 void orders.backfill().then(publish);
 

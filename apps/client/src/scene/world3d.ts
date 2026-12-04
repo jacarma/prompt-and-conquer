@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { Agent, Module, WorldState } from '@pac/protocol';
 import type { ModelName, Models } from './models.ts';
+import { loadedPieces, preloadPieces } from './models.ts';
+import { blueprint, modelsOf, seedOf } from './buildings.ts';
+import type { Blueprint } from './buildings.ts';
+import { makeClock } from './clock.ts';
 import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.ts';
 import { generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
@@ -29,6 +33,8 @@ function moduleStack(m: Module): ModelName[] {
   }
 }
 const FLOOR_H = 0.5;
+const FOOTPRINT = 0.92; // a building fills at most this much of its tile
+const EMBLEM_SIZE = 0.42; // the emblem's largest side, in tiles
 
 /**
  * A unit. At a building site it works: it hops between points around the
@@ -61,7 +67,9 @@ export class World3D {
   readonly layout: Layout;
   private zoom = 4.6;
   private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)).multiplyScalar(30);
-  private modules = new Map<string, { sig: string; obj: THREE.Object3D }>();
+  private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
+  private lastState: WorldState | null = null;
+  private loading = new Set<string>();
   private drones = new Map<string, Drone>();
   private dirty = true;
   private shadowsDirty = true;
@@ -110,21 +118,40 @@ export class World3D {
 
   /** Makes the scene match the world state. Cheap to call on every change. */
   sync(state: WorldState): void {
+    this.lastState = state;
+    for (const [id, cur] of this.modules) {
+      if (state.modules[id]) continue;
+      // Gone (an order discarded before it was built).
+      this.scene.remove(cur.obj);
+      this.modules.delete(id);
+      this.shadowsDirty = true;
+    }
     for (const m of Object.values(state.modules)) {
+      // Finished and designed: its own building. Otherwise (or while its pieces load): the generic stack.
+      const bp = m.status === 'done' && m.report?.design ? blueprint(m.report.design, seedOf(m.id)) : undefined;
+      const pieces = bp ? loadedPieces(modelsOf(bp)) : undefined;
+      if (bp && !pieces) this.load(modelsOf(bp));
       const stack = moduleStack(m);
-      const sig = stack.join('|');
+      const sig = bp && pieces ? `design:${JSON.stringify(m.report!.design)}` : stack.join('|');
       const cur = this.modules.get(m.id);
       if (cur?.sig === sig) continue;
       if (cur) this.scene.remove(cur.obj);
-      const obj = new THREE.Group();
+      let obj: THREE.Group;
+      let top: number;
+      if (bp && pieces) {
+        ({ obj, top } = this.assemble(bp, pieces, m.tile));
+      } else {
+        obj = new THREE.Group();
+        stack.forEach((name, i) => {
+          const piece = this.models[name].clone(true);
+          piece.position.copy(this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + i * FLOOR_H));
+          obj.add(piece);
+        });
+        top = GROUND_Y + stack.length * FLOOR_H;
+      }
       obj.userData['moduleId'] = m.id;
-      stack.forEach((name, i) => {
-        const piece = this.models[name].clone(true);
-        piece.position.copy(this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + i * FLOOR_H));
-        obj.add(piece);
-      });
       this.scene.add(obj);
-      this.modules.set(m.id, { sig, obj });
+      this.modules.set(m.id, { sig, obj, top });
       this.shadowsDirty = true;
     }
     for (const a of Object.values(state.agents)) {
@@ -133,13 +160,16 @@ export class World3D {
       // Units only go to a building to work on it: a new one, or one being improved.
       const site = Object.values(state.modules).find((m) => m.tile.x === a.tile.x && m.tile.z === a.tile.z);
       const asking = state.decisions.some((d) => d.threadId === a.id);
-      this.syncAgent(a, site && !asking ? this.layout.rel(site.tile.x, site.tile.z, GROUND_Y + (moduleStack(site).length * FLOOR_H) / 2) : undefined);
+      const top = site ? this.modules.get(site.id)?.top ?? GROUND_Y + moduleStack(site).length * FLOOR_H : undefined;
+      const work = site && !asking ? this.layout.rel(site.tile.x, site.tile.z, (GROUND_Y + top!) / 2) : undefined;
+      this.syncAgent(a, work, top);
     }
     this.wake();
   }
 
-  private syncAgent(a: Agent, work: THREE.Vector3 | undefined): void {
-    const target = this.layout.rel(a.tile.x, a.tile.z, 1.5).add(new THREE.Vector3(0.35, 0, 0.25));
+  private syncAgent(a: Agent, work: THREE.Vector3 | undefined, siteTop?: number): void {
+    // Hover beside the building, above it if it is tall.
+    const target = this.layout.rel(a.tile.x, a.tile.z, Math.max(1.5, (siteTop ?? 0) + 0.3)).add(new THREE.Vector3(0.35, 0, 0.25));
     let d = this.drones.get(a.id);
     if (!d) {
       const obj = this.models['enemy-ufo-a'].clone(true);
@@ -159,6 +189,52 @@ export class World3D {
     if (!work) { d.spark.visible = false; d.light.intensity = 0; }
   }
 
+  /** Loads a building's pieces, then redraws: buildings are worth waiting for, the map isn't. */
+  private load(paths: string[]): void {
+    const key = paths.join('|');
+    if (this.loading.has(key)) return;
+    this.loading.add(key);
+    preloadPieces(paths)
+      .then(() => { if (this.lastState) this.sync(this.lastState); })
+      .catch(() => {})
+      .finally(() => this.loading.delete(key));
+  }
+
+  /** A designed building: its body scaled to the tile, the emblem on the roof, the clock on the front. */
+  private assemble(bp: Blueprint, pieces: Map<string, THREE.Object3D>, tile: { x: number; z: number }): { obj: THREE.Group; top: number } {
+    const body = new THREE.Group();
+    for (const p of bp.body) {
+      const piece = pieces.get(p.model)!.clone(true);
+      piece.position.y = p.y;
+      body.add(piece);
+    }
+    const box = new THREE.Box3().setFromObject(body);
+    const size = box.getSize(new THREE.Vector3());
+    const k = FOOTPRINT / Math.max(size.x, size.z, FOOTPRINT);
+    body.scale.setScalar(k);
+    const obj = new THREE.Group();
+    obj.add(body);
+    obj.position.copy(this.layout.rel(tile.x, tile.z, GROUND_Y));
+    const height = size.y * k;
+    let top = GROUND_Y + height;
+    if (bp.emblem) {
+      const emblem = pieces.get(bp.emblem)!.clone(true);
+      const eb = new THREE.Box3().setFromObject(emblem).getSize(new THREE.Vector3());
+      emblem.scale.setScalar(EMBLEM_SIZE / Math.max(eb.x, eb.y, eb.z));
+      emblem.position.y = height - 0.02;
+      emblem.rotation.y = 0.5;
+      obj.add(emblem);
+      top += EMBLEM_SIZE;
+    }
+    if (bp.clockAt !== undefined) {
+      // On the face the camera sees (+z), just proud of the wall.
+      const clock = makeClock(Math.min(0.17, size.x * k * 0.22));
+      clock.position.set(box.getCenter(new THREE.Vector3()).x * k, height * bp.clockAt, box.max.z * k + 0.02);
+      obj.add(clock);
+    }
+    return { obj, top };
+  }
+
   /** Where a unit is right now, for its labels. */
   dronePos(agentId: string): THREE.Vector3 | null {
     return this.drones.get(agentId)?.obj.position ?? null;
@@ -168,7 +244,8 @@ export class World3D {
   moduleTop(state: WorldState, moduleId: string): THREE.Vector3 | null {
     const m = state.modules[moduleId];
     if (!m) return null;
-    return this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + moduleStack(m).length * FLOOR_H + 0.3);
+    const top = this.modules.get(moduleId)?.top ?? GROUND_Y + moduleStack(m).length * FLOOR_H;
+    return this.layout.rel(m.tile.x, m.tile.z, top + 0.3);
   }
 
   wake(): void {
@@ -224,7 +301,9 @@ export class World3D {
     if (now >= d.nextSpot) {
       const a = Math.random() * Math.PI * 2;
       const r = 0.5 + Math.random() * 0.2;
-      d.spot.set(c.x + Math.cos(a) * r, c.y + 0.1 + Math.random() * 0.55, c.z + Math.sin(a) * r);
+      // Anywhere from the bottom to the top of the building (c is its middle).
+      const half = Math.max(0.3, c.y - GROUND_Y);
+      d.spot.set(c.x + Math.cos(a) * r, c.y + (Math.random() * 2 - 1) * half * 0.8 + 0.1, c.z + Math.sin(a) * r);
       d.nextSpot = now + 1600 + Math.random() * 1800;
     }
     const p = d.obj.position;

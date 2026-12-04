@@ -166,6 +166,8 @@ Se construye y arranca con el resto. Sirve el juego en `:8080` y habla con el Ga
    ```
 3. En el juego, **Construir** → «¿Qué construimos?». El agente pregunta con `ask_user` hasta tenerlo claro y propone un plan; tú decides: *¡A construir!*, *Cambiar algo* (escribes qué) o *Descartar*. Al construir aparece la obra, el dron va a ella y crece con el trabajo del agente. Solo se termina cuando el agente dice que está construido **y** hay un commit nuevo en `main`.
 
+Cómo es cada edificio lo decide un **arquitecto** que no ve código: elige base, emblema del tejado y fachada de un catálogo cerrado (`packages/protocol/src/architecture.ts`), y el tamaño sale de las líneas cambiadas en Forgejo. Sin configurar, usa palabras clave. Con un clasificador (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY` en `.env`, y su dominio en `squid/allowlist.txt`) acierta más: con el de Featherless, «pomodoro» da un tomate sin pistas. El demo público de Featherless sirve para probar desde el Mac (`packages/bridge/scripts/try-architect.ts`), no para el sandbox: no tiene cuenta ni garantías sobre los datos.
+
 Los encargos van a la primera sesión de `PAC_SESSIONS`, uno cada vez. El estado está en `orders.json`, en el volumen del bridge.
 
 **Las órdenes tienen que salir del bridge** (el juego o `packages/bridge/scripts/send.ts`): OpenClaw solo enseña las aprobaciones y preguntas de una ejecución al dispositivo que la empezó.

@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { AguiEvent, DecisionOption, Interrupt, ModuleKind, Tile } from '@pac/protocol';
-import { decisionInterrupt, gameEvent } from '@pac/protocol';
+import { decisionInterrupt, gameEvent, sizeFor } from '@pac/protocol';
+import type { Design } from '@pac/protocol';
+import type { Architect } from './architect.ts';
+import { keywordArchitect } from './architect.ts';
 import type { ChatEvent } from './openclaw.ts';
 import type { GatewayCall, LocalAnswer, Translator } from './translate.ts';
 
@@ -45,7 +48,9 @@ export interface Order {
   headSha?: string;
   /** The agent's «CONSTRUIDO:» line. */
   summary?: string;
-  changes?: { id: string; message: string }[];
+  changes?: Change[];
+  /** How the building looks (the architect's pick, plus size from the lines changed). */
+  design?: Design;
   /** The agent's step list (progress_card / update_plan). */
   steps?: PlanStep[];
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
@@ -59,13 +64,18 @@ export interface Repo {
   /** Latest commit on main, or undefined if there is none or Forgejo can't say. */
   head: () => Promise<string | undefined>;
   /** Commits on main after `since` (all recent ones without it), newest first. */
-  changes?: (since: string | undefined) => Promise<{ id: string; message: string }[]>;
+  changes?: (since: string | undefined) => Promise<Change[]>;
   /** Where a person can see the changes from `base` to `head`. */
   webUrl?: (base: string | undefined, head: string) => string;
 }
 
+/** A commit: short id, first line, and lines added plus removed (for the building's size). */
+export interface Change { id: string; message: string; lines?: number }
+
 export interface OrdersOptions {
   translator: Translator;
+  /** Picks how buildings look. Keywords if not given. */
+  architect?: Architect;
   /** JSON file to keep orders across restarts. */
   file?: string;
   repo?: Repo;
@@ -145,9 +155,11 @@ export class Orders {
   private file: string | undefined;
   private repo: Repo | undefined;
   private newId: () => string;
+  private architect: Architect;
 
   constructor(opts: OrdersOptions) {
     this.t = opts.translator;
+    this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
     this.repo = opts.repo;
     this.newId = opts.newId ?? (() => randomUUID().slice(0, 8));
@@ -301,6 +313,7 @@ export class Orders {
         ]),
         // A new plan replaces the old one in the card; the summary waits for the end.
         ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
+        ...(await this.design(o)),
         ...this.t.goTo(o.sessionKey, o.tile, `Construyendo ${o.name}`),
       ],
       calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
@@ -327,6 +340,7 @@ export class Orders {
       events: [
         gameEvent('game:module_completed', { moduleId: mod(o) }),
         ...(await this.report(o)),
+        ...this.resize(o),
         gameEvent('game:notice', { message: `«${o.name}» ${o.improves ? 'mejorado' : 'construido'}: ${clip(summary, 200)}` }),
         ...this.t.setTask(o.sessionKey, undefined),
         ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
@@ -357,7 +371,7 @@ export class Orders {
     // Every change the building has had, newest first: this order's, then the ones before.
     const before = this.orders.filter((x) => x !== o && mod(x) === mod(o) && x.phase === 'done' && this.orders.indexOf(x) < this.orders.indexOf(o));
     const all = [o, ...before.reverse()].flatMap((x) => x.changes ?? []);
-    if (all.length) r.changes = all.slice(0, 30);
+    if (all.length) r.changes = all.slice(0, 30).map((c) => ({ id: c.id, message: c.message }));
     if (o.headSha && this.repo?.webUrl) r.url = this.repo.webUrl(o.baseSha, o.headSha);
     return [gameEvent('game:module_report', r)];
   }
@@ -365,6 +379,19 @@ export class Orders {
   /** Finished orders whose report never reached the map (built before reports existed). */
   async backfill(): Promise<AguiEvent[]> {
     const out: AguiEvent[] = [];
+    // Buildings finished before they had looks: design them now (the last order of each building decides).
+    const lastDone = new Map<string, Order>();
+    for (const o of this.orders) if (o.phase === 'done') lastDone.set(mod(o), o);
+    for (const o of lastDone.values()) {
+      if (this.designOf(mod(o))) continue;
+      // Line counts came later: ask Forgejo again for the building's commits.
+      const stale = this.orders.filter((x) => mod(x) === mod(o) && x.changes?.some((c) => c.lines === undefined));
+      if (stale.length && this.repo?.changes) {
+        const fresh = new Map((await this.repo.changes(undefined)).map((c) => [c.id, c.lines]));
+        for (const x of stale) x.changes = x.changes!.map((c) => ({ ...c, ...(fresh.get(c.id) !== undefined ? { lines: fresh.get(c.id)! } : {}) }));
+      }
+      out.push(...(await this.design(o)), ...this.resize(o));
+    }
     for (const o of this.orders) {
       if (o.phase !== 'done' || o.changes) continue;
       if (!o.headSha) {
@@ -374,6 +401,46 @@ export class Orders {
       out.push(...(await this.report(o)));
     }
     return out;
+  }
+
+  /** The building's current design: on the latest order of that building that has one. */
+  private designOf(moduleId: string): Design | undefined {
+    return this.orders.filter((x) => mod(x) === moduleId && x.design).at(-1)?.design;
+  }
+
+  /**
+   * Asks the architect how the building looks. An improvement keeps the
+   * building's body (it's the same building) and reads its first order too;
+   * it may add the emblem or the clock the building didn't have.
+   */
+  private async design(o: Order): Promise<AguiEvent[]> {
+    const before = this.designOf(mod(o));
+    const first = this.orders.find((x) => mod(x) === mod(o));
+    const brief = {
+      text: o.improves && first && first !== o ? `${first.text}\nMejora: ${o.text}` : o.text,
+      name: o.name,
+      ...(o.plan ? { plan: o.plan } : {}),
+      ...(o.kind ? { kind: o.kind } : {}),
+    };
+    const looks = await this.architect.design(brief);
+    const d: Design = before
+      ? { ...before, emblem: before.emblem !== 'nada' ? before.emblem : looks.emblem, facade: before.facade !== 'nada' ? before.facade : looks.facade }
+      : { ...looks, size: 1 };
+    o.design = d;
+    this.save();
+    return [gameEvent('game:module_report', { moduleId: mod(o), design: d })];
+  }
+
+  /** Size from every line changed in the building, improvements included: it grows as work goes in. */
+  private resize(o: Order): AguiEvent[] {
+    const d = o.design ?? this.designOf(mod(o));
+    if (!d) return [];
+    const lines = this.orders.filter((x) => mod(x) === mod(o)).flatMap((x) => x.changes ?? []).reduce((n, c) => n + (c.lines ?? 0), 0);
+    const size = sizeFor(lines);
+    if (size === d.size) return [];
+    o.design = { ...d, size };
+    this.save();
+    return [gameEvent('game:module_report', { moduleId: mod(o), design: o.design })];
   }
 
   /** After a restart: raise the open decisions again, and put the units back at their sites. */

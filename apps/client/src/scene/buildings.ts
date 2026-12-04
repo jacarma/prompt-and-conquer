@@ -1,0 +1,98 @@
+import type { BaseId, Design, EmblemId } from '@pac/protocol';
+
+/**
+ * A building's pieces, from its design and a seed. Pure (no three.js): what
+ * goes where, in the models' own units; world3d.ts loads, scales and places.
+ * Models live in public/models/<kit>/<name>.glb (Kenney, CC0).
+ */
+
+export interface Piece {
+  /** Model path under public/models, without .glb. */
+  model: string;
+  /** Height of its base, in model units. */
+  y: number;
+}
+
+export interface Blueprint {
+  /** Bottom to top. */
+  body: Piece[];
+  /** On the roof, if any. */
+  emblem?: string;
+  /** A clock on the front, at this fraction of the height. */
+  clockAt?: number;
+}
+
+/** Heights of the stackable castle pieces (measured from the GLBs). */
+const H: Record<string, number> = {
+  'castle/tower-square-base': 1.01,
+  'castle/tower-square-mid': 1.01,
+  'castle/tower-square-mid-windows': 1.01,
+  'castle/tower-hexagon-base': 1.31,
+  'castle/tower-hexagon-mid': 0.46,
+  'castle/tower-square-top-roof-high': 1.35,
+  'castle/tower-square-top-roof-rounded': 0.95,
+  'castle/tower-hexagon-roof': 0.83,
+};
+
+const range = (prefix: string, letters: string) => [...letters].map((l) => `${prefix}${l}`);
+
+/** Whole buildings by size (1–4), from short to tall. Several per size: the seed picks one. */
+const PREFABS: Record<Exclude<BaseId, 'torre' | 'castillo'>, string[][]> = {
+  tienda: [range('commercial/building-', 'ce'), range('commercial/building-', 'abdh'), range('commercial/building-', 'fgijk'), range('commercial/building-', 'lmn')],
+  casa: [range('suburban/building-type-', 'aghim'), range('suburban/building-type-', 'cjlpq'), range('suburban/building-type-', 'bdekort'), range('suburban/building-type-', 'fnsu')],
+  oficina: [['commercial/building-i'], ['commercial/building-l', 'commercial/building-skyscraper-a'], range('commercial/building-skyscraper-', 'bce'), ['commercial/building-skyscraper-d']],
+  bloque: [['modular/building-sample-house-a'], ['modular/building-sample-tower-b', 'modular/building-sample-house-b'], ['modular/building-sample-tower-a', 'modular/building-sample-house-c'], ['modular/building-sample-tower-c', 'modular/building-sample-tower-d']],
+};
+
+const EMBLEM_MODEL: Record<Exclude<EmblemId, 'nada'>, string> = {
+  tomate: 'food/tomato', manzana: 'food/apple', naranja: 'food/orange', limon: 'food/lemon', fresa: 'food/strawberry',
+  sandia: 'food/watermelon', pina: 'food/pineapple', platano: 'food/banana', zanahoria: 'food/carrot', seta: 'food/mushroom',
+  queso: 'food/cheese', pan: 'food/loaf-baguette', pizza: 'food/pizza', hamburguesa: 'food/burger', donut: 'food/donut',
+  tarta: 'food/cake-birthday', helado: 'food/ice-cream', cafe: 'food/cup-coffee', te: 'food/cup-tea', vino: 'food/glass-wine',
+  olla: 'food/pot-stew', pez: 'food/fish', huevo: 'food/egg', bandera: 'castle/flag',
+};
+
+/** A small, stable number from a string (FNV-1a): same building, same look. */
+export function seedOf(id: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
+function stack(models: string[]): Piece[] {
+  let y = 0;
+  return models.map((model) => {
+    const p = { model, y };
+    y += H[model] ?? 1;
+    return p;
+  });
+}
+
+export function blueprint(d: Design, seed: number): Blueprint {
+  const s = Math.max(1, Math.min(4, d.size)) - 1;
+  let body: Piece[];
+  let clockAt = 0.62;
+  if (d.base === 'torre') {
+    // Square tower: one more floor per size; windows every other floor.
+    const mids = Array.from({ length: s }, (_, i) => ((seed >> i) & 1 ? 'castle/tower-square-mid-windows' : 'castle/tower-square-mid'));
+    body = stack(['castle/tower-square-base', ...mids, seed & 4 ? 'castle/tower-square-top-roof-rounded' : 'castle/tower-square-top-roof-high']);
+    // The clock goes in the middle of the last floor below the roof: a clock tower.
+    const top = body.at(-1)!;
+    clockAt = (body.at(-2)!.y + 0.55) / (top.y + H[top.model]!);
+  } else if (d.base === 'castillo') {
+    body = stack(['castle/tower-hexagon-base', ...Array.from({ length: s * 2 }, () => 'castle/tower-hexagon-mid'), 'castle/tower-hexagon-roof']);
+  } else {
+    const choices = PREFABS[d.base][s]!;
+    body = [{ model: choices[seed % choices.length]!, y: 0 }];
+  }
+  const b: Blueprint = { body };
+  if (d.emblem !== 'nada') b.emblem = EMBLEM_MODEL[d.emblem];
+  else if (d.base === 'castillo') b.emblem = 'castle/flag-pennant';
+  if (d.facade === 'reloj') b.clockAt = clockAt;
+  return b;
+}
+
+/** Every model a blueprint needs, to load before building it. */
+export function modelsOf(b: Blueprint): string[] {
+  return [...new Set([...b.body.map((p) => p.model), ...(b.emblem ? [b.emblem] : [])])];
+}

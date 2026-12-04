@@ -23,7 +23,7 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     repo: {
       url: 'http://forgejo:3000/agente/proyecto.git',
       head: async () => (opts.head ? opts.head() : sha),
-      changes: async (since) => (sha && sha !== since ? [{ id: sha, message: 'Añadir la lista' }] : []),
+      changes: async (since) => (sha && sha !== since ? [{ id: sha, message: 'Añadir la lista', lines: 320 }] : []),
       webUrl: (base, head) => `http://localhost:3000/agente/proyecto/compare/${base}...${head}`,
     },
     newId: () => '1',
@@ -105,6 +105,7 @@ test('an order: the site at once, the plan starts the building, done only with a
     summary: 'index.html con la lista; ábrelo en el navegador.',
     changes: [{ id: 'c1', message: 'Añadir la lista' }],
     url: 'http://localhost:3000/agente/proyecto/compare/c0...c1',
+    design: { base: 'tienda', emblem: 'nada', facade: 'nada', size: 2 },
   });
   assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
   assert.equal(h.world.agents[S]?.activity, 'En el campamento');
@@ -157,6 +158,24 @@ test('improving a building: the unit works on it, it keeps its name and look, an
   assert.equal(r.summary, 'ahora se comparte');
   assert.deepEqual(r.changes?.map((c) => c.id), ['c2', 'c1'], 'the improvement\'s commits, then the original ones');
   assert.ok(h.world.log.some((l) => /«Lista de la compra» mejorado/.test(l)));
+});
+
+test('the architect designs the building when it starts; it grows with the lines; an improvement keeps its body', async () => {
+  const h = harness();
+  h.order('Un temporizador pomodoro en una página web');
+  await h.turn('PLAN: Pomodoro\n- 25/5 con descansos');
+  assert.deepEqual(h.world.modules['obra-1']?.report?.design, { base: 'tienda', emblem: 'tomate', facade: 'reloj', size: 1 });
+  h.head = 'c1';
+  await h.turn('CONSTRUIDO: hecho');
+  assert.equal(h.world.modules['obra-1']?.report?.design?.size, 2, '320 lines: a size-2 building');
+  assert.equal(h.world.modules['obra-1']?.report?.changes?.[0]?.message, 'Añadir la lista', 'line counts stay in the bridge');
+
+  h.order('Que tenga estadísticas semanales', 'obra-1');
+  await h.turn('PLAN: Estadísticas\n- Gráfica semanal');
+  assert.equal(h.world.modules['obra-1']?.report?.design?.base, 'tienda', 'same building, same body');
+  h.head = 'c2';
+  await h.turn('CONSTRUIDO: con estadísticas');
+  assert.equal(h.world.modules['obra-1']?.report?.design?.size, 3, '640 lines in all: it grew');
 });
 
 test('discarding an order while talking takes its site off the map', async () => {

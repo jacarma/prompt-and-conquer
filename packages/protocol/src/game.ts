@@ -1,4 +1,5 @@
 import type { CustomEvent, Interrupt } from './agui.ts';
+import type { Design } from './architecture.ts';
 
 /**
  * A cell on the map, relative to the player's base (0,0 is its centre).
@@ -23,6 +24,8 @@ export interface ModuleReport {
   changes?: { id: string; message: string }[];
   /** Where to see it (http/https only). */
   url?: string;
+  /** How the building looks (see architecture.ts). */
+  design?: Design;
 }
 export type AgentRole = 'builder' | 'scout' | 'watcher';
 export type Severity = 'warning' | 'critical';

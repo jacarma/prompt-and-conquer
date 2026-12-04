@@ -71,6 +71,15 @@ services:
       FORGEJO_URL: http://forgejo:3000
       FORGEJO_PUBLIC_URL: ${FORGEJO_ROOT_URL:-http://localhost:3000/}
       FORGEJO_TOKEN: ${FORGEJO_BRIDGE_TOKEN:-}
+      # The architect: how buildings look. Without a URL, keywords (offline).
+      # With a classifier, its domain must be in squid/allowlist.txt.
+      PAC_ARCHITECT_URL: ${PAC_ARCHITECT_URL:-}
+      PAC_ARCHITECT_MODEL: ${PAC_ARCHITECT_MODEL:-}
+      PAC_ARCHITECT_KEY: ${PAC_ARCHITECT_KEY:-}
+      # Only the architect goes out, through the proxy like the agents.
+      HTTPS_PROXY: http://proxy:3128
+      NO_PROXY: localhost,127.0.0.1,forgejo,openclaw-gateway
+      NODE_USE_ENV_PROXY: "1"
       # Plain ws:// to a container name: the traffic never leaves pac-agents.
       OPENCLAW_ALLOW_INSECURE_PRIVATE_WS: "1"
     volumes:
