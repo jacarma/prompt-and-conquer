@@ -10,7 +10,7 @@ export interface Backend {
   on(listener: (e: AguiEvent) => void): () => void;
   resume(input: ResumeInput): void;
   /** Asks the agents to build something. Resolves to an error message, or undefined if it went through. */
-  order(text: string): Promise<string | undefined>;
+  order(text: string, moduleId?: string): Promise<string | undefined>;
   start(): void;
 }
 
@@ -56,9 +56,9 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
         .then((r) => { if (!r.ok) onStatus('answer-failed'); })
         .catch(() => onStatus('answer-failed'));
     },
-    async order(text) {
+    async order(text, moduleId) {
       try {
-        const r = await fetch(new URL('order', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+        const r = await fetch(new URL('order', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(moduleId ? { text, moduleId } : { text }) });
         if (r.ok) return undefined;
         const body = (await r.json().catch(() => null)) as { message?: unknown } | null;
         return typeof body?.message === 'string' ? body.message : `El bridge no aceptó el encargo (${r.status}).`;

@@ -115,10 +115,11 @@ const server = createBridgeServer({
     for (const c of calls) call(c);
     for (const a of local) applyLater(orders.answer(a));
   },
-  onOrder: (text) => {
+  onOrder: (text, moduleId) => {
     if (!connected) return { ok: false, status: 503, message: 'Sin conexión con OpenClaw.' };
-    const r = orders.create(sessions[0]!, text);
+    const r = orders.create(sessions[0]!, text, moduleId);
     if ('busy' in r) return { ok: false, status: 409, message: `El agente ya está con «${r.busy.name}».` };
+    if ('unknown' in r) return { ok: false, status: 404, message: 'Esa obra no la construyó un agente: no se puede mejorar desde aquí.' };
     apply(r);
     return { ok: true };
   },

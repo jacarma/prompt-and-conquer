@@ -14,11 +14,11 @@ const KIND_LABEL: Record<Module['kind'], string> = {
  * and the changes behind it. Everything here comes from agents: textContent
  * only, and links only if they are http(s).
  */
-export function createModuleCard(getState: () => WorldState) {
+export function createModuleCard(getState: () => WorldState, onImprove: (moduleId: string, name: string) => void) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('modCard'), kind = $('modKind'), name = $('modName'), status = $('modStatus');
   const plan = $('modPlan'), summary = $('modSummary'), changes = $<HTMLUListElement>('modChanges'), link = $<HTMLAnchorElement>('modLink');
-  const steps = $<HTMLUListElement>('modSteps'), stepsH = $('modStepsH');
+  const steps = $<HTMLUListElement>('modSteps'), stepsH = $('modStepsH'), improve = $<HTMLButtonElement>('modImprove');
   let current: string | null = null;
 
   function render() {
@@ -51,6 +51,9 @@ export function createModuleCard(getState: () => WorldState) {
     }));
     const url = r.url && /^https?:\/\//.test(r.url) ? r.url : '';
     link.hidden = !url;
+    // Only finished buildings, and only while no unit is already working on it.
+    const busy = Object.values(getState().agents).some((a) => a.tile.x === m.tile.x && a.tile.z === m.tile.z);
+    improve.hidden = m.status !== 'done' || busy;
     link.href = url || '#';
   }
 
@@ -66,6 +69,12 @@ export function createModuleCard(getState: () => WorldState) {
   }
 
   $('modClose').addEventListener('click', close);
+  improve.addEventListener('click', () => {
+    const m = current ? getState().modules[current] : undefined;
+    if (!m) return;
+    close();
+    onImprove(m.id, m.name);
+  });
 
   return { open, close, sync: () => { if (current) render(); }, isOpen: () => current !== null };
 }

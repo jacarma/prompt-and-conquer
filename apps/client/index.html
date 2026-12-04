@@ -49,11 +49,14 @@
       <ul class="changes" id="modChanges"></ul>
       <a id="modLink" target="_blank" rel="noopener noreferrer" hidden>Ver los cambios en Forgejo (desde el Mac)</a>
     </div>
-    <button class="ghost" id="modClose" type="button">Cerrar</button>
+    <div class="row">
+      <button class="ghost" id="modClose" type="button">Cerrar</button>
+      <button class="go" id="modImprove" type="button" hidden>Mejorar</button>
+    </div>
   </section>
   <section class="card" id="orderSheet" aria-label="Encargo nuevo">
     <div class="k px">CONSTRUIR</div>
-    <h2>¿Qué construimos?</h2>
+    <h2 id="orderQ">¿Qué construimos?</h2>
     <p class="risk">El agente te hará preguntas hasta que acordéis el plan. Después empieza la obra.</p>
     <textarea class="txt" id="orderText" rows="4" maxlength="4000" placeholder="Por ejemplo: una página para apuntar la lista de la compra"></textarea>
     <div class="row">

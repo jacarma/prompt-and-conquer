@@ -49,7 +49,17 @@ async function main() {
     store.decide(id, choice, text);
     toast('Orden enviada.');
   });
-  const modCard = createModuleCard(store.get);
+  // The order box: something new, or an improvement of a building (improving ≠ undefined).
+  let improving: string | undefined;
+  const openSheet = (moduleId?: string, name?: string) => {
+    card.close();
+    improving = moduleId;
+    $('orderQ').textContent = name ? `¿Qué mejoramos de «${name}»?` : '¿Qué construimos?';
+    orderGo.textContent = name ? 'Mejorar' : 'Encargar';
+    sheet.classList.add('on');
+    orderText.focus();
+  };
+  const modCard = createModuleCard(store.get, (id, name) => openSheet(id, name));
   const openModule = (id: string) => {
     card.close();
     closeSheet();
@@ -95,22 +105,20 @@ async function main() {
   });
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
-    card.close();
     modCard.close();
-    sheet.classList.add('on');
-    orderText.focus();
+    openSheet();
   });
   $('orderCancel').addEventListener('click', closeSheet);
   orderGo.addEventListener('click', async () => {
     const text = orderText.value.trim();
     if (!text) return void orderText.focus();
     orderGo.disabled = true;
-    const error = await backend.order(text);
+    const error = await backend.order(text, improving);
     orderGo.disabled = false;
     if (error) return toast(error);
     orderText.value = '';
     closeSheet();
-    toast('Encargo enviado. El agente te preguntará lo que necesite.');
+    toast(improving ? 'Mejora encargada. El agente te preguntará lo que necesite.' : 'Encargo enviado. El agente te preguntará lo que necesite.');
   });
   $('bExplore').addEventListener('click', () => toast('Próximamente: mandar a un explorador a por un territorio.'));
 

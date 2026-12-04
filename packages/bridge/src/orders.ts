@@ -27,6 +27,10 @@ export type OrderPhase = 'talking' | 'building' | 'done' | 'discarded';
 
 export interface Order {
   id: string;
+  /** The building it works on: its own (a new one) or an existing one it improves. */
+  moduleId?: string;
+  /** An improvement of an existing building: same place, name and shape. */
+  improves?: boolean;
   sessionKey: string;
   text: string;
   phase: OrderPhase;
@@ -159,10 +163,11 @@ export class Orders {
     return this.orders;
   }
 
-  /** The player asks for something. */
-  create(sessionKey: string, text: string): Step | { busy: Order } {
+  /** The player asks for something: a new building, or an improvement of `moduleId`. */
+  create(sessionKey: string, text: string, moduleId?: string): Step | { busy: Order } | { unknown: string } {
     const busy = this.active(sessionKey);
     if (busy) return { busy };
+    if (moduleId !== undefined) return this.improve(sessionKey, text, moduleId);
     const o: Order = { id: `obra-${this.newId()}`, sessionKey, text, phase: 'talking', name: clip(text, 40), kind: classify(text), tile: this.freeSite(), progress: 0, decisions: 0 };
     this.orders.push(o);
     this.save();
@@ -176,6 +181,26 @@ export class Orders {
     };
   }
 
+  /** An improvement: the unit goes back to a finished building and works on it. */
+  private improve(sessionKey: string, text: string, moduleId: string): Step | { unknown: string } {
+    const built = this.orders.filter((x) => mod(x) === moduleId && x.phase === 'done');
+    const last = built.at(-1);
+    if (!last || !last.tile || !last.kind) return { unknown: moduleId };
+    const o: Order = {
+      id: `obra-${this.newId()}`, moduleId, improves: true, sessionKey, text, phase: 'talking',
+      name: last.name, kind: last.kind, tile: last.tile, progress: 0, decisions: 0,
+    };
+    this.orders.push(o);
+    this.save();
+    return {
+      events: [
+        gameEvent('game:notice', { message: `Mejora de «${o.name}»: «${clip(text, 80)}»` }),
+        ...this.t.goTo(sessionKey, o.tile, 'Pensando la mejora'),
+      ],
+      calls: [this.say(o, improveMessage(o.name, last, text, this.repo?.url))],
+    };
+  }
+
   /** A `chat` event: a turn ending is where orders move on. */
   async chat(e: ChatEvent): Promise<Step> {
     const o = this.active(e.sessionKey);
@@ -185,7 +210,8 @@ export class Orders {
     if (o.phase === 'talking') {
       const plan = e.state === 'final' ? readPlan(text) : undefined;
       if (plan) {
-        o.name = plan.name;
+        // An improvement keeps the building's name.
+        if (!o.improves) o.name = plan.name;
         o.plan = plan.plan;
         return this.build(o);
       }
@@ -220,8 +246,9 @@ export class Orders {
     const n = current >= 0 ? current : Math.min(done, steps.length - 1);
     return {
       events: [
-        gameEvent('game:module_report', { moduleId: o.id, steps }),
-        gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress }),
+        gameEvent('game:module_report', { moduleId: mod(o), steps }),
+        // A finished building being improved keeps its finished look.
+        ...(o.improves ? [] : [gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress })]),
         ...this.t.setTask(sessionKey, `Paso ${n + 1}/${steps.length} · ${clip(steps[n]!.step, 60)}`),
       ],
       calls: [],
@@ -246,8 +273,9 @@ export class Orders {
         this.save();
         return {
           events: [
-            gameEvent('game:module_removed', { moduleId: o.id }),
-            gameEvent('game:notice', { message: `Encargo descartado: «${o.name}»` }),
+            // A discarded improvement leaves the building as it was.
+            ...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]),
+            gameEvent('game:notice', { message: o.improves ? `Mejora descartada: «${o.name}»` : `Encargo descartado: «${o.name}»` }),
             ...this.t.setTask(o.sessionKey, undefined),
             ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
           ],
@@ -258,7 +286,7 @@ export class Orders {
 
   private async build(o: Order): Promise<Step> {
     o.phase = 'building';
-    o.kind = classify(o.text, o.name, o.plan ?? '');
+    if (!o.improves) o.kind = classify(o.text, o.name, o.plan ?? '');
     o.tile ??= this.freeSite();
     o.progress = 0;
     const sha = await this.repo?.head();
@@ -266,10 +294,13 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: `Empieza la obra: «${o.name}»` }),
-        gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind, tile: o.tile }),
-        gameEvent('game:module_progress', { moduleId: o.id, progress: 0 }),
-        ...(o.plan ? [gameEvent('game:module_report', { moduleId: o.id, plan: o.plan })] : []),
+        gameEvent('game:notice', { message: o.improves ? `Empieza la mejora de «${o.name}»` : `Empieza la obra: «${o.name}»` }),
+        ...(o.improves ? [] : [
+          gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile }),
+          gameEvent('game:module_progress', { moduleId: o.id, progress: 0 }),
+        ]),
+        // A new plan replaces the old one in the card; the summary waits for the end.
+        ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
         ...this.t.goTo(o.sessionKey, o.tile, `Construyendo ${o.name}`),
       ],
       calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
@@ -294,9 +325,9 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:module_completed', { moduleId: o.id }),
+        gameEvent('game:module_completed', { moduleId: mod(o) }),
         ...(await this.report(o)),
-        gameEvent('game:notice', { message: `«${o.name}» construido: ${clip(summary, 200)}` }),
+        gameEvent('game:notice', { message: `«${o.name}» ${o.improves ? 'mejorado' : 'construido'}: ${clip(summary, 200)}` }),
         ...this.t.setTask(o.sessionKey, undefined),
         ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
       ],
@@ -308,7 +339,7 @@ export class Orders {
     o.decisions += 1;
     const spec: Parameters<typeof decisionInterrupt>[0] = { id: `${o.id}/${o.decisions}`, question, kind: 'build', options, recommended };
     if (risk) spec.risk = risk;
-    spec.moduleId = o.id;
+    spec.moduleId = mod(o);
     o.decision = decisionInterrupt(spec);
     this.save();
     return { events: this.t.ask(o.sessionKey, o.decision), calls: [] };
@@ -320,10 +351,13 @@ export class Orders {
       o.changes = (await this.repo.changes(o.baseSha)).slice(0, 20);
       this.save();
     }
-    const r: Parameters<typeof gameEvent<'game:module_report'>>[1] = { moduleId: o.id };
+    const r: Parameters<typeof gameEvent<'game:module_report'>>[1] = { moduleId: mod(o) };
     if (o.plan) r.plan = o.plan;
     if (o.summary) r.summary = o.summary;
-    if (o.changes) r.changes = o.changes;
+    // Every change the building has had, newest first: this order's, then the ones before.
+    const before = this.orders.filter((x) => x !== o && mod(x) === mod(o) && x.phase === 'done' && this.orders.indexOf(x) < this.orders.indexOf(o));
+    const all = [o, ...before.reverse()].flatMap((x) => x.changes ?? []);
+    if (all.length) r.changes = all.slice(0, 30);
     if (o.headSha && this.repo?.webUrl) r.url = this.repo.webUrl(o.baseSha, o.headSha);
     return [gameEvent('game:module_report', r)];
   }
@@ -381,6 +415,22 @@ export class Orders {
 }
 
 const none = (): Step => ({ events: [], calls: [] });
+
+/** The building an order works on. */
+const mod = (o: Order): string => o.moduleId ?? o.id;
+
+function improveMessage(name: string, last: Order, text: string, repo: string | undefined): string {
+  return [
+    `[Prompt & Conquer] Mejora de «${name}», que ya está construido${repo ? ` en ${repo}` : ''}.`,
+    last.plan ? `Lo que se acordó entonces:\n${last.plan}` : '',
+    last.summary ? `Lo que dijiste al terminar: ${last.summary}` : '',
+    '',
+    `Javi quiere: «${text}»`,
+    '',
+    'Mira cómo está ahora, y pregúntame con ask_user lo que necesites (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
+    'Cuando no te quede nada por preguntar, termina tu turno con una línea «PLAN:» con un nombre corto para la mejora y, debajo, de 3 a 5 líneas con lo que vas a cambiar. Te diré adelante enseguida.',
+  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+}
 
 function talkMessage(text: string, repo: string | undefined): string {
   return [

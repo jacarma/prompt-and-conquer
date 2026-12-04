@@ -130,7 +130,8 @@ export class World3D {
     for (const a of Object.values(state.agents)) {
       // A building under construction where the unit stands: it works on it,
       // unless it is waiting for the player (then it just hovers, with a «?»).
-      const site = Object.values(state.modules).find((m) => m.status !== 'done' && m.tile.x === a.tile.x && m.tile.z === a.tile.z);
+      // Units only go to a building to work on it: a new one, or one being improved.
+      const site = Object.values(state.modules).find((m) => m.tile.x === a.tile.x && m.tile.z === a.tile.z);
       const asking = state.decisions.some((d) => d.threadId === a.id);
       this.syncAgent(a, site && !asking ? this.layout.rel(site.tile.x, site.tile.z, GROUND_Y + (moduleStack(site).length * FLOOR_H) / 2) : undefined);
     }

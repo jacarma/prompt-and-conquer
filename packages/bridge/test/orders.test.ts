@@ -42,9 +42,9 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     calls,
     get world() { return world; },
     set head(v: string | undefined) { sha = v; },
-    order(text: string) {
-      const r = orders.create(S, text);
-      if ('busy' in r) return r;
+    order(text: string, moduleId?: string) {
+      const r = orders.create(S, text, moduleId);
+      if ('busy' in r || 'unknown' in r) return r;
       take(r);
       return r;
     },
@@ -128,6 +128,35 @@ test('the agent\'s step list is the progress, and the step it is on shows on the
   assert.equal(m.report?.steps?.length, 4);
   assert.equal(h.world.agents[S]?.activity?.split('\n')[0], 'Paso 2/4 · Guardar en localStorage');
   assert.equal(readSteps({ plan: [{ step: 'x', status: 'raro' }] }), undefined, 'bad steps are ignored');
+});
+
+test('improving a building: the unit works on it, it keeps its name and look, and its changes add up', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  h.head = 'c1';
+  await h.turn('CONSTRUIDO: la lista');
+  const tile = h.world.modules['obra-1']!.tile;
+
+  assert.ok('unknown' in h.orders.create(S, 'x', 'no-existe'));
+  h.order('Que se pueda compartir', 'obra-1');
+  assert.deepEqual(Object.keys(h.world.modules), ['obra-1'], 'no new site');
+  assert.deepEqual(h.world.agents[S]?.tile, tile, 'the drone goes back to the building');
+  assert.match(h.lastMessage()!, /Mejora de «Lista de la compra»/);
+  assert.match(h.lastMessage()!, /Lo que dijiste al terminar: la lista/);
+  assert.match(h.lastMessage()!, /«Que se pueda compartir»/);
+
+  await h.turn('PLAN: Compartir la lista\n- Un enlace para compartir');
+  const m = h.world.modules['obra-1']!;
+  assert.deepEqual([m.name, m.status], ['Lista de la compra', 'done'], 'same name, still standing');
+  assert.equal(m.report?.plan, '- Un enlace para compartir');
+
+  h.head = 'c2';
+  await h.turn('CONSTRUIDO: ahora se comparte');
+  const r = h.world.modules['obra-1']!.report!;
+  assert.equal(r.summary, 'ahora se comparte');
+  assert.deepEqual(r.changes?.map((c) => c.id), ['c2', 'c1'], 'the improvement\'s commits, then the original ones');
+  assert.ok(h.world.log.some((l) => /«Lista de la compra» mejorado/.test(l)));
 });
 
 test('discarding an order while talking takes its site off the map', async () => {

@@ -10,7 +10,7 @@ export interface ServerOptions {
   /** Called with a validated ResumeInput from the client. */
   onResume: (input: ResumeInput) => void;
   /** The player asks for something to be built. Without it, `/order` is 404. */
-  onOrder?: (text: string) => OrderResult;
+  onOrder?: (text: string, moduleId?: string) => OrderResult;
   /** The built PWA (apps/client/dist). Without it, only the API is served. */
   staticDir?: string;
   heartbeatMs?: number;
@@ -19,7 +19,7 @@ export interface ServerOptions {
 const MAX_BODY = 64 * 1024;
 const MAX_ORDER = 4000;
 
-export type OrderResult = { ok: true } | { ok: false; status: 409 | 503; message: string };
+export type OrderResult = { ok: true } | { ok: false; status: 404 | 409 | 503; message: string };
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -41,8 +41,8 @@ const TYPES: Record<string, string> = {
  *   log first, then live. Event ids are log positions, so a reconnecting
  *   EventSource (Last-Event-ID, or `?since=`) gets only what it missed.
  * - `POST /resume`: the client's ResumeInput, as JSON.
- * - `POST /order`: `{ "text": "…" }`, something to build. 202, or 409 if the
- *   agent is already on something, with `{ "message" }`.
+ * - `POST /order`: `{ "text": "…", "moduleId"?: "…" }`, something to build,
+ *   or an improvement of a building. 202, or 404/409/503 with `{ "message" }`.
  * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  */
@@ -113,12 +113,14 @@ async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOpt
   res.writeHead(204).end();
 }
 
-async function order(req: IncomingMessage, res: ServerResponse, onOrder: (text: string) => OrderResult): Promise<void> {
+async function order(req: IncomingMessage, res: ServerResponse, onOrder: (text: string, moduleId?: string) => OrderResult): Promise<void> {
   const input = await jsonBody(req, res);
   if (input === undefined) return;
-  const text = typeof input === 'object' && input !== null ? (input as { text?: unknown }).text : undefined;
+  const body = typeof input === 'object' && input !== null ? (input as { text?: unknown; moduleId?: unknown }) : {};
+  const { text, moduleId } = body;
   if (typeof text !== 'string' || !text.trim() || text.length > MAX_ORDER) return void res.writeHead(400).end();
-  const r = onOrder(text.trim());
+  if (moduleId !== undefined && (typeof moduleId !== 'string' || !moduleId || moduleId.length > 100)) return void res.writeHead(400).end();
+  const r = moduleId === undefined ? onOrder(text.trim()) : onOrder(text.trim(), moduleId);
   if (r.ok) return void res.writeHead(202).end();
   res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: r.message }));
 }
