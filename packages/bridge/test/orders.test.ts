@@ -20,7 +20,12 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
   const orders = new Orders({
     translator: tr,
     ...(opts.file ? { file: opts.file } : {}),
-    repo: { url: 'http://forgejo:3000/agente/proyecto.git', head: async () => (opts.head ? opts.head() : sha) },
+    repo: {
+      url: 'http://forgejo:3000/agente/proyecto.git',
+      head: async () => (opts.head ? opts.head() : sha),
+      changes: async (since) => (sha && sha !== since ? [{ id: sha, message: 'Añadir la lista' }] : []),
+      webUrl: (base, head) => `http://localhost:3000/agente/proyecto/compare/${base}...${head}`,
+    },
     newId: () => '1',
   });
   let world: WorldState = initialWorld();
@@ -43,10 +48,9 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
       return r;
     },
     /** The agent works a turn and ends it saying `text`. */
-    async turn(text: string, tools = 0) {
+    async turn(text: string) {
       const runId = `oc${++run}`;
       take(tr.event('chat', { runId, sessionKey: S, seq: 1, state: 'status' }));
-      for (let i = 0; i < tools; i++) take(orders.tool(S));
       const final = { runId, sessionKey: S, seq: 2, state: 'final', message: { role: 'assistant', content: [{ type: 'text', text }] } };
       take(tr.event('chat', final));
       take(await orders.chat(readChat(final)!));
@@ -85,18 +89,25 @@ test('an order: talk, agree, build, and done only with a new commit', async () =
 
   await h.decide('build');
   const m = h.world.modules['obra-1']!;
-  assert.deepEqual([m.name, m.kind, m.status], ['Lista de la compra', 'web', 'planned']);
+  assert.deepEqual([m.name, m.kind, m.status], ['Lista de la compra', 'web', 'building']);
+  assert.match(m.report?.plan ?? '', /localStorage/, 'tapping the site shows the plan');
   assert.deepEqual(h.world.agents[S]?.tile, m.tile, 'the drone goes to the site');
   assert.match(h.lastMessage()!, /Adelante con «Lista de la compra»/);
 
-  await h.turn('CONSTRUIDO: listo', 40);
-  assert.equal(h.world.modules['obra-1']?.progress, 90, 'work grows it, never past 90 %');
+  await h.turn('CONSTRUIDO: listo');
+  assert.equal(h.world.modules['obra-1']?.progress, 0, 'no made-up percentage');
   assert.notEqual(h.world.modules['obra-1']?.status, 'done', 'no new commit: not built');
   assert.match(h.lastMessage()!, /no hay commits nuevos/);
 
   h.head = 'c1';
   await h.turn('CONSTRUIDO: index.html con la lista; ábrelo en el navegador.');
   assert.equal(h.world.modules['obra-1']?.status, 'done');
+  assert.deepEqual(h.world.modules['obra-1']?.report, {
+    plan: '- Añadir y tachar productos\n- Se guarda en localStorage',
+    summary: 'index.html con la lista; ábrelo en el navegador.',
+    changes: [{ id: 'c1', message: 'Añadir la lista' }],
+    url: 'http://localhost:3000/agente/proyecto/compare/c0...c1',
+  });
   assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
   assert.equal(h.world.agents[S]?.activity, 'En el campamento');
 });
@@ -150,4 +161,7 @@ test('plans and endings are read through markdown', () => {
   assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
   assert.equal(classify('cobrar con Stripe'), 'payments');
   assert.equal(classify('pantalla de login'), 'auth');
+  assert.equal(classify('Un temporizador pomodoro en una página web', 'Pitido y notificación del navegador'), 'web', '«notificación» is not CI');
+  assert.equal(classify('Una API de tareas'), 'api');
+  assert.equal(classify('algo', 'con una rapidez enorme'), 'web', '«rapidez» is not an API');
 });

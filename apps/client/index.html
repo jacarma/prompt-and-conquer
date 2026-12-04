@@ -34,6 +34,21 @@
     <textarea class="txt" id="cardText" rows="3" maxlength="4000" hidden></textarea>
     <button class="go" id="go" type="button">Decidir</button>
   </section>
+  <section class="card" id="modCard" aria-label="Obra">
+    <div class="k px" id="modKind"></div>
+    <h2 id="modName"></h2>
+    <p class="risk" id="modStatus"></p>
+    <div class="scroll">
+      <p class="rh">Lo que se acordó</p>
+      <p class="report" id="modPlan"></p>
+      <p class="rh">Lo que dice el agente</p>
+      <p class="report" id="modSummary"></p>
+      <p class="rh">Cambios</p>
+      <ul class="changes" id="modChanges"></ul>
+      <a id="modLink" target="_blank" rel="noopener noreferrer" hidden>Ver los cambios en Forgejo (desde el Mac)</a>
+    </div>
+    <button class="ghost" id="modClose" type="button">Cerrar</button>
+  </section>
   <section class="card" id="orderSheet" aria-label="Encargo nuevo">
     <div class="k px">CONSTRUIR</div>
     <h2>¿Qué construimos?</h2>

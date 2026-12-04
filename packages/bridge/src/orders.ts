@@ -11,9 +11,10 @@ import type { GatewayCall, LocalAnswer, Translator } from './translate.ts';
  *
  *   talking     the agent asks (ask_user) and ends its turn with «PLAN: …».
  *   confirming  «¿Construimos esto?»: build, change something, or discard.
- *   building    the site is on the map; it grows with the agent's work (at
- *               most 90 %) and is finished only when the agent ends with
- *               «CONSTRUIDO: …» and there is a new commit on main.
+ *   building    the site is on the map and the unit works on it. It is
+ *               finished only when the agent ends with «CONSTRUIDO: …» and
+ *               there is a new commit on main. There is no percentage: the
+ *               agent's work can't be measured honestly before it's done.
  *   done / discarded
  *
  * One order per session at a time. The agent's turn ends are the only
@@ -33,8 +34,12 @@ export interface Order {
   kind?: ModuleKind;
   tile?: Tile;
   progress: number;
-  /** Last commit on main when building started. */
+  /** Last commit on main when building started, and when it was finished. */
   baseSha?: string;
+  headSha?: string;
+  /** The agent's «CONSTRUIDO:» line. */
+  summary?: string;
+  changes?: { id: string; message: string }[];
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
   decision?: Interrupt;
   decisions: number;
@@ -45,6 +50,10 @@ export interface Repo {
   url: string;
   /** Latest commit on main, or undefined if there is none or Forgejo can't say. */
   head: () => Promise<string | undefined>;
+  /** Commits on main after `since` (all recent ones without it), newest first. */
+  changes?: (since: string | undefined) => Promise<{ id: string; message: string }[]>;
+  /** Where a person can see the changes from `base` to `head`. */
+  webUrl?: (base: string | undefined, head: string) => string;
 }
 
 export interface OrdersOptions {
@@ -71,15 +80,18 @@ const KINDS: [ModuleKind, RegExp][] = [
   ['payments', /pago|pagar|cobr|stripe|paypal|factura|suscrip|checkout|precio/],
   ['auth', /login|auth|usuari|registro|sesi[oó]n|contraseñ|cuenta|oauth/],
   ['data', /base de datos|datos|sql|sqlite|postgres|almacen|guardar|persist|export|csv|informe/],
-  ['infra', /deploy|desplieg|docker|servidor|infra|ci\b|pipeline|backup|dominio|hosting|monitor/],
-  ['api', /\bapi\b|endpoint|backend|webhook|integraci|bot|script|cli\b|cron|tarea programada/],
+  // No \b next to Spanish words: in JS regexes «ó» is not a word character («notificación» ends «ci|ón»).
+  ['infra', /deploy|desplieg|docker|servidor|infra|ci\/cd|pipeline|backup|dominio|hosting|monitoriz/],
+  ['api', /(^|[^a-záéíóúñ])api([^a-záéíóúñ]|$)|endpoint|backend|webhook|integraci|(^|\s)bot(\s|$)|script|cron|tarea programada/],
   ['web', /web|p[aá]gina|landing|html|interfaz|pantalla|app|formulario|men[uú]|dise[ñn]o/],
 ];
 
-/** Best effort: what the order looks like, for the building's shape. */
-export function classify(text: string): ModuleKind {
-  const t = text.toLowerCase();
-  for (const [kind, re] of KINDS) if (re.test(t)) return kind;
+/** Best effort: what the order looks like, for the building's shape. The player's words first, then the plan. */
+export function classify(...texts: string[]): ModuleKind {
+  for (const text of texts) {
+    const t = text.toLowerCase();
+    for (const [kind, re] of KINDS) if (re.test(t)) return kind;
+  }
   return 'web';
 }
 
@@ -170,15 +182,6 @@ export class Orders {
     ], 'continue');
   }
 
-  /** The agent used a tool: a building in progress grows a little. */
-  tool(sessionKey: string): Step {
-    const o = this.active(sessionKey);
-    if (!o || o.phase !== 'building' || o.progress >= 90) return none();
-    o.progress = Math.min(90, o.progress + 3);
-    this.save();
-    return { events: [gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress })], calls: [] };
-  }
-
   /** The player answered one of the orders' decisions. */
   async answer(a: LocalAnswer): Promise<Step> {
     const o = this.orders.find((x) => x.decision?.id === a.interruptId);
@@ -206,7 +209,7 @@ export class Orders {
 
   private async build(o: Order): Promise<Step> {
     o.phase = 'building';
-    o.kind = classify(`${o.text}\n${o.name}\n${o.plan ?? ''}`);
+    o.kind = classify(o.text, o.name, o.plan ?? '');
     o.tile = this.freeSite();
     o.progress = 0;
     const sha = await this.repo?.head();
@@ -215,6 +218,8 @@ export class Orders {
     return {
       events: [
         gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind, tile: o.tile }),
+        gameEvent('game:module_progress', { moduleId: o.id, progress: 0 }),
+        ...(o.plan ? [gameEvent('game:module_report', { moduleId: o.id, plan: o.plan })] : []),
         ...this.t.goTo(o.sessionKey, o.tile, `Construyendo ${o.name}`),
       ],
       calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
@@ -233,10 +238,14 @@ export class Orders {
     }
     o.phase = 'done';
     o.progress = 100;
+    o.summary = summary;
+    const head = await this.repo?.head();
+    if (head) o.headSha = head;
     this.save();
     return {
       events: [
         gameEvent('game:module_completed', { moduleId: o.id }),
+        ...(await this.report(o)),
         gameEvent('game:notice', { message: `«${o.name}» construido: ${clip(summary, 200)}` }),
         ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
       ],
@@ -252,6 +261,34 @@ export class Orders {
     o.decision = decisionInterrupt(spec);
     this.save();
     return { events: this.t.ask(o.sessionKey, o.decision), calls: [] };
+  }
+
+  /** The report of a finished order: what was agreed, what the agent says, and the commits. */
+  private async report(o: Order): Promise<AguiEvent[]> {
+    if (!o.changes && this.repo?.changes) {
+      o.changes = (await this.repo.changes(o.baseSha)).slice(0, 20);
+      this.save();
+    }
+    const r: Parameters<typeof gameEvent<'game:module_report'>>[1] = { moduleId: o.id };
+    if (o.plan) r.plan = o.plan;
+    if (o.summary) r.summary = o.summary;
+    if (o.changes) r.changes = o.changes;
+    if (o.headSha && this.repo?.webUrl) r.url = this.repo.webUrl(o.baseSha, o.headSha);
+    return [gameEvent('game:module_report', r)];
+  }
+
+  /** Finished orders whose report never reached the map (built before reports existed). */
+  async backfill(): Promise<AguiEvent[]> {
+    const out: AguiEvent[] = [];
+    for (const o of this.orders) {
+      if (o.phase !== 'done' || o.changes) continue;
+      if (!o.headSha) {
+        const head = await this.repo?.head();
+        if (head) o.headSha = head;
+      }
+      out.push(...(await this.report(o)));
+    }
+    return out;
   }
 
   /** After a restart: raise the open decisions again, and put the units back at their sites. */

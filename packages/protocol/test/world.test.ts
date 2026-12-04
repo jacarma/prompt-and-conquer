@@ -16,6 +16,13 @@ test('modules go from planned to building to done', () => {
   assert.equal(s.modules['auth']?.status, 'done');
 });
 
+test('a module report merges: the plan first, the result later', () => {
+  let s = play([gameEvent('game:module_planned', { moduleId: 'm', name: 'Pomodoro', kind: 'web', tile: { x: 1, z: 1 } })]);
+  s = play([gameEvent('game:module_report', { moduleId: 'm', plan: '- 25/5' })], s);
+  s = play([gameEvent('game:module_report', { moduleId: 'm', summary: 'Hecho', changes: [{ id: 'abc1234', message: 'Añadir pomodoro' }] })], s);
+  assert.deepEqual(s.modules['m']?.report, { plan: '- 25/5', summary: 'Hecho', changes: [{ id: 'abc1234', message: 'Añadir pomodoro' }] });
+});
+
 test('events about unknown modules are ignored', () => {
   const s0 = initialWorld();
   const s = reduce(s0, gameEvent('game:module_progress', { moduleId: 'nope', progress: 10 }));

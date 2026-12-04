@@ -30,7 +30,23 @@ function moduleStack(m: Module): ModelName[] {
 }
 const FLOOR_H = 0.5;
 
-interface Drone { obj: THREE.Object3D; target: THREE.Vector3; phase: number }
+/**
+ * A unit. At a building site it works: it hops between points around the
+ * building, turns to it, and welds (a flickering spark and a warm light).
+ */
+interface Drone {
+  obj: THREE.Object3D;
+  target: THREE.Vector3;
+  phase: number;
+  spark: THREE.Mesh;
+  light: THREE.PointLight;
+  /** The middle of the building it works on, if any. */
+  work?: THREE.Vector3 | undefined;
+  /** Current point around the building, and when to move on. */
+  spot: THREE.Vector3;
+  nextSpot: number;
+}
+const TAP_PX = 8; // a pointer that moved less than this is a tap, not a drag
 
 /**
  * The 3D map. Knows nothing about agents or protocols beyond WorldState:
@@ -56,6 +72,9 @@ export class World3D {
   private fpsT = performance.now();
   private v = new THREE.Vector3();
   onFrame: (info: FrameInfo) => void = () => {};
+  /** Called when the player taps a building. */
+  onPick: (moduleId: string) => void = () => {};
+  private raycaster = new THREE.Raycaster();
   /** Called after each render, to place HTML overlays. */
   onProject: (project: (p: THREE.Vector3) => { x: number; y: number }) => void = () => {};
 
@@ -98,6 +117,7 @@ export class World3D {
       if (cur?.sig === sig) continue;
       if (cur) this.scene.remove(cur.obj);
       const obj = new THREE.Group();
+      obj.userData['moduleId'] = m.id;
       stack.forEach((name, i) => {
         const piece = this.models[name].clone(true);
         piece.position.copy(this.layout.rel(m.tile.x, m.tile.z, GROUND_Y + i * FLOOR_H));
@@ -107,20 +127,33 @@ export class World3D {
       this.modules.set(m.id, { sig, obj });
       this.shadowsDirty = true;
     }
-    for (const a of Object.values(state.agents)) this.syncAgent(a);
+    for (const a of Object.values(state.agents)) {
+      // A building under construction where the unit stands: it works on it.
+      const site = Object.values(state.modules).find((m) => m.status !== 'done' && m.tile.x === a.tile.x && m.tile.z === a.tile.z);
+      this.syncAgent(a, site ? this.layout.rel(site.tile.x, site.tile.z, GROUND_Y + (moduleStack(site).length * FLOOR_H) / 2) : undefined);
+    }
     this.wake();
   }
 
-  private syncAgent(a: Agent): void {
+  private syncAgent(a: Agent, work: THREE.Vector3 | undefined): void {
     const target = this.layout.rel(a.tile.x, a.tile.z, 1.5).add(new THREE.Vector3(0.35, 0, 0.25));
-    const d = this.drones.get(a.id);
-    if (d) { d.target.copy(target); return; }
-    const obj = this.models['enemy-ufo-a'].clone(true);
-    obj.scale.setScalar(0.28);
-    obj.traverse((o) => { o.castShadow = false; });
-    obj.position.copy(target);
-    this.scene.add(obj);
-    this.drones.set(a.id, { obj, target, phase: this.drones.size * 1.7 });
+    let d = this.drones.get(a.id);
+    if (!d) {
+      const obj = this.models['enemy-ufo-a'].clone(true);
+      obj.scale.setScalar(0.28);
+      obj.traverse((o) => { o.castShadow = false; });
+      obj.position.copy(target);
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }));
+      spark.visible = false;
+      // Always in the scene (intensity 0 when idle): adding lights later would recompile every material.
+      const light = new THREE.PointLight(0xffb84d, 0, 1.6, 2);
+      this.scene.add(obj, spark, light);
+      d = { obj, target, phase: this.drones.size * 1.7, spark, light, spot: target.clone(), nextSpot: 0 };
+      this.drones.set(a.id, d);
+    }
+    d.target.copy(target);
+    d.work = work;
+    if (!work) { d.spark.visible = false; d.light.intensity = 0; }
   }
 
   /** Top of a module, for markers. */
@@ -137,15 +170,22 @@ export class World3D {
   }
 
   private loop = (now: number): void => {
-    const moving = [...this.drones.values()].some((d) => d.obj.position.distanceToSquared(d.target) > 0.0004);
-    const animating = moving || now - this.lastInteract < IDLE_MS;
+    const drones = [...this.drones.values()];
+    const moving = drones.some((d) => d.obj.position.distanceToSquared(d.target) > 0.0004);
+    // Working drones keep the scene alive; nothing else animates without input.
+    const working = drones.some((d) => d.work);
+    const animating = moving || working || now - this.lastInteract < IDLE_MS;
     if (animating && now - this.lastRender >= FRAME_MS) {
       const t = now / 1000;
-      for (const d of this.drones.values()) {
-        d.obj.position.x += (d.target.x - d.obj.position.x) * 0.05;
-        d.obj.position.z += (d.target.z - d.obj.position.z) * 0.05;
-        d.obj.position.y = d.target.y + Math.sin(t * 2.2 + d.phase) * 0.06;
-        d.obj.rotation.y = t * 0.8 + d.phase;
+      for (const d of drones) {
+        if (d.work) this.weld(d, now, t);
+        else {
+          d.obj.position.x += (d.target.x - d.obj.position.x) * 0.05;
+          d.obj.position.z += (d.target.z - d.obj.position.z) * 0.05;
+          d.obj.position.y = d.target.y + Math.sin(t * 2.2 + d.phase) * 0.06;
+          d.obj.rotation.y = t * 0.8 + d.phase;
+          d.obj.rotation.z *= 0.9;
+        }
       }
       this.dirty = true;
     }
@@ -169,6 +209,33 @@ export class World3D {
     }
     requestAnimationFrame(this.loop);
   };
+
+  /** One frame of work: fly to a spot around the building, then weld there for a while. */
+  private weld(d: Drone, now: number, t: number): void {
+    const c = d.work!;
+    if (now >= d.nextSpot) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.5 + Math.random() * 0.2;
+      d.spot.set(c.x + Math.cos(a) * r, c.y + 0.1 + Math.random() * 0.55, c.z + Math.sin(a) * r);
+      d.nextSpot = now + 1600 + Math.random() * 1800;
+    }
+    const p = d.obj.position;
+    p.lerp(d.spot, 0.06);
+    p.y += Math.sin(t * 9 + d.phase) * 0.004;
+    // Face the building and lean into the work.
+    d.obj.rotation.y = Math.atan2(c.x - p.x, c.z - p.z);
+    const arrived = p.distanceToSquared(d.spot) < 0.004;
+    d.obj.rotation.z = THREE.MathUtils.lerp(d.obj.rotation.z, arrived ? 0.25 : 0, 0.1);
+    // Welding: a spark between the drone and the wall, flickering.
+    const on = arrived && Math.sin(t * 37 + d.phase) + Math.sin(t * 23) > 0.3;
+    d.spark.visible = on;
+    d.light.intensity = on ? 0.8 + Math.random() * 1.2 : 0;
+    if (on) {
+      d.spark.position.lerpVectors(p, c, 0.55).setY(p.y - 0.12);
+      d.spark.scale.setScalar(0.6 + Math.random() * 0.8);
+      d.light.position.copy(d.spark.position);
+    }
+  }
 
   private project(p: THREE.Vector3): { x: number; y: number } {
     this.v.copy(p).project(this.cam);
@@ -198,15 +265,26 @@ export class World3D {
     this.shadowsDirty = true;
   }
 
+  /** Which building is under a screen point, if any. */
+  private pick(x: number, y: number): void {
+    this.raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
+    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj), true)[0];
+    let o: THREE.Object3D | null = hit?.object ?? null;
+    while (o && o.userData['moduleId'] === undefined) o = o.parent;
+    if (o) this.onPick(o.userData['moduleId'] as string);
+  }
+
   private bindControls(): void {
     const cv = this.renderer.domElement;
     const ptrs = new Map<number, { x: number; y: number }>();
+    let down: { x: number; y: number } | null = null;
     let pinch0 = 0, zoom0 = this.zoom;
     const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
     const half = this.layout.half;
     cv.addEventListener('pointerdown', (e) => {
       cv.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      down = ptrs.size === 1 ? { x: e.clientX, y: e.clientY } : null;
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a!.x - b!.x, a!.y - b!.y); zoom0 = this.zoom; }
       this.wake();
     });
@@ -227,7 +305,12 @@ export class World3D {
       this.wake();
     });
     const up = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
-    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointerup', (e) => {
+      const tap = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_PX;
+      down = null;
+      up(e);
+      if (tap) this.pick(e.clientX, e.clientY);
+    });
     cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();

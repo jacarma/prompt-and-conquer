@@ -5,6 +5,7 @@ import type {
   DecisionOption,
   GameEvent,
   ModuleKind,
+  ModuleReport,
   Severity,
   Tile,
 } from './game.ts';
@@ -24,6 +25,7 @@ export interface Module {
   status: 'planned' | 'building' | 'done';
   progress: number;
   incidents: Incident[];
+  report?: ModuleReport;
 }
 
 export interface Agent {
@@ -131,6 +133,10 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return updateModule(state, e.value.moduleId, (m) => ({ ...m, status: m.status === 'done' ? 'done' : 'building', progress: clamp(e.value.progress) }));
     case 'game:module_completed':
       return updateModule(state, e.value.moduleId, (m) => ({ ...m, status: 'done', progress: 100 }));
+    case 'game:module_report': {
+      const { moduleId, ...report } = e.value;
+      return updateModule(state, moduleId, (m) => ({ ...m, report: { ...m.report, ...report } }));
+    }
     case 'game:incident': {
       const v = e.value;
       const next = updateModule(state, v.moduleId, (m) => ({ ...m, incidents: [...m.incidents.filter((i) => i.id !== v.incidentId), { id: v.incidentId, severity: v.severity, message: v.message }] }));

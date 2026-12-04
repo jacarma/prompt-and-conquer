@@ -69,6 +69,7 @@ services:
       # finished only with a new commit on its main; the token only reads.
       PAC_REPO: ${PAC_REPO:-}
       FORGEJO_URL: http://forgejo:3000
+      FORGEJO_PUBLIC_URL: ${FORGEJO_ROOT_URL:-http://localhost:3000/}
       FORGEJO_TOKEN: ${FORGEJO_BRIDGE_TOKEN:-}
       # Plain ws:// to a container name: the traffic never leaves pac-agents.
       OPENCLAW_ALLOW_INSECURE_PRIVATE_WS: "1"

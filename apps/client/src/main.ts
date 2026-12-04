@@ -6,6 +6,7 @@ import { loadModels } from './scene/models.ts';
 import { World3D } from './scene/world3d.ts';
 import { createOverlay } from './ui/overlay.ts';
 import { createDecisionCard } from './ui/decisions.ts';
+import { createModuleCard } from './ui/module.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
@@ -37,14 +38,25 @@ async function main() {
     // ?speed=4 plays the simulated scenario four times faster.
     : simulatorBackend({ speed: Number(params.get('speed')) || 1 });
   const store = createStore(backend);
+  // Construir: say what you want; the agent takes it from there.
+  const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
+  const closeSheet = () => sheet.classList.remove('on');
   const world = new World3D(models);
   const card = createDecisionCard(store.get, (id, choice, text) => {
     store.decide(id, choice, text);
     toast('Orden enviada.');
   });
+  const modCard = createModuleCard(store.get);
+  const openModule = (id: string) => {
+    card.close();
+    closeSheet();
+    modCard.open(id);
+  };
   const overlay = createOverlay($('overlay'), world, store.get, (decisionId, incident) => {
+    modCard.close();
     if (!card.open(decisionId) && incident) toast(incident);
-  });
+  }, openModule);
+  world.onPick = openModule;
 
   world.onProject = (project) => overlay.update(project);
   world.onFrame = ({ fps, calls, idle }) => {
@@ -56,6 +68,7 @@ async function main() {
   store.subscribe((state, prev) => {
     world.sync(state);
     card.sync(state);
+    modCard.sync();
     $('day').textContent = `Día ${state.day}`;
     $('budget').textContent = `${eur.format(state.budget.spentEur)} / ${eur.format(state.budget.limitEur)}`;
     const n = Object.keys(state.agents).length;
@@ -69,15 +82,14 @@ async function main() {
 
   $('bQueue').addEventListener('click', () => {
     closeSheet();
+    modCard.close();
     if (card.isOpen()) card.close();
     else if (!card.open()) toast('No hay decisiones pendientes.');
   });
-  // Construir: say what you want; the agent takes it from there.
-  const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
-  const closeSheet = () => sheet.classList.remove('on');
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
     card.close();
+    modCard.close();
     sheet.classList.add('on');
     orderText.focus();
   });

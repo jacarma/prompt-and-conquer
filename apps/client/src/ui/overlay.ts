@@ -8,7 +8,13 @@ type Project = (p: THREE.Vector3) => { x: number; y: number };
  * HTML labels and markers pinned to the 3D map. Data only ever reaches the
  * DOM through textContent: names and messages come from agents.
  */
-export function createOverlay(root: HTMLElement, world: World3D, getState: () => WorldState, onMarker: (decisionId: string | null, incidentMessage?: string) => void) {
+export function createOverlay(
+  root: HTMLElement,
+  world: World3D,
+  getState: () => WorldState,
+  onMarker: (decisionId: string | null, incidentMessage?: string) => void,
+  onModule: (moduleId: string) => void,
+) {
   const layout = world.layout;
   const els = new Map<string, HTMLElement>();
   let seen = new Set<string>();
@@ -45,18 +51,17 @@ export function createOverlay(root: HTMLElement, world: World3D, getState: () =>
     seen = new Set();
 
     for (const m of Object.values(state.modules)) {
-      const tag = el(`mod:${m.id}`, div('tag px'));
+      // A button: tapping a building's name opens what it is and what was done.
+      const tag = el(`mod:${m.id}`, () => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.addEventListener('click', () => onModule(m.id));
+        return b;
+      });
       const fire = m.incidents.length > 0;
-      tag.className = `tag px${fire ? ' fire' : ''}`;
-      const status = m.status === 'done' ? '' : ` · ${m.progress}%`;
-      let label = tag.querySelector<HTMLElement>('.label');
-      if (!label) { label = document.createElement('span'); label.className = 'label'; tag.prepend(label); }
-      text(label, `${m.name.toUpperCase()}${status}`);
-      let bar = tag.querySelector<HTMLElement>('.bar i');
-      if (m.status !== 'done') {
-        if (!bar) { const b = document.createElement('span'); b.className = 'bar'; bar = document.createElement('i'); b.appendChild(bar); tag.appendChild(b); }
-        bar.style.width = `${m.progress}%`;
-      } else tag.querySelector('.bar')?.remove();
+      tag.className = `tag px pick${fire ? ' fire' : ''}${m.status === 'done' ? '' : ' wip'}`;
+      // No percentage: an agent's work can't be measured honestly before it's done.
+      text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · EN OBRA`);
       at(tag, project(layout.rel(m.tile.x, m.tile.z + 0.55, 0.15)));
 
       const top = world.moduleTop(state, m.id);

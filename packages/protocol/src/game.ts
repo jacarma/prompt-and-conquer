@@ -11,6 +11,17 @@ export interface Tile {
 }
 
 export type ModuleKind = 'web' | 'auth' | 'api' | 'data' | 'payments' | 'infra';
+
+export interface ModuleReport {
+  /** What was agreed before building. */
+  plan?: string;
+  /** The agent's own account of what it built. */
+  summary?: string;
+  /** Changes that went into it, e.g. commits: short id and first line. */
+  changes?: { id: string; message: string }[];
+  /** Where to see it (http/https only). */
+  url?: string;
+}
 export type AgentRole = 'builder' | 'scout' | 'watcher';
 export type Severity = 'warning' | 'critical';
 
@@ -22,6 +33,8 @@ export interface GameEventMap {
   'game:module_planned': { moduleId: string; name: string; kind: ModuleKind; tile: Tile };
   'game:module_progress': { moduleId: string; progress: number };
   'game:module_completed': { moduleId: string };
+  /** What a module is and what was done: shown when the player taps it. Fields merge. */
+  'game:module_report': { moduleId: string } & ModuleReport;
   'game:incident': { incidentId: string; moduleId: string; severity: Severity; message: string };
   'game:incident_resolved': { incidentId: string };
   'game:agent_moved': { agentId: string; role: AgentRole; tile: Tile; activity?: string };

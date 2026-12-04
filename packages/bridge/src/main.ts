@@ -8,7 +8,7 @@ import { Translator, closeStaleRuns } from './translate.ts';
 import type { GatewayCall } from './translate.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
-import { readAgent, readChat, readToolData } from './openclaw.ts';
+import { readChat } from './openclaw.ts';
 
 /**
  * pac-bridge: OpenClaw Gateway → AG-UI events for the game, and the game's
@@ -29,24 +29,35 @@ const publish = (events: ReturnType<Translator['event']>) => { for (const e of e
 // The project repo in Forgejo: where orders get built, and how we know they were.
 const repoPath = env['PAC_REPO'];
 const forgejo = (env['FORGEJO_URL'] ?? 'http://forgejo:3000').replace(/\/$/, '');
+// Where people open Forgejo (its ROOT_URL), for links in the reports.
+const forgejoWeb = (env['FORGEJO_PUBLIC_URL'] ?? 'http://localhost:3000').replace(/\/$/, '');
+const commits = async (limit: number): Promise<{ sha: string; commit: { message: string } }[]> => {
+  try {
+    const headers: Record<string, string> = env['FORGEJO_TOKEN'] ? { authorization: `token ${env['FORGEJO_TOKEN']}` } : {};
+    const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=${limit}&stat=false&files=false&verification=false`, { headers });
+    return r.ok ? ((await r.json()) as { sha: string; commit: { message: string } }[]) : [];
+  } catch {
+    return [];
+  }
+};
 const repo: Repo | undefined = repoPath
   ? {
       url: `${forgejo}/${repoPath}.git`,
-      async head() {
-        try {
-          const headers: Record<string, string> = env['FORGEJO_TOKEN'] ? { authorization: `token ${env['FORGEJO_TOKEN']}` } : {};
-          const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=1&stat=false&files=false&verification=false`, { headers });
-          if (!r.ok) return undefined;
-          const list = (await r.json()) as { sha?: string }[];
-          return list[0]?.sha;
-        } catch {
-          return undefined;
+      head: async () => (await commits(1))[0]?.sha,
+      async changes(since) {
+        const out: { id: string; message: string }[] = [];
+        for (const c of await commits(50)) {
+          if (c.sha === since) break;
+          out.push({ id: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0]!.slice(0, 120) });
         }
+        return out;
       },
+      webUrl: (base, head) => (base ? `${forgejoWeb}/${repoPath}/compare/${base}...${head}` : `${forgejoWeb}/${repoPath}/commit/${head}`),
     }
   : undefined;
 const orders = new Orders({ translator, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}) });
 publish(orders.reopen());
+void orders.backfill().then(publish);
 
 let call: (c: GatewayCall) => void = () => {};
 const apply = (step: Step) => {
@@ -81,10 +92,6 @@ const gateway = connectGateway({
     if (name === 'chat') {
       const e = readChat(payload);
       if (e) applyLater(orders.chat(e));
-    } else if (name === 'agent') {
-      const e = readAgent(payload);
-      const key = e && (e.sessionKey ?? translator.sessionOfRun(e.runId));
-      if (e && key && e.stream === 'tool' && readToolData(e.data)?.phase === 'result') apply(orders.tool(key));
     }
   },
   onReplay: (replay) => publish(translator.replay(replay)),
