@@ -133,7 +133,13 @@ alias openclaw='docker compose exec openclaw-gateway node dist/index.js'
    echo '{"version":1,"defaults":{"security":"allowlist","ask":"on-miss","askFallback":"deny"},"agents":{}}' \
      | docker compose exec -T openclaw-gateway sh -c 'cat > /tmp/a.json && node dist/index.js approvals set --file /tmp/a.json'
    ```
-   Lo que se permite «siempre» desde el mapa entra en esa lista.
+   Con la lista vacía, cada `ls` es una decisión, y eso no es jugar. Deja pasar lo cotidiano: leer, buscar, crear y mover ficheros, y `git`, que solo llega a Forgejo porque el proxy no deja salir a nada más. Siguen pidiendo permiso `npm`/`npx`/`node`, `curl`, `rm` y todo lo demás:
+   ```sh
+   for b in git ls cat head tail wc find grep mkdir cp mv touch sed diff sort uniq basename dirname realpath stat cut tr; do
+     openclaw approvals allowlist add --agent main --gateway "/usr/bin/$b"
+   done
+   ```
+   Lo que se permite «siempre» desde el mapa también entra en esa lista. Escribir y editar ficheros con las herramientas de OpenClaw (no con comandos) no pide permiso.
 3. **Git contra Forgejo.** `compose.yml` configura git para usar `/home/node/.openclaw/git-credentials` y firmar como `agente`. Escribe ahí el token del paso 4:
    ```sh
    echo "http://agente:<token>@forgejo:3000" | docker compose exec -T openclaw-gateway sh -c 'umask 077; cat > /home/node/.openclaw/git-credentials'
