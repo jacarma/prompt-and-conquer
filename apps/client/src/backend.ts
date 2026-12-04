@@ -64,13 +64,30 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       }
     },
     start() {
-      const source = new EventSource(new URL('events', base));
-      source.onopen = () => status(true);
-      source.onerror = () => status(false);
-      source.onmessage = (m: MessageEvent<string>) => {
-        const e = parseEvent(m.data);
-        if (e) for (const l of listeners) l(e);
+      // The browser retries a dropped stream by itself, but gives up for good
+      // when the server answers with an error (a 502 while the bridge
+      // restarts): then we open a new one, asking only for what we missed.
+      let lastId = 0;
+      let wait = 1000;
+      const connect = () => {
+        const url = new URL('events', base);
+        if (lastId > 0) url.searchParams.set('since', String(lastId));
+        const source = new EventSource(url);
+        source.onopen = () => { wait = 1000; status(true); };
+        source.onerror = () => {
+          status(false);
+          if (source.readyState !== EventSource.CLOSED) return;
+          setTimeout(connect, wait);
+          wait = Math.min(wait * 2, 15_000);
+        };
+        source.onmessage = (m: MessageEvent<string>) => {
+          const id = Number(m.lastEventId);
+          if (Number.isInteger(id) && id > lastId) lastId = id;
+          const e = parseEvent(m.data);
+          if (e) for (const l of listeners) l(e);
+        };
       };
+      connect();
     },
   };
 }

@@ -20,9 +20,9 @@ async function start(opts: { staticDir?: string } = {}) {
 }
 
 /** Reads SSE messages until `n` have arrived. */
-async function readEvents(base: string, n: number, headers: Record<string, string> = {}) {
+async function readEvents(base: string, n: number, headers: Record<string, string> = {}, query = '') {
   const ac = new AbortController();
-  const res = await fetch(`${base}/events`, { headers, signal: ac.signal });
+  const res = await fetch(`${base}/events${query}`, { headers, signal: ac.signal });
   assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
@@ -57,6 +57,8 @@ test('events: the whole log, then live; Last-Event-ID resumes where it left off'
 
     const again = await readEvents(s.base, 1, { 'last-event-id': '2' });
     assert.deepEqual(again.map((m) => [m.id, m.data.runId]), [[3, 'r2']]);
+    const since = await readEvents(`${s.base}`, 1, {}, '?since=2');
+    assert.deepEqual(since.map((m) => [m.id, m.data.runId]), [[3, 'r2']], 'a fresh EventSource asks with ?since=');
   } finally {
     await s.close();
   }

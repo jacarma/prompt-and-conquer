@@ -39,7 +39,7 @@ const TYPES: Record<string, string> = {
 /**
  * - `GET /events`: Server-Sent Events, one AG-UI event per message. The whole
  *   log first, then live. Event ids are log positions, so a reconnecting
- *   EventSource (Last-Event-ID) gets only what it missed.
+ *   EventSource (Last-Event-ID, or `?since=`) gets only what it missed.
  * - `POST /resume`: the client's ResumeInput, as JSON.
  * - `POST /order`: `{ "text": "…" }`, something to build. 202, or 409 if the
  *   agent is already on something, with `{ "message" }`.
@@ -49,7 +49,7 @@ const TYPES: Record<string, string> = {
 export function createBridgeServer(opts: ServerOptions): Server {
   return createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://bridge');
-    if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts);
+    if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts, url);
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
@@ -61,8 +61,9 @@ export function createBridgeServer(opts: ServerOptions): Server {
   });
 }
 
-function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions): void {
-  const last = Number(req.headers['last-event-id']);
+function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, url: URL): void {
+  // Last-Event-ID when the browser reconnects by itself; ?since= when the client opens a new EventSource.
+  const last = Number(req.headers['last-event-id'] ?? url.searchParams.get('since'));
   const from = Number.isInteger(last) && last > 0 ? last : 0;
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
