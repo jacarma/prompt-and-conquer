@@ -38,8 +38,8 @@ async function main() {
     : simulatorBackend({ speed: Number(params.get('speed')) || 1 });
   const store = createStore(backend);
   const world = new World3D(models);
-  const card = createDecisionCard(store.get, (id, choice) => {
-    store.decide(id, choice);
+  const card = createDecisionCard(store.get, (id, choice, text) => {
+    store.decide(id, choice, text);
     toast('Orden enviada.');
   });
   const overlay = createOverlay($('overlay'), world, store.get, (decisionId, incident) => {
@@ -68,10 +68,31 @@ async function main() {
   });
 
   $('bQueue').addEventListener('click', () => {
+    closeSheet();
     if (card.isOpen()) card.close();
     else if (!card.open()) toast('No hay decisiones pendientes.');
   });
-  $('bBuild').addEventListener('click', () => toast('Próximamente: elegir un módulo nuevo y dónde levantarlo.'));
+  // Construir: say what you want; the agent takes it from there.
+  const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
+  const closeSheet = () => sheet.classList.remove('on');
+  $('bBuild').addEventListener('click', () => {
+    if (sheet.classList.contains('on')) return closeSheet();
+    card.close();
+    sheet.classList.add('on');
+    orderText.focus();
+  });
+  $('orderCancel').addEventListener('click', closeSheet);
+  orderGo.addEventListener('click', async () => {
+    const text = orderText.value.trim();
+    if (!text) return void orderText.focus();
+    orderGo.disabled = true;
+    const error = await backend.order(text);
+    orderGo.disabled = false;
+    if (error) return toast(error);
+    orderText.value = '';
+    closeSheet();
+    toast('Encargo enviado. El agente te preguntará lo que necesite.');
+  });
   $('bExplore').addEventListener('click', () => toast('Próximamente: mandar a un explorador a por un territorio.'));
 
   $('load').style.display = 'none';

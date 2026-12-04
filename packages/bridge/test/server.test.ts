@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import type { ResumeInput } from '@pac/protocol';
 import { EventLog } from '../src/log.ts';
 import { createBridgeServer } from '../src/server.ts';
+import type { OrderResult } from '../src/server.ts';
 
 async function start(opts: { staticDir?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pac-server-'));
@@ -120,5 +121,28 @@ test('static: serves the PWA, falls back to the shell, never leaves its folder',
     }
   } finally {
     await s.close();
+  }
+});
+
+test('order: text as JSON; busy and offline are 409 and 503 with a message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-server-'));
+  const got: string[] = [];
+  let reply: OrderResult = { ok: true };
+  const server = createBridgeServer({ log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, onOrder: (t) => { got.push(t); return reply; } });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = (body: string, type = 'application/json') => fetch(`${base}/order`, { method: 'POST', body, headers: { 'content-type': type } });
+  try {
+    assert.equal((await post(JSON.stringify({ text: '  Una landing  ' }))).status, 202);
+    assert.deepEqual(got, ['Una landing']);
+    assert.equal((await post(JSON.stringify({ text: '   ' }))).status, 400);
+    assert.equal((await post(JSON.stringify({ text: 'x' }), 'text/plain')).status, 415);
+    reply = { ok: false, status: 409, message: 'El agente ya está con «Landing».' };
+    const busy = await post(JSON.stringify({ text: 'Otra' }));
+    assert.equal(busy.status, 409);
+    assert.deepEqual(await busy.json(), { message: 'El agente ya está con «Landing».' });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
   }
 });

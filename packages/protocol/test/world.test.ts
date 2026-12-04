@@ -78,6 +78,18 @@ test('answering the only interrupt produces a resume', () => {
   assert.deepEqual(resume, { threadId: 't1', runId: 'r1', resume: [{ interruptId: 'int1', status: 'resolved', payload: { choice: 'magic' } }] });
 });
 
+test('an option can ask for text, which goes back with the choice', () => {
+  const plan = decisionInterrupt({
+    id: 'plan', question: '¿Construimos esto?', kind: 'build',
+    options: [{ id: 'build', label: '¡A construir!' }, { id: 'change', label: 'Cambiar algo', input: '¿Qué cambiamos?' }],
+  });
+  assert.ok(plan.responseSchema?.properties?.['text'], 'generic clients see a text field');
+  const s = play([{ type: 'RUN_FINISHED', threadId: 't1', runId: 'r1', outcome: { type: 'interrupt', interrupts: [plan] } }]);
+  assert.equal(s.decisions[0]?.options[1]?.input, '¿Qué cambiamos?');
+  const { resume } = answer(s, 'plan', 'change', 'Que tenga modo oscuro');
+  assert.deepEqual(resume?.resume, [{ interruptId: 'plan', status: 'resolved', payload: { choice: 'change', text: 'Que tenga modo oscuro' } }]);
+});
+
 test('no partial resumes: wait until every interrupt of the run is answered', () => {
   const second = { ...authQuestion, id: 'int2' };
   const s = play([{ type: 'RUN_FINISHED', threadId: 't1', runId: 'r1', outcome: { type: 'interrupt', interrupts: [authQuestion, second] } }]);

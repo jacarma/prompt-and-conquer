@@ -39,7 +39,18 @@ export type GatewayCall =
 /** Something OpenClaw is waiting on a human for. */
 type Pending =
   | { type: 'approval'; approval: ApprovalSnapshot }
-  | { type: 'question'; record: QuestionRecord; question: AskQuestion };
+  | { type: 'question'; record: QuestionRecord; question: AskQuestion }
+  /** The bridge's own question (orders: «¿Construimos esto?»). */
+  | { type: 'local'; interrupt: Interrupt };
+
+/** The player's answer to one of the bridge's own questions. */
+export interface LocalAnswer {
+  threadId: string;
+  interruptId: string;
+  /** `null` if cancelled. */
+  choice: string | null;
+  text?: string;
+}
 
 interface Segment {
   id: string;
@@ -57,7 +68,9 @@ interface Thread {
   /** By interrupt id. */
   pending: Map<string, Pending>;
   agentId: string;
+  /** Where the unit stands: its camp spot, or a building site. */
   tile: Tile;
+  camp: Tile;
   activity?: string;
 }
 
@@ -143,7 +156,8 @@ export function questionInterrupt(record: QuestionRecord, q: AskQuestion): Inter
   return decisionInterrupt(spec);
 }
 
-const toInterrupt = (p: Pending): Interrupt => (p.type === 'approval' ? approvalInterrupt(p.approval) : questionInterrupt(p.record, p.question));
+const toInterrupt = (p: Pending): Interrupt =>
+  p.type === 'approval' ? approvalInterrupt(p.approval) : p.type === 'question' ? questionInterrupt(p.record, p.question) : p.interrupt;
 
 /** Where OpenClaw questions with no session land. */
 const NO_SESSION = 'openclaw';
@@ -244,7 +258,7 @@ export class Translator {
     for (const a of r.approvals) if (a.status === 'pending') fresh.set(a.id, { type: 'approval', approval: a });
     for (const [id, p] of t.pending) {
       // Questions aren't part of this replay; a truncated replay can't prove absence.
-      if (p.type === 'question' || (r.truncated && !fresh.has(id))) fresh.set(id, p);
+      if (p.type !== 'approval' || (r.truncated && !fresh.has(id))) fresh.set(id, p);
     }
     t.pending = fresh;
     return this.flush(r.sessionKey);
@@ -262,19 +276,27 @@ export class Translator {
   }
 
   /** The player's answers. Unknown or stale runs produce a RUN_ERROR, like any AG-UI backend. */
-  resume(input: ResumeInput): { calls: GatewayCall[]; events: AguiEvent[] } {
+  resume(input: ResumeInput): { calls: GatewayCall[]; events: AguiEvent[]; local: LocalAnswer[] } {
     const t = this.threads.get(input.threadId);
     const seg = t?.segment;
     if (!t || !seg || seg.id !== input.runId || seg.status !== 'interrupted') {
-      return { calls: [], events: [{ type: 'RUN_ERROR', message: `Respuesta para una ejecución que ya no espera: ${input.runId}` }] };
+      return { calls: [], local: [], events: [{ type: 'RUN_ERROR', message: `Respuesta para una ejecución que ya no espera: ${input.runId}` }] };
     }
     const calls: GatewayCall[] = [];
+    const local: LocalAnswer[] = [];
     const prompts = new Map<string, { record: QuestionRecord; answers: Record<string, string[]> | 'cancel' }>();
     for (const r of input.resume) {
       const p = t.pending.get(r.interruptId);
       if (!p) continue;
       t.pending.delete(r.interruptId);
-      const choice = (r.payload as { choice?: unknown } | undefined)?.choice;
+      const payload = r.payload as { choice?: unknown; text?: unknown } | undefined;
+      const choice = payload?.choice;
+      if (p.type === 'local') {
+        const a: LocalAnswer = { threadId: input.threadId, interruptId: r.interruptId, choice: r.status === 'resolved' && typeof choice === 'string' ? choice : null };
+        if (typeof payload?.text === 'string' && payload.text.trim()) a.text = payload.text.trim().slice(0, 4000);
+        local.push(a);
+        continue;
+      }
       if (p.type === 'approval') {
         const a = p.approval;
         // Cancelling, or anything unexpected, denies: the safe side.
@@ -295,7 +317,33 @@ export class Translator {
       const complete = answers !== 'cancel' && Object.keys(answers).length === record.questions.length;
       calls.push({ method: 'question.resolve', params: complete ? { id, answers: { answers } } : { id, cancel: true } });
     }
-    return { calls, events: this.flush(input.threadId) };
+    return { calls, local, events: this.flush(input.threadId) };
+  }
+
+  /** Raises one of the bridge's own questions on a session. */
+  ask(key: string, interrupt: Interrupt): AguiEvent[] {
+    this.thread(key).pending.set(interrupt.id, { type: 'local', interrupt });
+    return this.flush(key);
+  }
+
+  /** Sends the session's unit somewhere: the camp (`undefined`) or a building site. */
+  goTo(key: string, tile: Tile | undefined, activity: string): AguiEvent[] {
+    const t = this.thread(key);
+    const target = tile ?? t.camp;
+    if (t.tile.x === target.x && t.tile.z === target.z) return this.moved(t, activity);
+    t.tile = target;
+    t.activity = activity;
+    return [gameEvent('game:agent_moved', { agentId: t.agentId, role: 'builder', tile: t.tile, activity })];
+  }
+
+  /** The session an OpenClaw run belongs to, while it runs. */
+  sessionOfRun(runId: string): string | undefined {
+    return this.runThread.get(runId);
+  }
+
+  /** Every session the bridge has heard of. */
+  sessions(): string[] {
+    return [...this.threads.keys()];
   }
 
   private addQuestion(r: QuestionRecord): AguiEvent[] {
@@ -329,7 +377,8 @@ export class Translator {
   private thread(key: string): Thread {
     let t = this.threads.get(key);
     if (!t) {
-      t = { segments: 0, pending: new Map(), agentId: key, tile: CAMP[this.threads.size % CAMP.length]! };
+      const camp = CAMP[this.threads.size % CAMP.length]!;
+      t = { segments: 0, pending: new Map(), agentId: key, tile: camp, camp };
       this.threads.set(key, t);
     }
     return t;
@@ -372,8 +421,10 @@ export class Translator {
   private runEnded(key: string, ocRunId: string): AguiEvent[] {
     const t = this.thread(key);
     this.runThread.delete(ocRunId);
-    if (!t.segment || (t.segment.ocRunId && t.segment.ocRunId !== ocRunId)) return [];
-    return [...this.closeSegment(key, t), ...this.moved(t, 'En el campamento')];
+    // A segment with no run carries the bridge's own questions (or an approval
+    // that came before its run's events): a run ending doesn't close it.
+    if (!t.segment || t.segment.ocRunId !== ocRunId) return [];
+    return [...this.closeSegment(key, t), ...this.moved(t, t.tile === t.camp ? 'En el campamento' : 'Esperando')];
   }
 
   private closeSegment(key: string, t: Thread): AguiEvent[] {
@@ -423,7 +474,7 @@ export class Translator {
       // Opened only to carry interrupts; there is no run to go on with.
       out.push({ type: 'RUN_FINISHED', threadId: key, runId: t.segment!.id, outcome: { type: 'success' } });
       t.segment = undefined;
-      out.push(...this.moved(t, 'En el campamento'));
+      out.push(...this.moved(t, t.tile === t.camp ? 'En el campamento' : 'Esperando'));
     } else {
       out.push(...this.moved(t, 'Trabajando'));
     }

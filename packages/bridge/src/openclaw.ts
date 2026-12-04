@@ -49,6 +49,8 @@ export interface ChatEvent {
   agentId?: string;
   state: 'status' | 'delta' | 'final' | 'aborted' | 'error';
   errorMessage?: string;
+  /** The assistant's text, on `final`. */
+  text?: string;
 }
 
 /** `agent` event payload. `data` depends on `stream`; see the readers below. */
@@ -163,7 +165,22 @@ export function readChat(v: unknown): ChatEvent | undefined {
   const e: ChatEvent = { runId, sessionKey, state };
   const agentId = str(v['agentId']); if (agentId) e.agentId = agentId;
   const err = str(v['errorMessage']); if (err) e.errorMessage = err;
+  if (state === 'final') {
+    const text = messageText(v['message']);
+    if (text) e.text = text;
+  }
   return e;
+}
+
+/** The text of a chat message: a string, `{ content: string }` or `{ content: [{ type: 'text', text }] }`. */
+export function messageText(m: unknown): string | undefined {
+  if (typeof m === 'string') return m.trim() || undefined;
+  if (!isRecord(m)) return undefined;
+  const c = m['content'] ?? m['text'];
+  if (typeof c === 'string') return c.trim() || undefined;
+  if (!Array.isArray(c)) return undefined;
+  const parts = c.flatMap((p: unknown) => (isRecord(p) && p['type'] === 'text' && typeof p['text'] === 'string' ? [p['text']] : []));
+  return parts.join('\n').trim() || undefined;
 }
 
 export function readAgent(v: unknown): AgentEvent | undefined {

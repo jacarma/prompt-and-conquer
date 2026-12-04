@@ -9,6 +9,8 @@ import { Simulator, scenarios } from '@pac/simulator';
 export interface Backend {
   on(listener: (e: AguiEvent) => void): () => void;
   resume(input: ResumeInput): void;
+  /** Asks the agents to build something. Resolves to an error message, or undefined if it went through. */
+  order(text: string): Promise<string | undefined>;
   start(): void;
 }
 
@@ -20,6 +22,7 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
   return {
     on: (l) => sim.on(l),
     resume: (input) => sim.resume(input),
+    order: async () => 'Los encargos van a agentes de verdad: abre el juego desde el bridge.',
     start: () => { void sim.run(scenario); },
   };
 }
@@ -49,6 +52,16 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       fetch(new URL('resume', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
         .then((r) => { if (!r.ok) onStatus('answer-failed'); })
         .catch(() => onStatus('answer-failed'));
+    },
+    async order(text) {
+      try {
+        const r = await fetch(new URL('order', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+        if (r.ok) return undefined;
+        const body = (await r.json().catch(() => null)) as { message?: unknown } | null;
+        return typeof body?.message === 'string' ? body.message : `El bridge no aceptó el encargo (${r.status}).`;
+      } catch {
+        return 'El encargo no llegó al bridge. Vuelve a intentarlo.';
+      }
     },
     start() {
       const source = new EventSource(new URL('events', base));

@@ -5,6 +5,10 @@ import type { GatewayStatus } from './gateway.ts';
 import { loadOrCreateIdentity } from './identity.ts';
 import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
+import type { GatewayCall } from './translate.ts';
+import { Orders } from './orders.ts';
+import type { Repo, Step } from './orders.ts';
+import { readAgent, readChat, readToolData } from './openclaw.ts';
 
 /**
  * pac-bridge: OpenClaw Gateway → AG-UI events for the game, and the game's
@@ -22,12 +26,43 @@ for (const e of closeStaleRuns(log.since(), String(Date.now()))) log.append(e);
 const translator = new Translator();
 const publish = (events: ReturnType<Translator['event']>) => { for (const e of events) log.append(e); };
 
+// The project repo in Forgejo: where orders get built, and how we know they were.
+const repoPath = env['PAC_REPO'];
+const forgejo = (env['FORGEJO_URL'] ?? 'http://forgejo:3000').replace(/\/$/, '');
+const repo: Repo | undefined = repoPath
+  ? {
+      url: `${forgejo}/${repoPath}.git`,
+      async head() {
+        try {
+          const headers: Record<string, string> = env['FORGEJO_TOKEN'] ? { authorization: `token ${env['FORGEJO_TOKEN']}` } : {};
+          const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=1&stat=false&files=false&verification=false`, { headers });
+          if (!r.ok) return undefined;
+          const list = (await r.json()) as { sha?: string }[];
+          return list[0]?.sha;
+        } catch {
+          return undefined;
+        }
+      },
+    }
+  : undefined;
+const orders = new Orders({ translator, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}) });
+publish(orders.reopen());
+
+let call: (c: GatewayCall) => void = () => {};
+const apply = (step: Step) => {
+  publish(step.events);
+  for (const c of step.calls) call(c);
+};
+const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: `Error con el encargo: ${e instanceof Error ? e.message : String(e)}` }));
+
 let lastStatus = '';
+let connected = false;
 const onStatus = (s: GatewayStatus) => {
   const line =
     s.state === 'connected' ? 'Conectado con OpenClaw'
     : s.state === 'pairing' ? 'Falta emparejar el bridge con OpenClaw (openclaw devices approve)'
     : 'Sin conexión con OpenClaw';
+  connected = s.state === 'connected';
   console.log(`[bridge] ${line}${s.state === 'disconnected' ? ` (${s.reason})` : ''}`);
   // Only transitions reach the game log, not every reconnect attempt.
   if (line === lastStatus) return;
@@ -41,7 +76,17 @@ const gateway = connectGateway({
   identity: loadOrCreateIdentity(join(dataDir, 'device.json')),
   tokenFile: join(dataDir, 'device-token.json'),
   sessions,
-  onEvent: (name, payload) => publish(translator.event(name, payload)),
+  onEvent: (name, payload) => {
+    publish(translator.event(name, payload));
+    if (name === 'chat') {
+      const e = readChat(payload);
+      if (e) applyLater(orders.chat(e));
+    } else if (name === 'agent') {
+      const e = readAgent(payload);
+      const key = e && (e.sessionKey ?? translator.sessionOfRun(e.runId));
+      if (e && key && e.stream === 'tool' && readToolData(e.data)?.phase === 'result') apply(orders.tool(key));
+    }
+  },
   onReplay: (replay) => publish(translator.replay(replay)),
   onQuestions: (list) => publish(translator.questions(list)),
   onStatus,
@@ -51,16 +96,26 @@ const server = createBridgeServer({
   log,
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   onResume: (input) => {
-    const { calls, events } = translator.resume(input);
+    const { calls, events, local } = translator.resume(input);
     publish(events);
-    for (const call of calls) {
-      gateway.call(call).catch((e: unknown) => {
-        // The approval's terminal event (or the next replay) will settle the map.
-        log.append({ type: 'RUN_ERROR', message: `OpenClaw no aceptó la respuesta: ${e instanceof Error ? e.message : String(e)}` });
-      });
-    }
+    for (const c of calls) call(c);
+    for (const a of local) applyLater(orders.answer(a));
+  },
+  onOrder: (text) => {
+    if (!connected) return { ok: false, status: 503, message: 'Sin conexión con OpenClaw.' };
+    const r = orders.create(sessions[0]!, text);
+    if ('busy' in r) return { ok: false, status: 409, message: `El agente ya está con «${r.busy.name}».` };
+    apply(r);
+    return { ok: true };
   },
 });
+
+call = (c) => {
+  gateway.call(c).catch((e: unknown) => {
+    // The approval's terminal event (or the next replay) will settle the map.
+    log.append({ type: 'RUN_ERROR', message: `OpenClaw no aceptó ${c.method === 'chat.send' ? 'el mensaje' : 'la respuesta'}: ${e instanceof Error ? e.message : String(e)}` });
+  });
+};
 
 server.listen(port, () => console.log(`[bridge] escuchando en :${port}; sesiones: ${sessions.join(', ')}; datos en ${dataDir}`));
 

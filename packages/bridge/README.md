@@ -77,7 +77,7 @@ El 4 de diciembre, en el sandbox, con DeepSeek V4 Flash: emparejamiento, seguimi
 
 ## Pendiente
 
-- Dar órdenes desde el juego (hoy, `scripts/send.ts`). Es lo que hace que las aprobaciones lleguen al mapa.
+- Encargos: la forma del edificio se adivina por palabras clave; con más modelos del kit se podría afinar.
 - El contenido de los eventos `agent` no tiene esquema publicado y se lee con cuidado.
 - Coste (`game:cost`): el uso llega en los eventos, pero falta ver de dónde sale el importe en euros.
 - Módulos del mapa: hoy no salen de OpenClaw. `ask_user` cubre las decisiones, pero no los edificios; falta decidir de dónde salen.

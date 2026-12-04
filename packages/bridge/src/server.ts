@@ -9,12 +9,17 @@ export interface ServerOptions {
   log: EventLog;
   /** Called with a validated ResumeInput from the client. */
   onResume: (input: ResumeInput) => void;
+  /** The player asks for something to be built. Without it, `/order` is 404. */
+  onOrder?: (text: string) => OrderResult;
   /** The built PWA (apps/client/dist). Without it, only the API is served. */
   staticDir?: string;
   heartbeatMs?: number;
 }
 
 const MAX_BODY = 64 * 1024;
+const MAX_ORDER = 4000;
+
+export type OrderResult = { ok: true } | { ok: false; status: 409 | 503; message: string };
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -36,6 +41,8 @@ const TYPES: Record<string, string> = {
  *   log first, then live. Event ids are log positions, so a reconnecting
  *   EventSource (Last-Event-ID) gets only what it missed.
  * - `POST /resume`: the client's ResumeInput, as JSON.
+ * - `POST /order`: `{ "text": "…" }`, something to build. 202, or 409 if the
+ *   agent is already on something, with `{ "message" }`.
  * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  */
@@ -44,6 +51,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     const url = new URL(req.url ?? '/', 'http://bridge');
     if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts);
     if (url.pathname === '/resume') return void resume(req, res, opts);
+    if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
       return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"backend":"bridge"}');
@@ -73,26 +81,43 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions):
   });
 }
 
-async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOptions): Promise<void> {
+/**
+ * Reads a JSON body. JSON only: a cross-site page can't send it without a
+ * CORS preflight, which this server never answers, so the browser never sends
+ * the POST. (No Origin check: Tailscale and Caddy sit in front and may rewrite
+ * Host.) Answers the error itself and returns undefined on failure.
+ */
+async function jsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   if (req.method !== 'POST') return void res.writeHead(405).end();
-  // JSON only: a cross-site page can't send it without a CORS preflight, which
-  // this server never answers, so the browser never sends the POST. (No Origin
-  // check: Tailscale and Caddy sit in front and may rewrite Host.)
   if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return void res.writeHead(415).end();
   let body = '';
   for await (const chunk of req) {
     body += chunk;
     if (body.length > MAX_BODY) return void res.writeHead(413).end();
   }
-  let input: unknown;
   try {
-    input = JSON.parse(body);
+    return JSON.parse(body);
   } catch {
     return void res.writeHead(400).end();
   }
+}
+
+async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOptions): Promise<void> {
+  const input = await jsonBody(req, res);
+  if (input === undefined) return;
   if (!isResumeInput(input)) return void res.writeHead(400).end();
   opts.onResume(input);
   res.writeHead(204).end();
+}
+
+async function order(req: IncomingMessage, res: ServerResponse, onOrder: (text: string) => OrderResult): Promise<void> {
+  const input = await jsonBody(req, res);
+  if (input === undefined) return;
+  const text = typeof input === 'object' && input !== null ? (input as { text?: unknown }).text : undefined;
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_ORDER) return void res.writeHead(400).end();
+  const r = onOrder(text.trim());
+  if (r.ok) return void res.writeHead(202).end();
+  res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: r.message }));
 }
 
 export function isResumeInput(v: unknown): v is ResumeInput {

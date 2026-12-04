@@ -20,9 +20,9 @@ export function createStore(backend: Backend) {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    /** `null` cancels the decision. */
-    decide(interruptId: string, choice: string | null) {
-      const res = answer(state, interruptId, choice);
+    /** `null` cancels the decision; `text` goes with options that ask for it. */
+    decide(interruptId: string, choice: string | null, text?: string) {
+      const res = answer(state, interruptId, choice, text);
       set(res.state);
       if (res.resume) backend.resume(res.resume);
     },

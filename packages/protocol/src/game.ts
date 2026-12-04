@@ -50,6 +50,8 @@ export interface DecisionOption {
   id: string;
   label: string;
   detail?: string;
+  /** Picking this option asks the player for text (this is its placeholder); it goes back as `payload.text`. */
+  input?: string;
 }
 
 /** `game:*` keys this project puts in Interrupt.metadata. */
@@ -91,7 +93,10 @@ export function decisionInterrupt(spec: DecisionSpec): Interrupt {
     message: spec.question,
     responseSchema: {
       type: 'object',
-      properties: { choice: { type: 'string', enum: spec.options.map((o) => o.id) } },
+      properties: {
+        choice: { type: 'string', enum: spec.options.map((o) => o.id) },
+        ...(spec.options.some((o) => o.input !== undefined) ? { text: { type: 'string' } } : {}),
+      },
       required: ['choice'],
     },
     metadata: { ...meta },

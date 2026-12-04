@@ -7,9 +7,10 @@ const KIND_LABEL: Record<Decision['kind'], string> = {
 };
 
 /** The decision card: one question, a few options, one button. */
-export function createDecisionCard(getState: () => WorldState, decide: (interruptId: string, choice: string | null) => void) {
+export function createDecisionCard(getState: () => WorldState, decide: (interruptId: string, choice: string | null, text?: string) => void) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('card'), kind = $('cardKind'), q = $('cardQ'), risk = $('cardRisk'), opts = $('opts'), go = $<HTMLButtonElement>('go');
+  const text = $<HTMLTextAreaElement>('cardText');
   let current: Decision | null = null;
   let picked: string | null = null;
 
@@ -31,15 +32,24 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
       if (o.detail) { const s = document.createElement('small'); s.textContent = o.detail; label.appendChild(s); }
       b.appendChild(label);
       if (o.id === d.recommended) { const r = document.createElement('span'); r.className = 'rec px'; r.textContent = 'RECOMENDADO'; b.appendChild(r); }
-      b.addEventListener('click', () => { picked = o.id; render(); });
+      b.addEventListener('click', () => {
+        picked = o.id;
+        render();
+        if (o.input !== undefined) text.focus();
+      });
       return b;
     }));
+    // Some options ask for words: «Cambiar algo», «Contestar».
+    const input = d.options.find((o) => o.id === picked)?.input;
+    text.hidden = input === undefined;
+    text.placeholder = input ?? '';
   }
 
   function open(interruptId?: string | null) {
     const s = getState();
     const d = (interruptId ? s.decisions.find((x) => x.interruptId === interruptId) : undefined) ?? s.decisions[0];
     if (!d) { close(); return false; }
+    if (current?.interruptId !== d.interruptId) text.value = '';
     current = d;
     picked = d.recommended ?? d.options[0]?.id ?? null;
     render();
@@ -54,9 +64,14 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
 
   go.addEventListener('click', () => {
     if (!current || !picked) return;
+    const asks = current.options.find((o) => o.id === picked)?.input !== undefined;
+    const words = text.value.trim();
+    if (asks && !words) return void text.focus();
     const id = current.interruptId;
     close();
-    decide(id, picked);
+    if (asks) decide(id, picked, words);
+    else decide(id, picked);
+    text.value = '';
   });
 
   /** Closes the card if its decision disappeared (answered elsewhere, expired…). */

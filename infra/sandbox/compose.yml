@@ -63,8 +63,13 @@ services:
       PORT: "8080"
       OPENCLAW_GATEWAY_URL: ${OPENCLAW_GATEWAY_URL:-ws://openclaw-gateway:18789}
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
-      # OpenClaw sessions shown on the map, comma-separated.
+      # OpenClaw sessions shown on the map, comma-separated. Orders go to the first.
       PAC_SESSIONS: ${PAC_SESSIONS:-agent:main:main}
+      # The project repo in Forgejo, where orders get built. A building is
+      # finished only with a new commit on its main; the token only reads.
+      PAC_REPO: ${PAC_REPO:-}
+      FORGEJO_URL: http://forgejo:3000
+      FORGEJO_TOKEN: ${FORGEJO_BRIDGE_TOKEN:-}
       # Plain ws:// to a container name: the traffic never leaves pac-agents.
       OPENCLAW_ALLOW_INSECURE_PRIVATE_WS: "1"
     volumes:

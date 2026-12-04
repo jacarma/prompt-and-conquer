@@ -31,7 +31,18 @@
     <h2 id="cardQ"></h2>
     <p class="risk" id="cardRisk"></p>
     <div class="opts" id="opts"></div>
+    <textarea class="txt" id="cardText" rows="3" maxlength="4000" hidden></textarea>
     <button class="go" id="go" type="button">Decidir</button>
+  </section>
+  <section class="card" id="orderSheet" aria-label="Encargo nuevo">
+    <div class="k px">CONSTRUIR</div>
+    <h2>¿Qué construimos?</h2>
+    <p class="risk">El agente te hará preguntas hasta que acordéis el plan. Después empieza la obra.</p>
+    <textarea class="txt" id="orderText" rows="4" maxlength="4000" placeholder="Por ejemplo: una página para apuntar la lista de la compra"></textarea>
+    <div class="row">
+      <button class="ghost" id="orderCancel" type="button">Cancelar</button>
+      <button class="go" id="orderGo" type="button">Encargar</button>
+    </div>
   </section>
   <div class="toast" id="toast" role="status"></div>
 

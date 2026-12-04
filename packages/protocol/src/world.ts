@@ -210,12 +210,12 @@ function isOption(o: unknown): o is DecisionOption {
  * ResumeInput is only returned once every open interrupt of that run has an
  * answer; until then the answer waits in the run.
  */
-export function answer(state: WorldState, interruptId: string, choice: string | null): { state: WorldState; resume?: ResumeInput } {
+export function answer(state: WorldState, interruptId: string, choice: string | null, text?: string): { state: WorldState; resume?: ResumeInput } {
   const decision = state.decisions.find((d) => d.interruptId === interruptId);
   if (!decision) return { state };
   const run = state.runs[decision.runId];
   if (!run) return { state };
-  const answers = { ...run.answers, [interruptId]: choice };
+  const answers = { ...run.answers, [interruptId]: choice === null ? null : text === undefined ? { choice } : { choice, text } };
   const decisions = state.decisions.filter((d) => d.interruptId !== interruptId);
   const complete = run.open.every((id) => id in answers);
   const nextRun: Run = { ...run, answers };
@@ -226,7 +226,7 @@ export function answer(state: WorldState, interruptId: string, choice: string | 
     runId: decision.runId,
     resume: run.open.map((id) => {
       const a = answers[id];
-      return a === null ? { interruptId: id, status: 'cancelled' } : { interruptId: id, status: 'resolved', payload: { choice: a } };
+      return a === null ? { interruptId: id, status: 'cancelled' } : { interruptId: id, status: 'resolved', payload: a };
     }),
   };
   return { state: next, resume };

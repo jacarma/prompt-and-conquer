@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { answer, initialWorld, reduce } from '@pac/protocol';
+import type { AguiEvent, WorldState } from '@pac/protocol';
+import { Translator } from '../src/translate.ts';
+import type { GatewayCall } from '../src/translate.ts';
+import { Orders, classify, readBuilt, readPlan } from '../src/orders.ts';
+import type { Step } from '../src/orders.ts';
+import { readChat } from '../src/openclaw.ts';
+
+const S = 'agent:main:main';
+
+/** Orders + translator wired to a world state, as main.ts and the client do. */
+function harness(opts: { file?: string; head?: () => string | undefined } = {}) {
+  const tr = new Translator();
+  let sha: string | undefined = 'c0';
+  const orders = new Orders({
+    translator: tr,
+    ...(opts.file ? { file: opts.file } : {}),
+    repo: { url: 'http://forgejo:3000/agente/proyecto.git', head: async () => (opts.head ? opts.head() : sha) },
+    newId: () => '1',
+  });
+  let world: WorldState = initialWorld();
+  const calls: GatewayCall[] = [];
+  const take = (s: Step | AguiEvent[]) => {
+    const events = Array.isArray(s) ? s : s.events;
+    if (!Array.isArray(s)) calls.push(...s.calls);
+    for (const e of events) world = reduce(world, e);
+  };
+  let run = 0;
+  return {
+    orders,
+    calls,
+    get world() { return world; },
+    set head(v: string | undefined) { sha = v; },
+    order(text: string) {
+      const r = orders.create(S, text);
+      if ('busy' in r) return r;
+      take(r);
+      return r;
+    },
+    /** The agent works a turn and ends it saying `text`. */
+    async turn(text: string, tools = 0) {
+      const runId = `oc${++run}`;
+      take(tr.event('chat', { runId, sessionKey: S, seq: 1, state: 'status' }));
+      for (let i = 0; i < tools; i++) take(orders.tool(S));
+      const final = { runId, sessionKey: S, seq: 2, state: 'final', message: { role: 'assistant', content: [{ type: 'text', text }] } };
+      take(tr.event('chat', final));
+      take(await orders.chat(readChat(final)!));
+    },
+    async decide(choice: string | null, text?: string) {
+      const d = world.decisions[0];
+      assert.ok(d, 'a decision is open');
+      const res = answer(world, d.interruptId, choice, text);
+      world = res.state;
+      assert.ok(res.resume);
+      const out = tr.resume(res.resume);
+      take(out.events);
+      for (const a of out.local) take(await orders.answer(a));
+    },
+    lastMessage: () => {
+      const c = calls.at(-1);
+      return c?.method === 'chat.send' ? c.params.message : undefined;
+    },
+  };
+}
+
+const PLAN = 'Vale, lo tengo claro.\n\n**PLAN:** Lista de la compra\n- Añadir y tachar productos\n- Se guarda en localStorage';
+
+test('an order: talk, agree, build, and done only with a new commit', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una lista de la compra»/);
+  assert.match(h.lastMessage()!, /http:\/\/forgejo:3000\/agente\/proyecto\.git/);
+  assert.deepEqual(Object.keys(h.world.modules), [], 'nothing on the map while talking');
+
+  await h.turn(PLAN);
+  const d = h.world.decisions[0]!;
+  assert.equal(d.question, '¿Construimos «Lista de la compra»?');
+  assert.match(d.risk!, /localStorage/);
+  assert.deepEqual(d.options.map((o) => o.id), ['build', 'change', 'discard']);
+
+  await h.decide('build');
+  const m = h.world.modules['obra-1']!;
+  assert.deepEqual([m.name, m.kind, m.status], ['Lista de la compra', 'web', 'planned']);
+  assert.deepEqual(h.world.agents[S]?.tile, m.tile, 'the drone goes to the site');
+  assert.match(h.lastMessage()!, /Adelante con «Lista de la compra»/);
+
+  await h.turn('CONSTRUIDO: listo', 40);
+  assert.equal(h.world.modules['obra-1']?.progress, 90, 'work grows it, never past 90 %');
+  assert.notEqual(h.world.modules['obra-1']?.status, 'done', 'no new commit: not built');
+  assert.match(h.lastMessage()!, /no hay commits nuevos/);
+
+  h.head = 'c1';
+  await h.turn('CONSTRUIDO: index.html con la lista; ábrelo en el navegador.');
+  assert.equal(h.world.modules['obra-1']?.status, 'done');
+  assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
+  assert.equal(h.world.agents[S]?.activity, 'En el campamento');
+});
+
+test('changing the plan sends the player\'s words; discarding leaves nothing behind', async () => {
+  const h = harness();
+  h.order('Algo con usuarios');
+  await h.turn(PLAN);
+  await h.decide('change', 'Que tenga login con Google');
+  assert.match(h.lastMessage()!, /«Que tenga login con Google»/);
+  assert.equal(h.world.decisions.length, 0);
+  await h.turn('PLAN: Login con Google\n- OAuth');
+  await h.decide('discard');
+  assert.deepEqual(Object.keys(h.world.modules), []);
+  assert.equal(h.orders.active(S), undefined, 'a new order can start');
+});
+
+test('a turn that ends with a question in prose becomes a decision to reply to', async () => {
+  const h = harness();
+  h.order('Una API de tareas');
+  await h.turn('¿La quieres en Node o en Python?');
+  assert.equal(h.world.decisions[0]?.question, '¿La quieres en Node o en Python?');
+  await h.decide('reply', 'Node');
+  assert.equal(h.lastMessage(), 'Node');
+  await h.turn(PLAN);
+  await h.decide('build');
+  assert.equal(h.world.modules['obra-1']?.kind, 'api', 'the order text decides the shape too');
+});
+
+test('one order at a time per agent', () => {
+  const h = harness();
+  h.order('Una landing');
+  const r = h.orders.create(S, 'Otra cosa');
+  assert.ok('busy' in r);
+});
+
+test('orders and their open decisions survive a restart', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'pac-orders-')), 'orders.json');
+  const h = harness({ file });
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  const again = new Orders({ translator: new Translator(), file });
+  const events = again.reopen();
+  const world = events.reduce(reduce, initialWorld());
+  assert.equal(world.decisions[0]?.question, '¿Construimos «Lista de la compra»?');
+});
+
+test('plans and endings are read through markdown', () => {
+  assert.deepEqual(readPlan('x\n## PLAN: Tienda online\n- pagos'), { name: 'Tienda online', plan: '- pagos' });
+  assert.equal(readPlan('sin plan'), undefined);
+  assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
+  assert.equal(classify('cobrar con Stripe'), 'payments');
+  assert.equal(classify('pantalla de login'), 'auth');
+});

@@ -128,18 +128,11 @@ alias openclaw='docker compose exec openclaw-gateway node dist/index.js'
    docker compose up -d openclaw-gateway       # tarda ~1 min en estar listo
    openclaw models set deepseek/deepseek-flash # el onboarding deja V4 Pro
    ```
-2. **Aprobaciones.** Por defecto OpenClaw ejecuta cualquier comando sin preguntar (`security: full`, `ask: off`), y entonces no llega ninguna decisión al mapa. Pásalo a lista blanca, preguntando por lo que no esté en ella:
+2. **Aprobaciones de comandos: apagadas** (`security: full`, `ask: off`, lo que trae OpenClaw). Se probó con lista blanca y pregunta para lo demás, y no es jugable: OpenClaw nunca deja en la lista `git`, `npm`, `python` ni `docker` (pueden ejecutar cualquier cosa), así que cada `git clone`, `commit` o `push` es una decisión. La protección de verdad es el sandbox: el proxy solo deja salir a DeepSeek, npm y Forgejo, y los agentes no ven el Mac ni la red. Las decisiones que llegan al mapa son las que importan: el plan de cada encargo, las preguntas de `ask_user` y lo que sale fuera (Conquista). Para volver a pedirlas:
    ```sh
    echo '{"version":1,"defaults":{"security":"allowlist","ask":"on-miss","askFallback":"deny"},"agents":{}}' \
      | docker compose exec -T openclaw-gateway sh -c 'cat > /tmp/a.json && node dist/index.js approvals set --file /tmp/a.json'
    ```
-   Con la lista vacía, cada `ls` es una decisión, y eso no es jugar. Deja pasar lo cotidiano: leer, buscar, crear y mover ficheros, y `git`, que solo llega a Forgejo porque el proxy no deja salir a nada más. Siguen pidiendo permiso `npm`/`npx`/`node`, `curl`, `rm` y todo lo demás:
-   ```sh
-   for b in git ls cat head tail wc find grep mkdir cp mv touch sed diff sort uniq basename dirname realpath stat cut tr; do
-     openclaw approvals allowlist add --agent main --gateway "/usr/bin/$b"
-   done
-   ```
-   Lo que se permite «siempre» desde el mapa también entra en esa lista. Escribir y editar ficheros con las herramientas de OpenClaw (no con comandos) no pide permiso.
 3. **Git contra Forgejo.** `compose.yml` configura git para usar `/home/node/.openclaw/git-credentials` y firmar como `agente`. Escribe ahí el token del paso 4:
    ```sh
    echo "http://agente:<token>@forgejo:3000" | docker compose exec -T openclaw-gateway sh -c 'umask 077; cat > /home/node/.openclaw/git-credentials'
@@ -161,20 +154,21 @@ Se construye y arranca con el resto. Sirve el juego en `:8080` y habla con el Ga
    El bridge reintenta cada 30 s; tras la aprobación guarda el token de dispositivo y no vuelve a pedirlo. Si borras el volumen, hay que emparejar otra vez.
 3. Comprueba `docker compose logs bridge`: debe decir «Conectado con OpenClaw» y «siguiendo la sesión …».
 
-### 9. Darle trabajo a un agente
+### 9. Encargos
 
-**Las órdenes tienen que salir del bridge.** OpenClaw solo enseña las aprobaciones de comandos al dispositivo que empezó la ejecución. Si la tarea sale de `openclaw agent` o de la Control UI, el bridge no las ve, nadie las puede contestar y OpenClaw las deniega al momento (`no-approval-route`). Las preguntas de `ask_user` sí llegan siempre. Mientras el juego no tenga cómo dar órdenes, usa:
+1. Crea el repo del proyecto como `javi` (el token de `agente` no puede crear repos, a propósito): desde la web de Forgejo o con su API (`POST /api/v1/admin/users/agente/repos`, con `auto_init` para que `main` exista).
+2. Dale al bridge un token de Forgejo **de solo lectura** y el repo, en `.env`:
+   ```sh
+   docker compose exec -u git forgejo forgejo admin user generate-access-token \
+     --username agente --token-name bridge-lectura --scopes read:repository --raw   # → FORGEJO_BRIDGE_TOKEN
+   # PAC_REPO=agente/proyecto
+   docker compose up -d bridge
+   ```
+3. En el juego, **Construir** → «¿Qué construimos?». El agente pregunta con `ask_user` hasta tenerlo claro y propone un plan; tú decides: *¡A construir!*, *Cambiar algo* (escribes qué) o *Descartar*. Al construir aparece la obra, el dron va a ella y crece con el trabajo del agente. Solo se termina cuando el agente dice que está construido **y** hay un commit nuevo en `main`.
 
-```sh
-docker compose exec bridge node --experimental-strip-types --no-warnings \
-  packages/bridge/scripts/send.ts agent:main:main "Clona http://forgejo:3000/agente/<repo>.git y …"
-```
+Los encargos van a la primera sesión de `PAC_SESSIONS`, uno cada vez. El estado está en `orders.json`, en el volumen del bridge.
 
-Los repos se crean como `javi` (el token de `agente` no puede crearlos, a propósito): desde la web de Forgejo, o con su API como administrador (`POST /api/v1/admin/users/agente/repos`).
-
-Sin OpenClaw, el juego carga igual y su registro dice «Sin conexión con OpenClaw».
-
-El bridge no tiene autenticación propia: quien llega a `:8080` puede aprobar comandos. Por eso solo se publica en `127.0.0.1` y se entra por tu tailnet.
+**Las órdenes tienen que salir del bridge** (el juego o `packages/bridge/scripts/send.ts`): OpenClaw solo enseña las aprobaciones y preguntas de una ejecución al dispositivo que la empezó.
 
 ## Mantenimiento
 
