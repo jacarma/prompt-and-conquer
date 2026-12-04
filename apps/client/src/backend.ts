@@ -27,7 +27,8 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
   };
 }
 
-export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed';
+/** `live`: the history has been replayed; what comes next is happening now. */
+export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live';
 
 /**
  * pac-bridge, on this same origin: events by Server-Sent Events (the whole
@@ -40,8 +41,10 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
   let connected: boolean | undefined;
   const status = (up: boolean) => {
     if (up === connected) return;
+    // Connecting on load is not news; coming back after a drop is.
+    const first = connected === undefined;
     connected = up;
-    onStatus(up ? 'connected' : 'disconnected');
+    if (!(first && up)) onStatus(up ? 'connected' : 'disconnected');
   };
   return {
     on(l) {
@@ -73,6 +76,7 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
         const url = new URL('events', base);
         if (lastId > 0) url.searchParams.set('since', String(lastId));
         const source = new EventSource(url);
+        source.addEventListener('live', () => onStatus('live'));
         source.onopen = () => { wait = 1000; status(true); };
         source.onerror = () => {
           status(false);

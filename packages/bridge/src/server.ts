@@ -74,6 +74,8 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
   });
   const send = (e: unknown, index: number) => res.write(`id: ${index + 1}\ndata: ${JSON.stringify(e)}\n\n`);
   opts.log.since(from).forEach((e, i) => send(e, from + i));
+  // History ends here: what comes next is live (the client only notifies about that).
+  res.write('event: live\ndata: {}\n\n');
   const off = opts.log.on(send);
   const beat = setInterval(() => res.write(': ping\n\n'), opts.heartbeatMs ?? 25_000);
   req.on('close', () => {

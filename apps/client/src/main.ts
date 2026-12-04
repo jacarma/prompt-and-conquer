@@ -11,7 +11,7 @@ import { createModuleCard } from './ui/module.ts';
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 
-const BRIDGE_STATUS: Record<BridgeStatus, string> = {
+const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live'>, string> = {
   connected: 'Conectado con los agentes.',
   disconnected: 'Sin conexión con el bridge. Reintentando…',
   'answer-failed': 'La respuesta no llegó al bridge. Vuelve a intentarlo.',
@@ -33,10 +33,13 @@ async function main() {
 
   const params = new URLSearchParams(location.search);
   const base = new URL(import.meta.env.BASE_URL, location.href).href;
+  // On load the bridge replays its whole history (old errors included): only
+  // what happens after that is news worth a toast, a buzz or a popup.
+  let live = false;
   const backend = (await chooseBackend(params.get('backend'), base)) === 'bridge'
-    ? bridgeBackend(base, (s) => toast(BRIDGE_STATUS[s]))
+    ? bridgeBackend(base, (s) => { if (s === 'live') live = true; else toast(BRIDGE_STATUS[s]); })
     // ?speed=4 plays the simulated scenario four times faster.
-    : simulatorBackend({ speed: Number(params.get('speed')) || 1 });
+    : (live = true, simulatorBackend({ speed: Number(params.get('speed')) || 1 }));
   const store = createStore(backend);
   // Construir: say what you want; the agent takes it from there.
   const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
@@ -76,6 +79,7 @@ async function main() {
     const badge = $('badge');
     badge.textContent = String(state.decisions.length);
     badge.classList.toggle('off', state.decisions.length === 0);
+    if (!live) return;
     if (state.decisions.length > prev.decisions.length) {
       if ('vibrate' in navigator) navigator.vibrate?.(30);
       card.arrived(modCard.isOpen() || sheet.classList.contains('on'));

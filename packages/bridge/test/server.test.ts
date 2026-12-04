@@ -35,6 +35,7 @@ async function readEvents(base: string, n: number, headers: Record<string, strin
     while ((i = buf.indexOf('\n\n')) >= 0) {
       const block = buf.slice(0, i);
       buf = buf.slice(i + 2);
+      if (/^event: live$/m.test(block)) msgs.push({ id: -1, data: { type: 'live' } });
       const id = /^id: (\d+)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1];
       if (id && data) msgs.push({ id: Number(id), data: JSON.parse(data) });
@@ -49,16 +50,16 @@ test('events: the whole log, then live; Last-Event-ID resumes where it left off'
   try {
     s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r1' });
     s.log.append({ type: 'RUN_FINISHED', threadId: 't', runId: 'r1' });
-    const pending = readEvents(s.base, 3);
+    const pending = readEvents(s.base, 4);
     setTimeout(() => s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r2' }), 50);
     const msgs = await pending;
-    assert.deepEqual(msgs.map((m) => [m.id, m.data.type]), [[1, 'RUN_STARTED'], [2, 'RUN_FINISHED'], [3, 'RUN_STARTED']]);
+    assert.deepEqual(msgs.map((m) => [m.id, m.data.type]), [[1, 'RUN_STARTED'], [2, 'RUN_FINISHED'], [-1, 'live'], [3, 'RUN_STARTED']], 'history, then «live», then live');
     assert.ok(typeof msgs[0]!.data.timestamp === 'number', 'events are stamped');
 
     const again = await readEvents(s.base, 1, { 'last-event-id': '2' });
-    assert.deepEqual(again.map((m) => [m.id, m.data.runId]), [[3, 'r2']]);
+    assert.deepEqual(again.filter((m) => m.id > 0).map((m) => [m.id, m.data.runId]), [[3, 'r2']]);
     const since = await readEvents(`${s.base}`, 1, {}, '?since=2');
-    assert.deepEqual(since.map((m) => [m.id, m.data.runId]), [[3, 'r2']], 'a fresh EventSource asks with ?since=');
+    assert.deepEqual(since.filter((m) => m.id > 0).map((m) => [m.id, m.data.runId]), [[3, 'r2']], 'a fresh EventSource asks with ?since=');
   } finally {
     await s.close();
   }
