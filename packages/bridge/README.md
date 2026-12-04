@@ -69,9 +69,16 @@ Los tests de `gateway.test.ts` levantan un Gateway falso que comprueba la firma 
 
 `pnpm --filter @pac/bridge fake-gateway` levanta otro Gateway falso (`scripts/fake-gateway.ts`) para desarrollar sin OpenClaw. Acepta cualquier cliente y juega una sesión corta: el agente trabaja, pide permiso para un `npm install`, pregunta con `ask_user` y termina. Espera tus respuestas reales.
 
+`scripts/send.ts` manda una orden a una sesión con la identidad del bridge. Hace falta porque OpenClaw solo enseña las aprobaciones de comandos al dispositivo que empezó la ejecución: con una tarea lanzada desde `openclaw agent`, el bridge no las ve y OpenClaw las deniega al momento (`no-approval-route`). Uso en `infra/sandbox/README.md`, paso 9.
+
+## Probado contra OpenClaw 2026.12.2
+
+El 4 de diciembre, en el sandbox, con DeepSeek V4 Flash: emparejamiento, seguimiento de la sesión, una pregunta de `ask_user` contestada desde el mapa y aprobaciones de comandos (`allow-once`) resueltas desde el mapa, que OpenClaw registra como resueltas por el dispositivo del bridge.
+
 ## Pendiente
 
-- Probarlo contra un Gateway de verdad (paso 5 del plan). El protocolo sale de `@openclaw/gateway-protocol` 2026.12.2 y del código del Gateway de esa versión. El contenido de los eventos `agent` no tiene esquema publicado y se lee con cuidado.
+- Dar órdenes desde el juego (hoy, `scripts/send.ts`). Es lo que hace que las aprobaciones lleguen al mapa.
+- El contenido de los eventos `agent` no tiene esquema publicado y se lee con cuidado.
 - Coste (`game:cost`): el uso llega en los eventos, pero falta ver de dónde sale el importe en euros.
 - Módulos del mapa: hoy no salen de OpenClaw. `ask_user` cubre las decisiones, pero no los edificios; falta decidir de dónde salen.
 - Preguntas con `multiSelect`: desde el juego se elige una sola opción.

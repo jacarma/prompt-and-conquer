@@ -1,6 +1,6 @@
 # Plan: sandbox local para agentes reales
 
-Estado a 4 de diciembre de 2026. Pasos 1 a 4 hechos: `infra/sandbox/` (aislamiento comprobado con `check-isolation.sh`), `packages/bridge`, la convención de preguntas y el cliente conectado al bridge. Probado de punta a punta en el navegador contra un Gateway falso (`pnpm --filter @pac/bridge fake-gateway`), todavía no contra OpenClaw. Falta el paso 5.
+Estado a 4 de diciembre de 2026. Pasos 1 a 4 hechos, y el 5 en marcha: OpenClaw de verdad en el MacBook (con DeepSeek V4 Flash), emparejado con el bridge; una pregunta de `ask_user` y varias aprobaciones de comandos contestadas desde el mapa. Falta que el agente termine la tarea de juguete (commit y push en Forgejo).
 
 ## Objetivo
 
@@ -11,7 +11,7 @@ Conectar el juego a agentes reales (OpenClaw) sin darles acceso a GitHub ni a la
 - **Todo local en el MacBook**: Forgejo (git), OpenClaw (agentes) y `pac-bridge` (adaptador + servidor de la PWA). El juego y el backend salen del mismo origen, así que no hay problemas de contenido mixto.
 - **Sin credenciales de GitHub en ningún sitio.** Los agentes trabajan contra Forgejo, en repos de prueba. Si un proyecto merece la pena, Javi lo sube a GitHub a mano.
 - **Modelo barato para las pruebas** (4 de diciembre): la API de Claude sale cara para tener agentes funcionando horas. Se empieza con **DeepSeek V4 Flash por API** (pago por uso, sin permanencia y sin restricciones de herramientas), con límite de gasto, para medir cuántos tokens consume el uso real. Con esos datos se decide si compensa un *coding plan* de tarifa plana (el de GLM ronda los 18 $/mes, pero solo se puede usar en herramientas soportadas). Las suscripciones de Claude tampoco sirven en harnesses de terceros. El código de estos repos de prueba pasa por servidores del proveedor: aceptable para proyectos de juguete, no para código de productos.
-  - Pendiente: confirmar en la documentación de OpenClaw cómo se configura DeepSeek como proveedor, y añadir `api.deepseek.com` a `infra/sandbox/squid/allowlist.txt` y a `check-isolation.sh`.
+  - En OpenClaw: proveedor `deepseek` (plugin `@openclaw/deepseek-provider`, clave `DEEPSEEK_API_KEY`, onboarding `--auth-choice deepseek-api-key`), modelo `deepseek/deepseek-flash`. `api.deepseek.com` ya está en la lista blanca del proxy y en `check-isolation.sh`.
 - **Harness: OpenClaw se queda, por ahora** (4 de diciembre). Se valoró cambiar a **OpenCode**, que es cliente-servidor de serie (`opencode serve` expone una API HTTP con OpenAPI y SDK, y protección con `OPENCODE_SERVER_PASSWORD`) y encajaría igual de bien con el bridge. Pero los pasos 1 a 4 ya están hechos sobre OpenClaw y `ask_user` resuelve las decisiones de forma nativa, así que primero se hace la prueba del paso 5. Si OpenClaw da guerra o consume demasiado contexto, OpenCode es el plan B: el cambio quedaría dentro de `packages/bridge` (`openclaw.ts`, `gateway.ts`), sin tocar el protocolo ni el cliente.
 - **Una API key solo para esto, con límite de gasto**, sea del proveedor que sea.
 - **Netlify** sigue sirviendo la versión con simulador, como escaparate.
@@ -29,7 +29,7 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
 - Un usuario de macOS nuevo y dedicado: sin iCloud, sin el navegador con sesiones abiertas, sin llaves SSH personales.
 - Sin carpetas del usuario montadas en los contenedores; solo volúmenes de datos.
 - Docker Desktop si la versión de macOS está soportada (las tres últimas); si no, **Colima**.
-- OpenClaw necesita al menos 2 GB de RAM para construir su imagen. Instalación con su script oficial (`scripts/docker/setup.sh`) y `gateway.bind` restringido.
+- OpenClaw desde su imagen publicada, declarado en nuestro `compose.yml` (no con su script de instalación, que lo montaría con carpetas del Mac y puertos publicados). Ocupa ~1,3 GB de RAM en marcha.
 - **Sandbox de OpenClaw apagado** (es lo que trae por defecto; se activa con `OPENCLAW_SANDBOX=1`). Para lanzar contenedores necesita el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
 - `gateway.bind` en `lan`: el bridge entra desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
 
@@ -41,4 +41,8 @@ Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde 
    - Las aprobaciones de OpenClaw (`session.approval`) son las interrupciones; se responden con `approval.resolve`. El servidor usa SSE y un registro de eventos en disco.
 3. ~~Convención de preguntas~~ (hecho, con un cambio): en vez de que los agentes escriban JSON, se usa la herramienta `ask_user` que OpenClaw ya trae (preguntas con 2–4 opciones y la recomendada marcada). El bridge las recibe por `question.requested`, las convierte en interrupciones y responde con `question.resolve`. Lo único nuestro es `infra/sandbox/openclaw/AGENTS.md`: el tipo de decisión va en `header` (Construir / Defensa / Conquista).
 4. ~~Cliente~~ (hecho, con un cambio): no hay `?backend=ws://…`, porque el bridge solo acepta respuestas de su propio origen. La PWA servida por un bridge lo detecta sola (`/backend.json`) y lo usa; en Netlify o en `pnpm dev` sigue el simulador. `?backend=sim|bridge` fuerza uno u otro, y `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` hace de proxy a un bridge local.
-5. Primera prueba de punta a punta con un repo de juguete en Forgejo.
+5. Primera prueba de punta a punta con un repo de juguete en Forgejo (en marcha). Lo aprendido:
+   - **Las órdenes tienen que salir del bridge.** OpenClaw solo enseña las aprobaciones de comandos al dispositivo que empezó la ejecución (o a sus revisores). Con la tarea lanzada desde `openclaw agent`, las deniega al momento por falta de ruta (`no-approval-route`). Mientras el juego no dé órdenes, `packages/bridge/scripts/send.ts`.
+   - Por defecto OpenClaw no pregunta antes de ejecutar nada (`security: full`, `ask: off`): hay que pasarlo a `allowlist` + `on-miss`. Con la lista vacía, cada comando es una decisión, y son muchas (`ls`, `git status`…). Hace falta una lista blanca razonable de comandos de solo lectura, o agrupar decisiones en el mapa.
+   - El agente pregunta bien con `ask_user`, pero no siempre sigue la convención: alguna opción salió en inglés.
+   - El mapa enseñaba dos unidades para una sesión (unas veces el id de agente, otras la clave de sesión). Corregido: una unidad por sesión.

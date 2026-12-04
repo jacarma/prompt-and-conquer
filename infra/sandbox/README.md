@@ -19,7 +19,7 @@ Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin sa
                                                              └─────┬─────┘  solo HTTPS, sin IPs privadas
                                                                    │ pac-egress (salida)
                                                                    ▼
-                                                     api.anthropic.com, registry.npmjs.org
+                                                     api.anthropic.com, api.deepseek.com, registry.npmjs.org
 ```
 
 - **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt`, y rechaza cualquier destino que resuelva a una IP privada.
@@ -30,10 +30,10 @@ Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin sa
 
 | Fichero | Qué es |
 | --- | --- |
-| `compose.yml` | Las tres redes, el proxy, Forgejo, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
+| `compose.yml` | Las tres redes, el proxy, Forgejo, el Gateway de OpenClaw, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
 | `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
 | `caddy/Caddyfile` | Entrada: `:8080` → juego, `:3000` → Forgejo. |
-| `openclaw.override.example.yml` | Plantilla para meter OpenClaw en `pac-agents`. **Sin verificar** contra su compose actual. |
+| `openclaw/AGENTS.md` | La convención de preguntas para los agentes. |
 | `scripts/check-isolation.sh` | Comprueba el aislamiento desde dentro, como lo vería un agente. |
 | `scripts/blocked.sh` | Lo que ha bloqueado el proxy, para decidir si ampliar la lista. |
 
@@ -64,12 +64,13 @@ Con el Mac en la red de invitados, el móvil de casa tampoco lo ve: el acceso es
 
 ```sh
 cd infra/sandbox
-cp .env.example .env     # ajusta FORGEJO_ROOT_URL a la URL con la que abrirás Forgejo
-docker compose up -d
+cp .env.example .env     # ajusta FORGEJO_ROOT_URL; pon la clave del paso 5 en DEEPSEEK_API_KEY
+sed -i '' "s/^OPENCLAW_GATEWAY_TOKEN=.*/OPENCLAW_GATEWAY_TOKEN=$(openssl rand -hex 32)/" .env
+docker compose up -d --build
 ./scripts/check-isolation.sh
 ```
 
-Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos.
+Todas las líneas deben salir `ok`. OpenClaw arrancará sin configurar hasta el paso 7. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos.
 
 `check-isolation.sh` prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra: `./scripts/check-isolation.sh 192.168.0.1`.
 
@@ -86,13 +87,13 @@ docker compose exec -u git forgejo forgejo admin user generate-access-token \
   --username agente --token-name openclaw --scopes write:repository,read:user
 ```
 
-Guarda la contraseña de `javi` y el token de `agente` (solo se muestran una vez). Los agentes clonan por HTTP desde dentro de la red: `http://agente:<token>@forgejo:3000/agente/<repo>.git`. SSH está desactivado.
+Guarda la contraseña de `javi` y el token de `agente` (solo se muestran una vez), por ejemplo en `.env`, que no se versiona. Los agentes clonan por HTTP desde dentro de la red: `http://agente:<token>@forgejo:3000/agente/<repo>.git`. SSH está desactivado.
 
 Los repos de prueba son de `agente`. Si uno merece la pena, lo subes tú a GitHub a mano: aquí no hay credenciales de GitHub en ningún sitio.
 
-### 5. Anthropic: clave con límite de gasto
+### 5. Modelo: clave con límite de gasto
 
-En la consola de Anthropic crea un **workspace solo para esto**, ponle un **límite de gasto** mensual y genera ahí la API key. Esa clave solo la ve OpenClaw.
+Para las pruebas, **DeepSeek V4 Flash** (pago por uso; ver `docs/sandbox-plan.md`). En la consola de DeepSeek recarga poco saldo (hace de límite de gasto) y genera una API key solo para esto. Esa clave solo la ve OpenClaw. Con Anthropic sería igual: un workspace propio con límite de gasto mensual.
 
 ### 6. Tailscale (acceso desde el móvil)
 
@@ -109,26 +110,61 @@ Si prefieres la LAN sin Tailscale (Mac en la red normal), pon `PAC_BIND=0.0.0.0`
 
 ### 7. OpenClaw
 
-1. Instálalo con su script oficial (`scripts/docker/setup.sh`). El script hace el onboarding (pide la API key del paso 5 y genera el token del Gateway en su `.env`) y levanta el Gateway: páralo después (`docker compose stop openclaw-gateway`) para meterlo en la red aislada.
-2. Copia `openclaw.override.example.yml` junto a su `docker-compose.yml` como `docker-compose.override.yml`. Mete solo el Gateway en `pac-agents` (el CLI comparte su red) y les pone el proxy a los dos.
-3. **No actives su sandbox** (`OPENCLAW_SANDBOX` sin definir). Usa el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
-4. `gateway.bind` en `lan`, que es lo que deja su guía de Docker: el bridge llega desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
-5. Dale a los agentes el token de Forgejo del paso 4 y añade [`openclaw/AGENTS.md`](openclaw/AGENTS.md) al `AGENTS.md` de su workspace: así sus preguntas salen bien en el mapa.
-6. Levántalo (`docker compose up -d openclaw-gateway`) y vuelve a pasar `./scripts/check-isolation.sh`. Desde el Gateway, `curl https://example.com` debe fallar y `curl https://api.anthropic.com` debe responder.
+OpenClaw va en el mismo `compose.yml`, desde su imagen publicada (`ghcr.io/openclaw/openclaw`, versión fijada en `OPENCLAW_VERSION`), y no con su script de instalación. Así está solo en `pac-agents`, sale por el proxy, no monta carpetas del Mac (su estado y el workspace de los agentes viven en el volumen `openclaw-home`) y no tiene el socket de Docker. Por eso **su sandbox está apagado**: quien tiene el socket controla todos los contenedores, el proxy incluido.
+
+Su CLI se usa dentro del contenedor. Para no repetirlo:
+
+```sh
+alias openclaw='docker compose exec openclaw-gateway node dist/index.js'
+```
+
+1. **Onboarding, una vez.** Con `OPENCLAW_GATEWAY_TOKEN` y `DEEPSEEK_API_KEY` ya en `.env` (paso 3), sin interacción. Las dos quedan como referencias a variables de entorno, no copiadas en su configuración. Instala el plugin de DeepSeek a través del proxy:
+   ```sh
+   docker compose run --rm --no-deps -T --entrypoint node openclaw-gateway dist/index.js onboard \
+     --non-interactive --accept-risk --skip-health --mode local \
+     --auth-choice deepseek-api-key --secret-input-mode ref \
+     --gateway-auth token --gateway-token-ref-env OPENCLAW_GATEWAY_TOKEN --gateway-bind lan \
+     --skip-channels --skip-search --skip-ui --no-install-daemon
+   docker compose up -d openclaw-gateway       # tarda ~1 min en estar listo
+   openclaw models set deepseek/deepseek-flash # el onboarding deja V4 Pro
+   ```
+2. **Aprobaciones.** Por defecto OpenClaw ejecuta cualquier comando sin preguntar (`security: full`, `ask: off`), y entonces no llega ninguna decisión al mapa. Pásalo a lista blanca, preguntando por lo que no esté en ella:
+   ```sh
+   echo '{"version":1,"defaults":{"security":"allowlist","ask":"on-miss","askFallback":"deny"},"agents":{}}' \
+     | docker compose exec -T openclaw-gateway sh -c 'cat > /tmp/a.json && node dist/index.js approvals set --file /tmp/a.json'
+   ```
+   Lo que se permite «siempre» desde el mapa entra en esa lista.
+3. **Git contra Forgejo.** `compose.yml` configura git para usar `/home/node/.openclaw/git-credentials` y firmar como `agente`. Escribe ahí el token del paso 4:
+   ```sh
+   echo "http://agente:<token>@forgejo:3000" | docker compose exec -T openclaw-gateway sh -c 'umask 077; cat > /home/node/.openclaw/git-credentials'
+   ```
+4. **La convención de preguntas.** Añade la parte de [`openclaw/AGENTS.md`](openclaw/AGENTS.md) desde «Decisiones» al `AGENTS.md` del workspace (`/home/node/.openclaw/workspace/AGENTS.md`), que OpenClaw carga en cada sesión: así sus preguntas salen bien en el mapa.
+5. Vuelve a pasar `./scripts/check-isolation.sh`.
 
 ### 8. pac-bridge
 
-Se construye y arranca con el resto (`docker compose up -d --build`). Sirve el juego en `:8080` y habla con el Gateway de OpenClaw por la red interna. Detalles en [`packages/bridge/README.md`](../../packages/bridge/README.md).
+Se construye y arranca con el resto. Sirve el juego en `:8080` y habla con el Gateway por la red interna. Detalles en [`packages/bridge/README.md`](../../packages/bridge/README.md).
 
-1. En `.env`: `OPENCLAW_GATEWAY_TOKEN` (el `gateway.auth.token` de OpenClaw) y `PAC_SESSIONS`, las sesiones que salen en el mapa (`openclaw sessions --json` da las claves completas; por defecto `agent:main:main`).
-2. **Emparejarlo, una vez.** El bridge tiene su propia identidad de dispositivo (una clave Ed25519 en el volumen `bridge-data`) y OpenClaw pide aprobar cada dispositivo nuevo que no llegue por loopback:
+1. `PAC_SESSIONS` en `.env`: las sesiones que salen en el mapa (`openclaw sessions --json` da las claves; por defecto `agent:main:main`).
+2. **Emparejarlo, una vez.** El bridge tiene su propia identidad de dispositivo (una clave Ed25519 en el volumen `bridge-data`) y OpenClaw pide aprobar cada dispositivo nuevo:
    ```sh
-   docker compose logs bridge          # «dispositivo … sin emparejar … approve <requestId>»
-   openclaw devices list               # en el host de OpenClaw
+   docker compose logs bridge              # «dispositivo … sin emparejar … approve <requestId>»
+   openclaw devices list                   # comprueba que el deviceId es el del bridge
    openclaw devices approve <requestId>
    ```
    El bridge reintenta cada 30 s; tras la aprobación guarda el token de dispositivo y no vuelve a pedirlo. Si borras el volumen, hay que emparejar otra vez.
 3. Comprueba `docker compose logs bridge`: debe decir «Conectado con OpenClaw» y «siguiendo la sesión …».
+
+### 9. Darle trabajo a un agente
+
+**Las órdenes tienen que salir del bridge.** OpenClaw solo enseña las aprobaciones de comandos al dispositivo que empezó la ejecución. Si la tarea sale de `openclaw agent` o de la Control UI, el bridge no las ve, nadie las puede contestar y OpenClaw las deniega al momento (`no-approval-route`). Las preguntas de `ask_user` sí llegan siempre. Mientras el juego no tenga cómo dar órdenes, usa:
+
+```sh
+docker compose exec bridge node --experimental-strip-types --no-warnings \
+  packages/bridge/scripts/send.ts agent:main:main "Clona http://forgejo:3000/agente/<repo>.git y …"
+```
+
+Los repos se crean como `javi` (el token de `agente` no puede crearlos, a propósito): desde la web de Forgejo, o con su API como administrador (`POST /api/v1/admin/users/agente/repos`).
 
 Sin OpenClaw, el juego carga igual y su registro dice «Sin conexión con OpenClaw».
 

@@ -64,11 +64,13 @@ test('agent events without a session key are routed through the run', () => {
   assert.equal(h.world.agents[S]?.activity, 'Leyendo código');
 });
 
-test('the agent id from chat events names the unit', () => {
+test('one unit per session, whatever agent id the chat events carry', () => {
   const h = harness();
+  h.gw('question.requested', askRecord('q1', [deployQuestion]));
   h.gw('chat', chat('oc1', 'status', { agentId: 'main' }));
   h.gw('agent', tool('oc1', 'start', 'write', 'c1'));
-  assert.equal(h.world.agents['main']?.activity, 'Escribiendo código');
+  assert.deepEqual(Object.keys(h.world.agents), [S]);
+  assert.equal(h.world.agents[S]?.activity, 'Esperando tu decisión');
 });
 
 test('an approval mid-run becomes a decision; answering it resolves it and the run goes on', () => {

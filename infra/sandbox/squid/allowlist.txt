@@ -1,2 +1,3 @@
 api.anthropic.com
 registry.npmjs.org
+api.deepseek.com

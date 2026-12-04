@@ -9,8 +9,10 @@
 # network, hence `edge`. Caddy reverse-proxies to fixed upstreams, so agents
 # cannot use it to reach anything else.
 #
-# OpenClaw is installed with its own script and joins `pac-agents` through
-# openclaw.override.example.yml. See README.md.
+# OpenClaw runs from its published image, declared here rather than with its
+# setup script: only on `agents`, out through the proxy, no host folders, no
+# Docker socket (so no OpenClaw sandbox: whoever has the socket owns every
+# container, the proxy included). See README.md.
 
 name: pac-sandbox
 
@@ -72,6 +74,46 @@ services:
       agents:
         aliases: [pac-bridge]
 
+  openclaw-gateway:
+    image: ghcr.io/openclaw/openclaw:${OPENCLAW_VERSION:-2026.12.2}
+    restart: unless-stopped
+    init: true
+    environment:
+      HOME: /home/node
+      OPENCLAW_HOME: /home/node
+      OPENCLAW_STATE_DIR: /home/node/.openclaw
+      OPENCLAW_CONFIG_PATH: /home/node/.openclaw/openclaw.json
+      OPENCLAW_CONFIG_DIR: /home/node/.openclaw
+      OPENCLAW_WORKSPACE_DIR: /home/node/.openclaw/workspace
+      OPENCLAW_GATEWAY_PORT: "18789"
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:?set OPENCLAW_GATEWAY_TOKEN in .env}
+      OPENCLAW_ALLOW_INSECURE_PRIVATE_WS: "1"
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      TZ: ${OPENCLAW_TZ:-Europe/Madrid}
+      # Out through the proxy only; the rest of pac-agents is reached directly.
+      HTTPS_PROXY: http://proxy:3128
+      HTTP_PROXY: http://proxy:3128
+      NO_PROXY: localhost,127.0.0.1,forgejo,pac-bridge,openclaw-gateway
+      NODE_USE_ENV_PROXY: "1"
+      # Git against Forgejo as `agente`. The token file is in the volume
+      # (see README.md, step 7); nothing else is configured for git.
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: credential.helper
+      GIT_CONFIG_VALUE_0: store --file /home/node/.openclaw/git-credentials
+      GIT_CONFIG_KEY_1: user.name
+      GIT_CONFIG_VALUE_1: agente
+      GIT_CONFIG_KEY_2: user.email
+      GIT_CONFIG_VALUE_2: agente@pac.local
+    volumes:
+      # Config, sessions and the agents' workspace. Nothing from the Mac.
+      - openclaw-home:/home/node/.openclaw
+    cap_drop: [NET_RAW, NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    command: [node, dist/index.js, gateway, --bind, lan, --port, "18789"]
+    networks:
+      agents: {}
+
   edge:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -101,4 +143,5 @@ networks:
 volumes:
   bridge-data:
   forgejo-data:
+  openclaw-home:
   squid-logs:

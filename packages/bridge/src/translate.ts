@@ -32,7 +32,9 @@ import {
 /** A call the bridge must make on the Gateway. */
 export type GatewayCall =
   | { method: 'approval.resolve'; params: { id: string; kind: ApprovalKind; decision: ApprovalDecision } }
-  | { method: 'question.resolve'; params: { id: string; answers: { answers: Record<string, string[]> } } | { id: string; cancel: true } };
+  | { method: 'question.resolve'; params: { id: string; answers: { answers: Record<string, string[]> } } | { id: string; cancel: true } }
+  /** An order for an agent. Sent by this device, so its approvals come back to us. */
+  | { method: 'chat.send'; params: { sessionKey: string; message: string; idempotencyKey: string } };
 
 /** Something OpenClaw is waiting on a human for. */
 type Pending =
@@ -171,7 +173,6 @@ export class Translator {
         this.runThread.set(e.runId, e.sessionKey);
         const t = this.thread(e.sessionKey);
         const out: AguiEvent[] = [];
-        if (e.agentId && t.agentId !== e.agentId) t.agentId = e.agentId;
         if (e.state === 'status' || e.state === 'delta') {
           out.push(...this.runActive(e.sessionKey, e.runId));
         } else {
