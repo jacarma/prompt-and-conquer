@@ -1,0 +1,80 @@
+# Plan: MVP1, para que otros lo prueben
+
+Estado a 6 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
+
+## Objetivo
+
+Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la experiencia central: **dar órdenes a un agente desde el móvil y ver crecer la ciudad**, con preguntas, progreso honesto y un edificio que se puede visitar. Todo lo que no ayude a eso queda fuera de MVP1.
+
+## Decisiones
+
+### Seguridad y acceso
+- **Un solo perfil: Sandbox** (el de ahora). El agente vive en una red aislada; solo sale por el proxy con lista blanca. Los perfiles Rápido y Estricto, más adelante.
+- **El bridge, fuera del alcance del agente.** Hoy el contenedor del agente puede llamar a `http://pac-bridge:8080` (comprobado: `GET /buildings.json` responde 200), así que podría darse órdenes, cambiar el ajuste del estudio o leer el historial. El bridge se conecta al harness, pero su HTTP solo escucha en la red del edge.
+- **Token en todas las rutas y comprobación de `Host`** (contra *DNS rebinding*). El token nunca va en una cookie: va en el almacenamiento del juego y en una cabecera, para que la vista previa (otro puerto) no lo reciba.
+- **Acceso al juego, de menos a más abierto:**
+  1. **Esta máquina** (por defecto).
+  2. **Mi Wi-Fi**, con emparejamiento por QR. Aviso: HTTP sin cifrar; en una Wi-Fi compartida, cualquiera puede leer el token.
+  3. **Mi móvil desde cualquier sitio, con Tailscale**: un contenedor de Tailscale en el compose y `tailscale serve` dan `https://pac.<red>.ts.net` con certificado real. El jugador instala la app en el móvil y pega una *auth key* en la configuración. Aviso: cualquiera de su red de Tailscale con acceso a esa máquina llega al juego.
+  - Internet abierto: no.
+- La vista previa es **exactamente tan abierta como el juego**, con el mismo emparejamiento.
+
+### Harness y modelos
+- **OpenCode** detrás de una interfaz `Harness` en el bridge (enviar orden, recibir eventos, contestar preguntas y aprobaciones, parar). **OpenClaw se retira** cuando OpenCode funcione.
+- **Proveedores:** cualquier API compatible con OpenAI, Anthropic, y OpenCode Go/Zen (todo son claves). **Copilot y ChatGPT Plus/Pro** (suscripciones con login en OpenCode) en cuanto el spike confirme que el login funciona desde el contenedor. **Nunca Claude Pro/Max**: Anthropic no permite usar esas suscripciones en herramientas de terceros.
+  - Aviso en la configuración: el login de una suscripción se guarda dentro del contenedor del agente, igual que la clave de API; pero va ligado a la cuenta personal del jugador.
+- **El arquitecto** usa la misma clave que el agente, con respuesta JSON limitada a los ids del catálogo. Si el proveedor es una suscripción, la pregunta pasa por el propio OpenCode (si admite formato estructurado) o se usan palabras clave. El **clasificador dedicado** (formato Featherless, ya hecho) queda como opción en la configuración por si va lento.
+- **La obra aparece al instante**, como andamio; el aspecto llega cuando contesta el arquitecto.
+
+### Repos
+- **GitHub directo**, con un token *fine-grained* de un solo repo y solo permiso **Contents**. El agente no escribe workflows. **Forgejo se retira.**
+  - Solo repos **creados por el juego**: la configuración comprueba que el repo está vacío y se niega si tiene historia, otros colaboradores o secretos.
+- **Solo en mi máquina**: un repo git desnudo en un volumen, sin cuenta ni token.
+- **Traer un proyecto existente = traer una copia.** Se clona (URL de GitHub o carpeta) a un repo local, sin push de vuelta. El reconocimiento convierte sus módulos (carpetas o paquetes de primer nivel) en edificios. Llevar los cambios al original es un paso manual fuera del juego, a propósito.
+  - Motivo: que nadie conecte un repo importante creyendo que esto está listo para producción.
+
+### Terminado y vista previa
+- **Terminado** = CONSTRUIDO + commit nuevo en `main` + **CI en verde, si el repo tiene CI**. Si sale rojo, el log vuelve al dron.
+- **El puerto (vista previa local).** «Explorar» lo construye la primera vez. Desde entonces, **cada commit nuevo en `main`** (un edificio, un «Mejorar» o un push del jugador) lo reconstruye:
+  - un contenedor de vista previa, en la red aislada y sin secretos, extrae el último commit de `main` del espacio de trabajo del agente (montado en solo lectura), instala, construye y arranca;
+  - tres casos: `index.html` (ficheros estáticos), `package.json` (`build` si existe, luego `start` o `dev`, con `PORT`), o `.pac/preview.json` que escribe el agente;
+  - toolchains de MVP1: Node, Python y estático; el resto, «sin vista previa para este tipo de proyecto»;
+  - una sola vista previa, en su propio puerto (`:8081`); el botón «Visitar» de cada edificio abre su ruta si el agente la indica;
+  - en el mapa: caja hasta el puerto → barco al horizonte mientras se construye de verdad → vuelve con bandera (URL) o con humo (log al dron). Si llegan varios cambios, solo zarpa el último.
+  - nombre: «Explorar» o «Abrir el puerto», no «Abrir al mundo», hasta que haya destinos públicos.
+
+### Producto
+- **Mundos:** selector de mundos (crear repo en GitHub, solo en mi máquina, traer una copia); **un mundo activo a la vez**. Animación de llegada: el barco fundador atraca y se convierte en el puerto.
+- **Idiomas:** inglés y español, a elegir en la configuración.
+- **Instalación:** `git clone` + `docker compose up` + pantalla de configuración. Docker obligatorio. Probado en macOS y Linux; Windows solo con WSL, sin prometerlo.
+- **Cámara:** arreglar el aspecto plano. Naturaleza, más adelante.
+- **Nombre:** Prompt & Conquer. **Licencia:** MIT (los modelos de Kenney son CC0).
+
+## Hitos, en orden
+
+0. **Arreglos de seguridad ya** (valen para lo que hay hoy): bridge fuera de la red de agentes; token y comprobación de `Host`; volver a `PAC_BIND=127.0.0.1` cuando no se pruebe con el móvil.
+1. **Spike de OpenCode** (decide el resto): preguntas al jugador con opciones y texto libre, progreso por pasos (su lista de tareas), actividad de herramientas para la etiqueta del dron, contestar aprobaciones, login de Copilot/ChatGPT desde el contenedor, salida estructurada para el arquitecto.
+2. **Interfaz `Harness` + adaptador de OpenCode**; retirar OpenClaw.
+3. **Repos:** GitHub (con las comprobaciones), solo local, traer una copia + reconocimiento; retirar Forgejo. El bridge lee commits con git o con la API de GitHub.
+4. **CI en verde como condición de terminado**, con el log de vuelta al dron.
+5. **El puerto:** contenedor de vista previa, supervisor, «Visitar», barcos.
+6. **Acceso:** emparejamiento por QR (Wi-Fi) y contenedor de Tailscale, con sus avisos.
+7. **Configuración y mundos:** pantalla de configuración (claves, proveedor, acceso, repo), selector de mundos, llegada del barco, inglés.
+8. **Arquitecto:** misma clave con JSON limitado, andamio inmediato, clasificador opcional.
+9. **Acabado:** cámara, README de instalación, `LICENSE` (MIT), vídeo de demostración.
+
+## Condiciones duras
+
+- **Antes del primer destino que necesite un secreto** (Vercel, Hetzner…) hay que diseñar la entrega (ver abajo). Un agente que escribe workflows en un repo con secretos puede robarlos.
+- **Nunca se borra ni se reemplaza nada con datos** sin una decisión explícita del jugador.
+
+## Más adelante (pensado, no para MVP1)
+
+- **Publicar al mundo desde el puerto:** un barco por destino, con su bandera. Empezando por GitHub Pages.
+- **Entrega segura:** un meta-workflow nuestro (`pac/deliver`, fijado por commit) lee `.pac/delivery.json`. La construcción va **sin secretos**; los **entregadores** (Pages, Vercel, Releases, imágenes, npm…) solo suben artefactos. Cada uno tiene sus secretos fijos en su propio *environment* y destinos que configura el jugador. Si falta un secreto, la entrega queda esperando, no falla.
+- **Aduana:** un esquema determinista y luego un juez con respuesta cerrada, que solo puede rechazar o escalar. Un **agente de entrega** separado no lee nunca contenido no fiable.
+- **Necesidades en vez de infraestructura:** el constructor declara `postgres`, `bucket`… Nuestros módulos de OpenTofu las montan, con el estado cifrado fuera del repo; el jugador aprueba el plan. Antes de inventar formato, mirar **Score** (score.dev); para servidor propio, **Kamal** o Coolify.
+- **Perfiles:** Rápido (un contenedor, sin aislar) y Estricto (ramas, PRs, protección de `main`, aprobaciones).
+- **Varios entornos** (staging y producción con «Publicar»), binarios, macOS (VM), Terraform con roles mínimos.
+- **Operación:** salud e incidentes en el mapa, soporte (visitantes con peticiones; las respuestas siempre las aprueba el jugador), ventas (Stripe, el dinero nunca lo toca el agente), costes como mantenimiento de la ciudad.
+- **Otros harnesses** (Claude Code, Codex), notificaciones push (con Tailscale/HTTPS), naturaleza, Windows.
