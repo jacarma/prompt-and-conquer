@@ -20,7 +20,7 @@ async function start(opts: { staticDir?: string } = {}) {
 }
 
 /** Reads SSE messages until `n` have arrived. */
-async function readEvents(base: string, n: number, headers: Record<string, string> = {}, query = '') {
+async function readEvents(base: string, n: number, headers: Record<string, string> = {}, query = '', onLive?: () => void) {
   const ac = new AbortController();
   const res = await fetch(`${base}/events${query}`, { headers, signal: ac.signal });
   assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
@@ -35,7 +35,7 @@ async function readEvents(base: string, n: number, headers: Record<string, strin
     while ((i = buf.indexOf('\n\n')) >= 0) {
       const block = buf.slice(0, i);
       buf = buf.slice(i + 2);
-      if (/^event: live$/m.test(block)) msgs.push({ id: -1, data: { type: 'live' } });
+      if (/^event: live$/m.test(block)) { msgs.push({ id: -1, data: { type: 'live' } }); onLive?.(); }
       const id = /^id: (\d+)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1];
       if (id && data) msgs.push({ id: Number(id), data: JSON.parse(data) });
@@ -50,9 +50,8 @@ test('events: the whole log, then live; Last-Event-ID resumes where it left off'
   try {
     s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r1' });
     s.log.append({ type: 'RUN_FINISHED', threadId: 't', runId: 'r1' });
-    const pending = readEvents(s.base, 4);
-    setTimeout(() => s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r2' }), 50);
-    const msgs = await pending;
+    // The live event is added once the client has the history, not after a guessed delay.
+    const msgs = await readEvents(s.base, 4, {}, '', () => s.log.append({ type: 'RUN_STARTED', threadId: 't', runId: 'r2' }));
     assert.deepEqual(msgs.map((m) => [m.id, m.data.type]), [[1, 'RUN_STARTED'], [2, 'RUN_FINISHED'], [-1, 'live'], [3, 'RUN_STARTED']], 'history, then «live», then live');
     assert.ok(typeof msgs[0]!.data.timestamp === 'number', 'events are stamped');
 
