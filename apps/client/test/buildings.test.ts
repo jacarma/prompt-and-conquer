@@ -26,10 +26,15 @@ test('a clock tower: taller with size, the clock on its last floor', () => {
   assert.ok(big.clockAt! > small.clockAt!, 'higher up on a taller tower');
 });
 
-test('the pomodoro: a tomato on the roof and a clock on the front', () => {
-  const b = blueprint(design('tienda', 1, 'tomate', 'reloj'), seedOf('obra-be7beabb'));
-  assert.equal(b.emblem, 'food/tomato');
-  assert.ok(b.clockAt);
+test('the clock: on a tower, its face; elsewhere, on the roof if the roof is free', () => {
+  const tower = blueprint(design('torre', 2, 'nada', 'reloj'), 0);
+  assert.ok(tower.clockAt && !tower.roofClock);
+  const shop = blueprint(design('tienda', 1, 'nada', 'reloj'), 0);
+  assert.ok(shop.roofClock && shop.clockAt === undefined);
+  const busy = blueprint(design('tienda', 1, 'tomate', 'reloj'), 0);
+  assert.equal(busy.emblem, 'food/tomato');
+  assert.ok(!busy.roofClock && busy.clockAt === undefined, 'the emblem keeps the roof');
+  assert.equal(blueprint({ base: 'casa', emblem: 'naranja' as never, facade: 'nada', size: 1 }, 0).emblem, undefined, 'an old id: no emblem, no crash');
 });
 
 test('same building, same look; different buildings vary', () => {

@@ -55,6 +55,18 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
     out.emblem = emblem;
     out.height = Math.max(bodyH, emblem.position.y + eb.y * es);
   }
+  if (bp.roofClock) {
+    // A clock on a short post, facing the camera, where an emblem would stand.
+    const c = tune.clock ?? {};
+    const r = c.r ?? 0.16;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.04), new THREE.MeshStandardMaterial({ color: 0x4a2f1c }));
+    post.position.set(centre.x + (c.dx ?? 0), bodyH + 0.06 + (c.dy ?? 0), centre.z + (c.dz ?? 0));
+    const clock = makeClock(r);
+    clock.position.set(post.position.x, bodyH + 0.1 + r + (c.dy ?? 0), post.position.z + 0.03);
+    obj.add(post, clock);
+    out.clock = clock;
+    out.height = Math.max(out.height, clock.position.y + r);
+  }
   if (bp.clockAt !== undefined) {
     const c = tune.clock ?? {};
     // Sized to the front, never past the blueprint's cap: a sign on a shop, a big face on a tower.

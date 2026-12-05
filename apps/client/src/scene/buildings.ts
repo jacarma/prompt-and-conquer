@@ -26,6 +26,8 @@ export interface Blueprint {
   clockAt?: number;
   /** Its largest radius, in tiles: a clock tower's is big, a shop sign's small. */
   clockMax?: number;
+  /** A clock on a post on the roof (any building but a tower, when there is no emblem). */
+  roofClock?: boolean;
 }
 
 /** Heights of the stackable castle pieces (measured from the GLBs). */
@@ -54,11 +56,18 @@ const PREFABS: Record<Exclude<BaseId, 'torre' | 'castillo'>, string[][]> = {
 };
 
 const EMBLEM_MODEL: Record<Exclude<EmblemId, 'nada'>, string> = {
-  tomate: 'food/tomato', manzana: 'food/apple', naranja: 'food/orange', limon: 'food/lemon', fresa: 'food/strawberry',
-  sandia: 'food/watermelon', pina: 'food/pineapple', platano: 'food/banana', zanahoria: 'food/carrot', seta: 'food/mushroom',
-  queso: 'food/cheese', pan: 'food/loaf-baguette', pizza: 'food/pizza', hamburguesa: 'food/burger', donut: 'food/donut',
-  tarta: 'food/cake-birthday', helado: 'food/ice-cream', cafe: 'food/cup-coffee', te: 'food/cup-tea', vino: 'food/glass-wine',
-  olla: 'food/pot-stew', pez: 'food/fish', huevo: 'food/egg', bandera: 'castle/flag',
+  tomate: 'food/tomato', manzana: 'food/apple', sandia: 'food/watermelon', zanahoria: 'food/carrot', seta: 'food/mushroom',
+  uvas: 'food/grapes', queso: 'food/cheese', pan: 'food/loaf-baguette', pizza: 'food/pizza', hamburguesa: 'food/burger',
+  sushi: 'food/sushi-salmon', tarta: 'food/cake-birthday', helado: 'food/ice-cream', donut: 'food/donut', huevo: 'food/egg',
+  pez: 'food/fish', cafe: 'food/cup-coffee', vino: 'food/glass-wine', olla: 'food/pot-stew', sarten: 'food/frying-pan',
+  barco_pirata: 'pirate/ship-pirate-large', cofre: 'pirate/chest', canon: 'pirate/cannon', barril: 'pirate/barrel',
+  botella: 'pirate/bottle-large', palmera: 'pirate/palm-straight', bote: 'pirate/boat-row-small', torre_vigia: 'pirate/tower-watch',
+  velero: 'watercraft/boat-sail-a', pesquero: 'watercraft/boat-fishing-small', carguero: 'watercraft/ship-cargo-a',
+  crucero: 'watercraft/ship-ocean-liner', boya: 'watercraft/buoy-flag',
+  ambulancia: 'car/ambulance', bomberos: 'car/firetruck', policia: 'car/police', taxi: 'car/taxi', furgoneta: 'car/delivery',
+  camion_basura: 'car/garbage-truck', tractor: 'car/tractor', coche_carreras: 'car/race', camion: 'car/truck', cono: 'car/cone',
+  locomotora: 'train/train-locomotive-a', tranvia: 'train/train-tram-classic', tren_bala: 'train/train-electric-bullet-a',
+  catapulta: 'castle/siege-catapult', trebuchet: 'castle/siege-trebuchet', bandera: 'castle/flag', puerta_castillo: 'pirate/castle-gate',
 };
 
 /** A small, stable number from a string (FNV-1a): same building, same look. */
@@ -99,11 +108,18 @@ export function blueprint(d: Design, seed: number, tuning?: Tuning): Blueprint {
     body = [{ model, y: 0, ...(FACES_AWAY.test(model) ? { rotY: Math.PI } : {}) }];
   }
   const b: Blueprint = { body };
-  if (d.emblem !== 'nada') b.emblem = EMBLEM_MODEL[d.emblem];
+  // Ids from an older catalog may have no model any more: no emblem, not a broken building.
+  const emblem = d.emblem !== 'nada' ? (EMBLEM_MODEL as Record<string, string | undefined>)[d.emblem] : undefined;
+  if (emblem) b.emblem = emblem;
   else if (d.base === 'castillo') b.emblem = 'castle/flag-pennant';
   if (d.facade === 'reloj') {
-    b.clockAt = clockAt;
-    b.clockMax = d.base === 'torre' ? 0.16 : 0.1;
+    // A tower's face is made for a clock; anywhere else, the façade varies too much: on the roof instead.
+    if (d.base === 'torre') {
+      b.clockAt = clockAt;
+      b.clockMax = 0.16;
+    } else if (!b.emblem) {
+      b.roofClock = true;
+    }
   }
   return b;
 }

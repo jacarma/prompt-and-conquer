@@ -1,5 +1,5 @@
-import type { BaseId, CatalogEntry, Design, EmblemId, FacadeId, ModuleKind } from '@pac/protocol';
-import { BASES, EMBLEMS, FACADES, isBase, isEmblem, isFacade } from '@pac/protocol';
+import type { BaseId, CatalogEntry, Design, EmblemId, ModuleKind } from '@pac/protocol';
+import { BASES, EMBLEMS, FACADES, isBase, isEmblem } from '@pac/protocol';
 
 /**
  * The architect picks how a building looks from what was asked and agreed.
@@ -15,7 +15,16 @@ export interface Brief {
   plan?: string;
   /** The keyword guess (see orders.ts), for the base when nothing else says. */
   kind?: ModuleKind;
+  /** Emblems already on the map, and how many times: a project with one theme shouldn't get one emblem. */
+  inUse?: Partial<Record<EmblemId, number>>;
 }
+
+/**
+ * How sure the next-best unused emblem must be to beat repeating the
+ * favourite: 0.5 the first time it repeats, then less and less (0.3, 0.18…),
+ * so a map drifts to variety without picking things that don't fit.
+ */
+export const varietyBar = (timesUsed: number): number => 0.5 * 0.6 ** Math.max(0, timesUsed - 1);
 
 export type Looks = Omit<Design, 'size'>;
 
@@ -31,16 +40,14 @@ function matches(text: string, tag: string): number {
   return text.match(re)?.length ?? 0;
 }
 
-/** The entry whose tags appear most; the player's words count double. */
-function best<K extends string>(catalog: Record<K, CatalogEntry>, order: string, rest: string): K | undefined {
-  let top: K | undefined;
-  let score = 0;
-  for (const id of Object.keys(catalog) as K[]) {
-    const s = catalog[id].tags.reduce((n, tag) => n + 2 * matches(order, tag) + matches(rest, tag), 0);
-    if (s > score) { score = s; top = id; }
-  }
-  return top;
+/** Entries by how many of their tags appear (the player's words count double); only those that match. */
+function ranked<K extends string>(catalog: Record<K, CatalogEntry>, order: string, rest: string): [K, number][] {
+  return (Object.keys(catalog) as K[])
+    .map((id): [K, number] => [id, catalog[id].tags.reduce((n, tag) => n + 2 * matches(order, tag) + matches(rest, tag), 0)])
+    .filter(([, s]) => s > 0)
+    .sort((a, b) => b[1] - a[1]);
 }
+const best = <K extends string>(catalog: Record<K, CatalogEntry>, order: string, rest: string): K | undefined => ranked(catalog, order, rest)[0]?.[0];
 
 const BASE_FOR_KIND: Record<ModuleKind, BaseId> = { web: 'tienda', auth: 'castillo', api: 'oficina', data: 'bloque', payments: 'tienda', infra: 'torre' };
 
@@ -50,9 +57,12 @@ export const keywordArchitect: Architect = {
   async design(b) {
     const order = b.text.toLowerCase();
     const rest = `${b.name ?? ''}\n${b.plan ?? ''}`.toLowerCase();
+    // Variety: an unused emblem that also matches beats repeating one already on the map.
+    const emblems = ranked(EMBLEMS, order, rest);
+    const fresh = emblems.find(([id]) => !b.inUse?.[id]);
     return {
       base: best(BASES, order, rest) ?? BASE_FOR_KIND[b.kind ?? 'web'],
-      emblem: best(EMBLEMS, order, rest) ?? 'nada',
+      emblem: (fresh ?? emblems[0])?.[0] ?? 'nada',
       facade: best(FACADES, order, rest) ?? 'nada',
     };
   },
@@ -84,39 +94,60 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
  */
 export function classifierArchitect(o: ClassifierOptions, fallback: Architect = keywordArchitect): Architect {
   const get = o.fetch ?? fetch;
-  const min = o.minConfidence ?? 0.5;
+  // Measured on the Featherless demo: real hits come out above ~0.45, «nothing fits» below.
+  const min = o.minConfidence ?? 0.45;
+  type Answer = { choice?: unknown; confidence?: unknown; noul?: unknown };
+  const conf = (x: Answer | undefined) => (typeof x?.confidence === 'number' ? x.confidence : 0);
+  /**
+   * One request. Questions in the same request share context and sway each
+   * other (the base's descriptions moved the emblem by ±0.3), so the emblem
+   * is always asked on its own.
+   */
+  async function ask(state: string, questions: Record<string, object>): Promise<Record<string, Answer>> {
+    const r = await get(o.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(o.key ? { authorization: `Bearer ${o.key}` } : {}) },
+      body: JSON.stringify({ model: o.model, state, questions }),
+      signal: AbortSignal.timeout(o.timeoutMs ?? 10_000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return ((await r.json()) as { answers?: Record<string, Answer> }).answers ?? {};
+  }
   return {
     name: `clasificador ${o.model}`,
     async design(b) {
       const state = [`Encargo: ${clip(b.text, 500)}`, b.name ? `Nombre: ${b.name}` : '', b.plan ? `Plan:\n${clip(b.plan, 600)}` : ''].filter(Boolean).join('\n');
-      const body = {
-        model: o.model,
-        state,
-        questions: {
-          base: { type: 'choice', instructions: 'Esto es algo que se va a construir en software. ¿Qué tipo de edificio lo representa mejor en el mapa de un juego?', criteria: criteria(BASES) },
-          emblem: { type: 'choice', instructions: '¿Qué objeto, puesto en el tejado como emblema, recuerda mejor a esto?', criteria: criteria(withoutNothing(EMBLEMS)) },
-          facade: { type: 'choice', instructions: '¿Qué se cuelga en la fachada? Un reloj solo si tiene que ver con el tiempo.', criteria: criteria(FACADES) },
-        },
-      };
+      const all = withoutNothing(EMBLEMS);
+      const emblemQ = '¿Qué objeto, puesto en el tejado como emblema, recuerda mejor a esto?';
       try {
-        const r = await get(o.url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...(o.key ? { authorization: `Bearer ${o.key}` } : {}) },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(o.timeoutMs ?? 10_000),
-        });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const a = ((await r.json()) as { answers?: Record<string, { choice?: unknown; confidence?: unknown }> }).answers ?? {};
-        const pick = <T>(q: string, valid: (v: unknown) => v is T, none: T): T | undefined => {
-          const x = a[q];
-          if (!x || !valid(x.choice)) return undefined;
-          return q === 'emblem' && typeof x.confidence === 'number' && x.confidence < min ? none : x.choice;
-        };
         const kw = await fallback.design(b);
+        const fav = (await ask(state, { emblem: { type: 'choice', instructions: emblemQ, criteria: criteria(all) } }))['emblem'];
+        let emblem: EmblemId = kw.emblem;
+        if (fav && isEmblem(fav.choice)) {
+          const used = b.inUse?.[fav.choice] ?? 0;
+          emblem = conf(fav) >= min ? fav.choice : 'nada';
+          if (used > 0) {
+            // Already on the map: ask again without what the map has. The model spreads its
+            // confidence over what's left, so the next-best gets a real score, not leftovers.
+            const unused = Object.fromEntries(Object.entries(all).filter(([id]) => !b.inUse?.[id as EmblemId]));
+            if (Object.keys(unused).length >= 2) {
+              const alt = (await ask(state, { emblem: { type: 'choice', instructions: emblemQ, criteria: criteria(unused) } }))['emblem'];
+              // Its only bar is the variety bar, which drops with each repeat.
+              if (alt && isEmblem(alt.choice) && conf(alt) >= varietyBar(used)) emblem = alt.choice;
+            }
+          }
+        }
+        // Body and clock together: they don't touch the emblem.
+        const rest = await ask(state, {
+          base: { type: 'choice', instructions: 'Esto es algo que se va a construir en software. ¿Qué tipo de edificio lo representa mejor en el mapa de un juego?', criteria: criteria(BASES) },
+          // A yes/no apart from the emblem: offered as an emblem, the clock takes everything about time.
+          time: { type: 'noul', instructions: '¿Tiene que ver sobre todo con el tiempo, las horas, las fechas o los plazos?' },
+        });
+        const time = rest['time']?.noul;
         return {
-          base: pick<BaseId>('base', isBase, kw.base) ?? kw.base,
-          emblem: pick<EmblemId>('emblem', isEmblem, 'nada') ?? kw.emblem,
-          facade: pick<FacadeId>('facade', isFacade, 'nada') ?? kw.facade,
+          base: isBase(rest['base']?.choice) ? rest['base']!.choice : kw.base,
+          emblem,
+          facade: typeof time === 'number' ? (time >= 0.9 ? 'reloj' : 'nada') : kw.facade,
         };
       } catch {
         return fallback.design(b);

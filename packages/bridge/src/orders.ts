@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { AguiEvent, DecisionOption, Interrupt, ModuleKind, Tile } from '@pac/protocol';
 import { decisionInterrupt, gameEvent, sizeFor } from '@pac/protocol';
-import type { Design } from '@pac/protocol';
+import type { Design, EmblemId } from '@pac/protocol';
 import type { Architect } from './architect.ts';
 import { keywordArchitect } from './architect.ts';
 import type { ChatEvent } from './openclaw.ts';
@@ -403,6 +403,17 @@ export class Orders {
     return out;
   }
 
+  /** Emblems on the other buildings of the map, and how many times each. */
+  private emblemsInUse(except: string): Partial<Record<EmblemId, number>> {
+    const out: Partial<Record<EmblemId, number>> = {};
+    const modules = new Set(this.orders.filter((x) => x.phase !== 'discarded').map(mod));
+    for (const m of modules) {
+      const e = m === except ? undefined : this.designOf(m)?.emblem;
+      if (e && e !== 'nada') out[e] = (out[e] ?? 0) + 1;
+    }
+    return out;
+  }
+
   /** The building's current design: on the latest order of that building that has one. */
   private designOf(moduleId: string): Design | undefined {
     return this.orders.filter((x) => mod(x) === moduleId && x.design).at(-1)?.design;
@@ -421,6 +432,7 @@ export class Orders {
       name: o.name,
       ...(o.plan ? { plan: o.plan } : {}),
       ...(o.kind ? { kind: o.kind } : {}),
+      inUse: this.emblemsInUse(mod(o)),
     };
     const looks = await this.architect.design(brief);
     const d: Design = before

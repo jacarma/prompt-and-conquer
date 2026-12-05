@@ -22,39 +22,77 @@ export const BASES = {
   bloque: { description: 'Bloque de pisos: muchas partes juntas, datos, un almacén o algo grande y ordenado', tags: ['datos', 'base de datos', 'sql', 'almacén', 'almacen', 'inventario', 'registro', 'archivo'] },
 } as const satisfies Record<string, CatalogEntry>;
 
-/** What stands on the roof: the building's emblem. */
+/**
+ * What stands on the roof: the building's emblem. Generic on purpose: things
+ * from the kits, each easy to tell apart. A classifier takes at most 50 per
+ * question, so past 50 this needs a tournament (see bridge/architect.ts).
+ */
 export const EMBLEMS = {
   nada: { description: 'Nada en el tejado', tags: [] },
-  tomate: { description: 'Un tomate', tags: ['tomate', 'pomodoro', 'salsa'] },
-  manzana: { description: 'Una manzana', tags: ['manzana', 'fruta', 'apple'] },
-  naranja: { description: 'Una naranja', tags: ['naranja', 'zumo'] },
-  limon: { description: 'Un limón', tags: ['limón', 'limon', 'ácido'] },
-  fresa: { description: 'Una fresa', tags: ['fresa'] },
+  // Comida y cocina
+  tomate: { description: 'Un tomate', tags: ['tomate', 'pomodoro', 'salsa', 'huerto'] },
+  manzana: { description: 'Una manzana', tags: ['manzana', 'fruta', 'frutería', 'fruteria'] },
   sandia: { description: 'Una sandía', tags: ['sandía', 'sandia', 'verano'] },
-  pina: { description: 'Una piña', tags: ['piña', 'pina', 'tropical'] },
-  platano: { description: 'Un plátano', tags: ['plátano', 'platano', 'banana'] },
-  zanahoria: { description: 'Una zanahoria', tags: ['zanahoria', 'verdura', 'huerto'] },
-  seta: { description: 'Una seta', tags: ['seta', 'hongo', 'bosque'] },
-  queso: { description: 'Un queso', tags: ['queso'] },
+  zanahoria: { description: 'Una zanahoria', tags: ['zanahoria', 'verdura', 'vegano', 'vegetariano'] },
+  seta: { description: 'Una seta', tags: ['seta', 'hongo', 'bosque', 'monte'] },
+  uvas: { description: 'Un racimo de uvas', tags: ['uva', 'vendimia', 'viñedo', 'vinedo'] },
+  queso: { description: 'Un queso', tags: ['queso', 'quesería', 'queseria'] },
   pan: { description: 'Una barra de pan', tags: ['pan', 'panadería', 'panaderia', 'desayuno'] },
-  pizza: { description: 'Una pizza', tags: ['pizza', 'pizzería', 'pizzeria'] },
+  pizza: { description: 'Una pizza', tags: ['pizza', 'pizzería', 'pizzeria', 'restaurante'] },
   hamburguesa: { description: 'Una hamburguesa', tags: ['hamburguesa', 'burger', 'comida rápida'] },
-  donut: { description: 'Un dónut', tags: ['dónut', 'donut', 'dulce'] },
+  sushi: { description: 'Una pieza de sushi', tags: ['sushi', 'japonés', 'japones'] },
   tarta: { description: 'Una tarta de cumpleaños', tags: ['tarta', 'cumpleaños', 'fiesta', 'celebra', 'aniversario'] },
   helado: { description: 'Un helado', tags: ['helado', 'heladería'] },
-  cafe: { description: 'Una taza de café', tags: ['café', 'cafe', 'cafetería', 'mañana'] },
-  te: { description: 'Una taza de té', tags: ['té ', 'infusión'] },
-  vino: { description: 'Una copa de vino', tags: ['vino', 'bodega', 'cata'] },
-  olla: { description: 'Una olla: cocina, recetas, guisos', tags: ['olla', 'cocina', 'receta', 'guiso', 'menú semanal'] },
-  pez: { description: 'Un pez: pesca, mar, acuario', tags: ['pez', 'pesca', 'acuario', 'mar'] },
-  huevo: { description: 'Un huevo: algo que empieza o está por nacer', tags: ['huevo', 'idea', 'incubadora'] },
-  bandera: { description: 'Una bandera: un objetivo, una meta, un logro o un evento', tags: ['bandera', 'meta', 'objetivo', 'logro', 'evento', 'campeonato'] },
+  donut: { description: 'Un dónut', tags: ['dónut', 'donut', 'dulce', 'pastelería'] },
+  huevo: { description: 'Un huevo', tags: ['huevo', 'idea', 'incubadora', 'granja'] },
+  pez: { description: 'Un pez', tags: ['pez', 'peces', 'pesca', 'acuario', 'mar'] },
+  cafe: { description: 'Una taza de café', tags: ['café', 'cafe', 'cafetería', 'cafeteria'] },
+  vino: { description: 'Una copa de vino', tags: ['vino', 'bodega', 'cata', 'sumiller'] },
+  olla: { description: 'Una olla de cocina', tags: ['olla', 'cocina', 'receta', 'guiso', 'menú', 'menu'] },
+  sarten: { description: 'Una sartén', tags: ['sartén', 'sarten', 'freír', 'cocinar'] },
+  // Mar y piratas
+  barco_pirata: { description: 'Un barco pirata', tags: ['pirata', 'corsario', 'aventura'] },
+  cofre: { description: 'Un cofre del tesoro', tags: ['tesoro', 'cofre', 'premio', 'recompensa', 'ahorro'] },
+  canon: { description: 'Un cañón', tags: ['cañón', 'canon', 'disparo', 'ataque'] },
+  barril: { description: 'Un barril', tags: ['barril', 'cerveza', 'almacén', 'almacen', 'stock'] },
+  botella: { description: 'Una botella', tags: ['botella', 'mensaje', 'bebida'] },
+  palmera: { description: 'Una palmera', tags: ['palmera', 'playa', 'vacaciones', 'viaje', 'trópico', 'tropico', 'isla'] },
+  bote: { description: 'Un bote de remos', tags: ['bote', 'remo', 'puerto', 'amarre'] },
+  torre_vigia: { description: 'Una torre de vigía', tags: ['vigía', 'vigia', 'vigilancia', 'monitor', 'alerta', 'estado', 'servidor'] },
+  velero: { description: 'Un velero', tags: ['velero', 'vela', 'regata', 'náutico', 'nautico'] },
+  pesquero: { description: 'Un barco de pesca', tags: ['pesquero', 'pescador', 'capturas', 'lonja'] },
+  carguero: { description: 'Un barco de carga con contenedores', tags: ['carga', 'contenedor', 'importación', 'exportación', 'logística', 'logistica'] },
+  crucero: { description: 'Un crucero de pasajeros', tags: ['crucero', 'pasajeros', 'turismo'] },
+  boya: { description: 'Una boya con bandera', tags: ['boya', 'oleaje', 'marea', 'costa'] },
+  // Vehículos
+  ambulancia: { description: 'Una ambulancia', tags: ['ambulancia', 'hospital', 'salud', 'médico', 'medico', 'urgencias', 'paciente'] },
+  bomberos: { description: 'Un camión de bomberos', tags: ['bombero', 'incendio', 'fuego', 'emergencia'] },
+  policia: { description: 'Un coche de policía', tags: ['policía', 'policia', 'denuncia', 'multa', 'seguridad'] },
+  taxi: { description: 'Un taxi', tags: ['taxi', 'trayecto', 'viajero'] },
+  furgoneta: { description: 'Una furgoneta de reparto', tags: ['reparto', 'envío', 'envio', 'pedido', 'domicilio', 'paquete', 'mensajería'] },
+  camion_basura: { description: 'Un camión de la basura', tags: ['basura', 'reciclaje', 'residuos', 'limpieza'] },
+  tractor: { description: 'Un tractor', tags: ['tractor', 'campo', 'cosecha', 'agricultura', 'granja'] },
+  coche_carreras: { description: 'Un coche de carreras', tags: ['carrera', 'velocidad', 'rápido', 'rapido', 'competición'] },
+  camion: { description: 'Un camión', tags: ['camión', 'camion', 'transporte', 'mudanza', 'flota'] },
+  cono: { description: 'Un cono de tráfico', tags: ['cono', 'obras', 'tráfico', 'trafico', 'mantenimiento'] },
+  locomotora: { description: 'Una locomotora de vapor', tags: ['tren', 'locomotora', 'ferrocarril', 'estación'] },
+  tranvia: { description: 'Un tranvía', tags: ['tranvía', 'tranvia', 'autobús', 'autobus', 'ciudad', 'urbano'] },
+  tren_bala: { description: 'Un tren de alta velocidad', tags: ['alta velocidad', 'ave', 'rendimiento', 'optimizar'] },
+  // Castillo
+  catapulta: { description: 'Una catapulta', tags: ['catapulta', 'lanzar', 'lanzamiento', 'despliegue'] },
+  trebuchet: { description: 'Un trebuchet de asedio', tags: ['trebuchet', 'asedio', 'ataque'] },
+  bandera: { description: 'Una bandera', tags: ['bandera', 'meta', 'objetivo', 'logro', 'evento'] },
+  puerta_castillo: { description: 'La puerta de un castillo', tags: ['puerta', 'acceso', 'entrada', 'login', 'contraseña', 'contrasena'] },
 } as const satisfies Record<string, CatalogEntry>;
 
-/** What hangs on the front. */
+/**
+ * Whether it has a clock: decided apart from the emblem (as an emblem, the
+ * clock wins everything to do with time). On a tower it is the tower's face;
+ * on anything else it stands on the roof, if there is no emblem there.
+ */
 export const FACADES = {
-  nada: { description: 'Nada en la fachada', tags: [] },
-  reloj: { description: 'Un reloj: tiempo, horas, fechas, calendarios, temporizadores', tags: ['reloj', 'tiempo', 'hora', 'temporizador', 'pomodoro', 'calendario', 'fecha', 'cronómetro', 'cronometro', 'alarma', 'agenda'] },
+  nada: { description: 'Sin reloj', tags: [] },
+  reloj: { description: 'Un reloj: tiempo, horas, fechas, calendarios, temporizadores', tags: ['reloj', 'tiempo', 'hora', 'temporizador', 'pomodoro', 'calendario', 'fecha', 'cronómetro', 'cronometro', 'alarma', 'agenda', 'horario', 'turno', 'plazo', 'cuenta atrás'] },
 } as const satisfies Record<string, CatalogEntry>;
 
 export type BaseId = keyof typeof BASES;
