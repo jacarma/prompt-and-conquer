@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import type { Blueprint } from './buildings.ts';
+import { keyOf } from './buildings.ts';
+import { makeClock } from './clock.ts';
+import type { Tuning } from './tuning.ts';
+
+const FOOTPRINT = 1.4; // wider buildings shrink to this (in tiles); narrower keep their size
+const EMBLEM_SIZE = 0.42; // the emblem's largest side, in tiles
+
+export interface Assembled {
+  /** The building, its base at y = 0, centred on x/z = 0. */
+  obj: THREE.Group;
+  /** Its height, emblem included. */
+  height: number;
+  emblem?: THREE.Object3D;
+  clock?: THREE.Object3D;
+}
+
+/**
+ * A designed building from its blueprint and loaded pieces: the body scaled
+ * to its tile, the emblem on the roof, the clock on the front (+z, the face
+ * the camera sees), then the studio's tuning on top. The map and the studio
+ * both build with this, so what is tuned is what is shown.
+ */
+export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object3D>, tuning?: Tuning): Assembled {
+  const tune = tuning?.bodies[keyOf(bp)] ?? {};
+  const body = new THREE.Group();
+  for (const p of bp.body) {
+    const piece = pieces.get(p.model)!.clone(true);
+    piece.position.y = p.y;
+    body.add(piece);
+  }
+  const box = new THREE.Box3().setFromObject(body);
+  const size = box.getSize(new THREE.Vector3());
+  // Only wide buildings shrink, so every kit keeps its proportions and floors look alike.
+  const k = Math.min(1, FOOTPRINT / Math.max(size.x, size.z)) * (tune.scale ?? 1);
+  body.scale.setScalar(k);
+  const obj = new THREE.Group();
+  obj.add(body);
+  const bodyH = size.y * k;
+  const centre = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
+  const out: Assembled = { obj, height: bodyH };
+
+  if (bp.emblem) {
+    const et = tuning?.emblems[bp.emblem] ?? {};
+    const emblem = pieces.get(bp.emblem)!.clone(true);
+    const eb = new THREE.Box3().setFromObject(emblem).getSize(new THREE.Vector3());
+    const es = (EMBLEM_SIZE / Math.max(eb.x, eb.y, eb.z)) * (et.scale ?? 1);
+    emblem.scale.setScalar(es);
+    const e = tune.emblem ?? {};
+    emblem.position.set(centre.x + (e.dx ?? 0), bodyH - 0.02 + (e.dy ?? 0) + (et.dy ?? 0), centre.z + (e.dz ?? 0));
+    emblem.rotation.y = 0.5 + (et.rot ?? 0);
+    obj.add(emblem);
+    out.emblem = emblem;
+    out.height = Math.max(bodyH, emblem.position.y + eb.y * es);
+  }
+  if (bp.clockAt !== undefined) {
+    const c = tune.clock ?? {};
+    // Sized to the front, never past the blueprint's cap: a sign on a shop, a big face on a tower.
+    const clock = makeClock(c.r ?? Math.min(bp.clockMax ?? 0.1, size.x * k * 0.2, bodyH * 0.12));
+    clock.position.set(centre.x + (c.dx ?? 0), bodyH * bp.clockAt + (c.dy ?? 0), box.max.z * k + 0.02 + (c.dz ?? 0));
+    obj.add(clock);
+    out.clock = clock;
+  }
+  return out;
+}

@@ -149,3 +149,25 @@ test('order: text as JSON; busy and offline are 409 and 503 with a message', asy
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+
+test('buildings.json: the studio saves, the map reads; JSON objects only', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-server-'));
+  const server = createBridgeServer({ log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, tuningFile: join(dir, 'buildings.json') });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/buildings.json`;
+  const put = (body: string, type = 'application/json') => fetch(url, { method: 'PUT', body, headers: { 'content-type': type } }).then((r) => r.status);
+  try {
+    assert.deepEqual(await (await fetch(url)).json(), {}, 'nothing tuned yet');
+    const t = { bodies: { 'commercial/building-k': { scale: 1.2 } }, emblems: {} };
+    assert.equal(await put(JSON.stringify(t)), 204);
+    assert.deepEqual(await (await fetch(url)).json(), t);
+    assert.equal(await put(JSON.stringify(t), 'text/plain'), 415);
+    assert.equal(await put('[1,2]'), 400);
+    assert.equal(await put('{nope'), 400);
+    assert.equal(await put(JSON.stringify({ pad: 'x'.repeat(300_000) })), 413);
+    assert.deepEqual(await (await fetch(url)).json(), t, 'bad writes change nothing');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

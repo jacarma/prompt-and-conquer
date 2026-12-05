@@ -4,7 +4,9 @@ import type { ModelName, Models } from './models.ts';
 import { loadedPieces, preloadPieces } from './models.ts';
 import { blueprint, modelsOf, seedOf } from './buildings.ts';
 import type { Blueprint } from './buildings.ts';
-import { makeClock } from './clock.ts';
+import { assembleBuilding } from './assemble.ts';
+import type { Tuning } from './tuning.ts';
+import { emptyTuning } from './tuning.ts';
 import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.ts';
 import { generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
@@ -33,8 +35,6 @@ function moduleStack(m: Module): ModelName[] {
   }
 }
 const FLOOR_H = 0.5;
-const FOOTPRINT = 1.4; // wider buildings shrink to this (in tiles); narrower keep their size
-const EMBLEM_SIZE = 0.42; // the emblem's largest side, in tiles
 
 /**
  * A unit. At a building site it works: it hops between points around the
@@ -69,6 +69,7 @@ export class World3D {
   private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)).multiplyScalar(30);
   private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
   private lastState: WorldState | null = null;
+  private tuning: Tuning = emptyTuning();
   private loading = new Set<string>();
   private drones = new Map<string, Drone>();
   private dirty = true;
@@ -128,18 +129,21 @@ export class World3D {
     }
     for (const m of Object.values(state.modules)) {
       // Finished and designed: its own building. Otherwise (or while its pieces load): the generic stack.
-      const bp = m.status === 'done' && m.report?.design ? blueprint(m.report.design, seedOf(m.id)) : undefined;
+      const bp = m.status === 'done' && m.report?.design ? blueprint(m.report.design, seedOf(m.id), this.tuning) : undefined;
       const pieces = bp ? loadedPieces(modelsOf(bp)) : undefined;
       if (bp && !pieces) this.load(modelsOf(bp));
       const stack = moduleStack(m);
-      const sig = bp && pieces ? `design:${JSON.stringify(m.report!.design)}` : stack.join('|');
+      const sig = bp && pieces ? `design:${JSON.stringify(m.report!.design)}:${this.tuningSig}` : stack.join('|');
       const cur = this.modules.get(m.id);
       if (cur?.sig === sig) continue;
       if (cur) this.scene.remove(cur.obj);
       let obj: THREE.Group;
       let top: number;
       if (bp && pieces) {
-        ({ obj, top } = this.assemble(bp, pieces, m.tile));
+        const built = assembleBuilding(bp, pieces, this.tuning);
+        obj = built.obj;
+        obj.position.copy(this.layout.rel(m.tile.x, m.tile.z, GROUND_Y));
+        top = GROUND_Y + built.height;
       } else {
         obj = new THREE.Group();
         stack.forEach((name, i) => {
@@ -189,6 +193,14 @@ export class World3D {
     if (!work) { d.spark.visible = false; d.light.intensity = 0; }
   }
 
+  private tuningSig = '';
+  /** The studio's tuning (buildings.json): every building is rebuilt with it. */
+  setTuning(t: Tuning): void {
+    this.tuning = t;
+    this.tuningSig = String(seedOf(JSON.stringify(t)));
+    if (this.lastState) this.sync(this.lastState);
+  }
+
   /** Loads a building's pieces, then redraws: buildings are worth waiting for, the map isn't. */
   private load(paths: string[]): void {
     const key = paths.join('|');
@@ -198,43 +210,6 @@ export class World3D {
       .then(() => { if (this.lastState) this.sync(this.lastState); })
       .catch(() => {})
       .finally(() => this.loading.delete(key));
-  }
-
-  /** A designed building: its body scaled to the tile, the emblem on the roof, the clock on the front. */
-  private assemble(bp: Blueprint, pieces: Map<string, THREE.Object3D>, tile: { x: number; z: number }): { obj: THREE.Group; top: number } {
-    const body = new THREE.Group();
-    for (const p of bp.body) {
-      const piece = pieces.get(p.model)!.clone(true);
-      piece.position.y = p.y;
-      body.add(piece);
-    }
-    const box = new THREE.Box3().setFromObject(body);
-    const size = box.getSize(new THREE.Vector3());
-    // Only wide buildings shrink, so every kit keeps its proportions and floors look alike.
-    const k = Math.min(1, FOOTPRINT / Math.max(size.x, size.z));
-    body.scale.setScalar(k);
-    const obj = new THREE.Group();
-    obj.add(body);
-    obj.position.copy(this.layout.rel(tile.x, tile.z, GROUND_Y));
-    const height = size.y * k;
-    let top = GROUND_Y + height;
-    if (bp.emblem) {
-      const emblem = pieces.get(bp.emblem)!.clone(true);
-      const eb = new THREE.Box3().setFromObject(emblem).getSize(new THREE.Vector3());
-      emblem.scale.setScalar(EMBLEM_SIZE / Math.max(eb.x, eb.y, eb.z));
-      emblem.position.y = height - 0.02;
-      emblem.rotation.y = 0.5;
-      obj.add(emblem);
-      top += EMBLEM_SIZE;
-    }
-    if (bp.clockAt !== undefined) {
-      // On the face the camera sees (+z), just proud of the wall.
-      // Sized to the front, never past the blueprint's cap: a sign on a shop, a big face on a tower.
-      const clock = makeClock(Math.min(bp.clockMax ?? 0.1, size.x * k * 0.2, height * 0.12));
-      clock.position.set(box.getCenter(new THREE.Vector3()).x * k, height * bp.clockAt, box.max.z * k + 0.02);
-      obj.add(clock);
-    }
-    return { obj, top };
   }
 
   /** Where a unit is right now, for its labels. */

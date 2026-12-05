@@ -1,4 +1,5 @@
 import type { Module, WorldState } from '@pac/protocol';
+import { blueprint, keyOf, seedOf, variants } from '../scene/buildings.ts';
 
 const KIND_LABEL: Record<Module['kind'], string> = {
   web: 'WEB',
@@ -19,6 +20,7 @@ export function createModuleCard(getState: () => WorldState, onImprove: (moduleI
   const card = $('modCard'), kind = $('modKind'), name = $('modName'), status = $('modStatus');
   const plan = $('modPlan'), summary = $('modSummary'), changes = $<HTMLUListElement>('modChanges'), link = $<HTMLAnchorElement>('modLink');
   const steps = $<HTMLUListElement>('modSteps'), stepsH = $('modStepsH'), improve = $<HTMLButtonElement>('modImprove');
+  const studio = $<HTMLAnchorElement>('modStudio');
   let current: string | null = null;
 
   function render() {
@@ -51,6 +53,14 @@ export function createModuleCard(getState: () => WorldState, onImprove: (moduleI
     }));
     const url = r.url && /^https?:\/\//.test(r.url) ? r.url : '';
     link.hidden = !url;
+    // This very building in the studio: same base, size, emblem, façade and variant.
+    const d = r.design;
+    studio.hidden = !d;
+    if (d) {
+      const key = keyOf(blueprint(d, seedOf(m.id)));
+      const v = Math.max(0, variants(d).findIndex((b) => keyOf(b) === key));
+      studio.href = `estudio?${new URLSearchParams({ base: d.base, size: String(d.size), emblem: d.emblem, facade: d.facade, v: String(v) })}`;
+    }
     // Only finished buildings, and only while no unit is already working on it.
     const busy = Object.values(getState().agents).some((a) => a.tile.x === m.tile.x && a.tile.z === m.tile.z);
     improve.hidden = m.status !== 'done' || busy;

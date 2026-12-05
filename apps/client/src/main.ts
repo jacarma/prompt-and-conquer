@@ -7,6 +7,7 @@ import { World3D } from './scene/world3d.ts';
 import { createOverlay } from './ui/overlay.ts';
 import { createDecisionCard } from './ui/decisions.ts';
 import { createModuleCard } from './ui/module.ts';
+import { readTuning } from './scene/tuning.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
@@ -26,6 +27,13 @@ function toast(msg: string) {
 }
 
 async function main() {
+  // The building studio is its own page in the same app: /estudio.
+  if (/\/estudio\/?$/.test(location.pathname)) {
+    document.body.classList.add('studio-on');
+    $('studio').hidden = false;
+    const { startStudio } = await import('./studio/studio.ts');
+    return startStudio($('studio'));
+  }
   const models = await loadModels((done, total) => {
     $('lbar').style.width = `${(done / total) * 100}%`;
     $('ltxt').textContent = `${done} / ${total} modelos`;
@@ -72,6 +80,8 @@ async function main() {
   world.onPick = openModule;
 
   world.onProject = (project) => overlay.update(project);
+  // The studio's tuning, if a bridge serves it (elsewhere: nothing tuned).
+  fetch(new URL('buildings.json', base), { cache: 'no-store' }).then((r) => r.json()).then((t) => world.setTuning(readTuning(t)), () => {});
   world.onFrame = ({ fps, calls, idle }) => {
     $('fps').textContent = String(fps);
     $('calls').textContent = String(calls);

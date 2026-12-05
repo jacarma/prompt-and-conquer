@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { BASES, EMBLEMS } from '@pac/protocol';
 import type { BaseId, Design, EmblemId } from '@pac/protocol';
-import { blueprint, modelsOf, seedOf } from '../src/scene/buildings.ts';
+import { blueprint, keyOf, modelsOf, seedOf, variants } from '../src/scene/buildings.ts';
+import { readTuning } from '../src/scene/tuning.ts';
 
 const design = (base: BaseId, size: Design['size'], emblem: EmblemId = 'nada', facade: Design['facade'] = 'nada'): Design => ({ base, emblem, facade, size });
 
@@ -35,4 +36,19 @@ test('same building, same look; different buildings vary', () => {
   assert.equal(seedOf('obra-1'), seedOf('obra-1'));
   const looks = new Set(['obra-1', 'obra-2', 'obra-3', 'obra-4', 'obra-5', 'obra-6'].map((id) => blueprint(design('casa', 2), seedOf(id)).body[0]!.model));
   assert.ok(looks.size > 1, 'six houses are not all the same');
+});
+
+test('the studio: every variant of a base, and «off» ones are never picked', () => {
+  const shops = variants(design('tienda', 2));
+  assert.equal(shops.length, 4, 'building-a, b, d, h');
+  const off = keyOf(shops[0]!);
+  const tuning = readTuning({ bodies: { [off]: { off: true } } });
+  for (let seed = 0; seed < 20; seed++) assert.notEqual(keyOf(blueprint(design('tienda', 2), seed, tuning)), off);
+  assert.ok(variants(design('torre', 3)).length > 1, 'towers vary too: windows, roofs');
+});
+
+test('tuning from the network is made safe', () => {
+  const t = readTuning({ bodies: { a: { scale: 99, emblem: { dy: 0.2, evil: 1 }, clock: { r: 'x' } }, b: 'no' }, emblems: { 'food/tomato': { rot: 1, scale: -5 } }, junk: 1 });
+  assert.deepEqual(t, { bodies: { a: { scale: 3, emblem: { dy: 0.2 } } }, emblems: { 'food/tomato': { rot: 1, scale: 0.2 } } });
+  assert.deepEqual(readTuning(null), { bodies: {}, emblems: {} });
 });

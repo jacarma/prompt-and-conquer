@@ -115,6 +115,7 @@ const gateway = connectGateway({
 
 const server = createBridgeServer({
   log,
+  tuningFile: join(dataDir, 'buildings.json'),
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   onResume: (input) => {
     const { calls, events, local } = translator.resume(input);

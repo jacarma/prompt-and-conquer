@@ -1,4 +1,6 @@
 import type { BaseId, Design, EmblemId } from '@pac/protocol';
+import type { Tuning } from './tuning.ts';
+import { bodyKey } from './tuning.ts';
 
 /**
  * A building's pieces, from its design and a seed. Pure (no three.js): what
@@ -70,7 +72,8 @@ function stack(models: string[]): Piece[] {
   });
 }
 
-export function blueprint(d: Design, seed: number): Blueprint {
+/** Bodies marked «off» in the studio are never picked, unless nothing else is left. */
+export function blueprint(d: Design, seed: number, tuning?: Tuning): Blueprint {
   const s = Math.max(1, Math.min(4, d.size)) - 1;
   let body: Piece[];
   let clockAt = 0.62;
@@ -84,7 +87,9 @@ export function blueprint(d: Design, seed: number): Blueprint {
   } else if (d.base === 'castillo') {
     body = stack(['castle/tower-hexagon-base', ...Array.from({ length: s }, () => 'castle/tower-hexagon-mid'), 'castle/tower-hexagon-roof']);
   } else {
-    const choices = PREFABS[d.base][s]!;
+    const all = PREFABS[d.base][s]!;
+    const on = all.filter((m) => !tuning?.bodies[bodyKey([m])]?.off);
+    const choices = on.length ? on : all;
     body = [{ model: choices[seed % choices.length]!, y: 0 }];
   }
   const b: Blueprint = { body };
@@ -95,6 +100,19 @@ export function blueprint(d: Design, seed: number): Blueprint {
     b.clockMax = d.base === 'torre' ? 0.16 : 0.1;
   }
   return b;
+}
+
+/** The body's identity, for tuning. */
+export const keyOf = (b: Blueprint): string => bodyKey(b.body.map((p) => p.model));
+
+/** Every distinct body a base can have at a size, «off» ones included: the studio's street. */
+export function variants(d: Design): Blueprint[] {
+  const seen = new Map<string, Blueprint>();
+  for (let seed = 0; seed < 16; seed++) {
+    const b = blueprint(d, seed);
+    if (!seen.has(keyOf(b))) seen.set(keyOf(b), b);
+  }
+  return [...seen.values()];
 }
 
 /** Every model a blueprint needs, to load before building it. */

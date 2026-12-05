@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import type { ResumeInput } from '@pac/protocol';
 import type { EventLog } from './log.ts';
@@ -9,6 +9,8 @@ export interface ServerOptions {
   log: EventLog;
   /** Called with a validated ResumeInput from the client. */
   onResume: (input: ResumeInput) => void;
+  /** The studio's building tuning (buildings.json). Without it, the path is 404. */
+  tuningFile?: string;
   /** The player asks for something to be built. Without it, `/order` is 404. */
   onOrder?: (text: string, moduleId?: string) => OrderResult;
   /** The built PWA (apps/client/dist). Without it, only the API is served. */
@@ -43,6 +45,7 @@ const TYPES: Record<string, string> = {
  * - `POST /resume`: the client's ResumeInput, as JSON.
  * - `POST /order`: `{ "text": "…", "moduleId"?: "…" }`, something to build,
  *   or an improvement of a building. 202, or 404/409/503 with `{ "message" }`.
+ * - `GET`/`PUT /buildings.json`: the studio's building tuning; the map reads it.
  * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  */
@@ -52,6 +55,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts, url);
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
+    if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
       return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"backend":"bridge"}');
@@ -110,6 +114,34 @@ async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOpt
   if (input === undefined) return;
   if (!isResumeInput(input)) return void res.writeHead(400).end();
   opts.onResume(input);
+  res.writeHead(204).end();
+}
+
+const MAX_TUNING = 256 * 1024;
+
+async function tuning(req: IncomingMessage, res: ServerResponse, file: string): Promise<void> {
+  if (req.method === 'GET') {
+    const body = await readFile(file, 'utf8').catch(() => '{}');
+    return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
+  }
+  if (req.method !== 'PUT') return void res.writeHead(405).end();
+  // Same rules as the other writes: JSON only (so no cross-site form can send it), size-capped.
+  if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return void res.writeHead(415).end();
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > MAX_TUNING) return void res.writeHead(413).end();
+  }
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    return void res.writeHead(400).end();
+  }
+  // The client cleans it on read (readTuning); here, only its outer shape.
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return void res.writeHead(400).end();
+  await writeFile(`${file}.tmp`, JSON.stringify(v, null, 1));
+  await rename(`${file}.tmp`, file);
   res.writeHead(204).end();
 }
 
