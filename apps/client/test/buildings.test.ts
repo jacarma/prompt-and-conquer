@@ -19,7 +19,7 @@ test('a clock tower: taller with size, the clock on its last floor', () => {
   const small = blueprint(design('torre', 1, 'nada', 'reloj'), 0);
   const big = blueprint(design('torre', 4, 'nada', 'reloj'), 0);
   assert.equal(small.body.length, 2);
-  assert.equal(big.body.length, 5);
+  assert.equal(big.body.length, 4, 'three floors and the roof at most');
   assert.ok(big.body.every((p, i) => i === 0 || p.y > big.body[i - 1]!.y), 'stacked upwards');
   for (const b of [small, big]) assert.ok(b.clockAt! > 0.2 && b.clockAt! < 0.8, String(b.clockAt));
   assert.ok(big.clockAt! > small.clockAt!, 'higher up on a taller tower');

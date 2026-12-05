@@ -20,6 +20,8 @@ export interface Blueprint {
   emblem?: string;
   /** A clock on the front, at this fraction of the height. */
   clockAt?: number;
+  /** Its largest radius, in tiles: a clock tower's is big, a shop sign's small. */
+  clockMax?: number;
 }
 
 /** Heights of the stackable castle pieces (measured from the GLBs). */
@@ -73,14 +75,14 @@ export function blueprint(d: Design, seed: number): Blueprint {
   let body: Piece[];
   let clockAt = 0.62;
   if (d.base === 'torre') {
-    // Square tower: one more floor per size; windows every other floor.
-    const mids = Array.from({ length: s }, (_, i) => ((seed >> i) & 1 ? 'castle/tower-square-mid-windows' : 'castle/tower-square-mid'));
+    // Square tower: a floor more per size, up to three (taller dwarfs everything else); windows at random.
+    const mids = Array.from({ length: Math.min(s, 2) }, (_, i) => ((seed >> i) & 1 ? 'castle/tower-square-mid-windows' : 'castle/tower-square-mid'));
     body = stack(['castle/tower-square-base', ...mids, seed & 4 ? 'castle/tower-square-top-roof-rounded' : 'castle/tower-square-top-roof-high']);
     // The clock goes in the middle of the last floor below the roof: a clock tower.
     const top = body.at(-1)!;
     clockAt = (body.at(-2)!.y + 0.55) / (top.y + H[top.model]!);
   } else if (d.base === 'castillo') {
-    body = stack(['castle/tower-hexagon-base', ...Array.from({ length: s * 2 }, () => 'castle/tower-hexagon-mid'), 'castle/tower-hexagon-roof']);
+    body = stack(['castle/tower-hexagon-base', ...Array.from({ length: s }, () => 'castle/tower-hexagon-mid'), 'castle/tower-hexagon-roof']);
   } else {
     const choices = PREFABS[d.base][s]!;
     body = [{ model: choices[seed % choices.length]!, y: 0 }];
@@ -88,7 +90,10 @@ export function blueprint(d: Design, seed: number): Blueprint {
   const b: Blueprint = { body };
   if (d.emblem !== 'nada') b.emblem = EMBLEM_MODEL[d.emblem];
   else if (d.base === 'castillo') b.emblem = 'castle/flag-pennant';
-  if (d.facade === 'reloj') b.clockAt = clockAt;
+  if (d.facade === 'reloj') {
+    b.clockAt = clockAt;
+    b.clockMax = d.base === 'torre' ? 0.16 : 0.1;
+  }
   return b;
 }
 

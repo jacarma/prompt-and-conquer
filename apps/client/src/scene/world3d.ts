@@ -33,7 +33,7 @@ function moduleStack(m: Module): ModelName[] {
   }
 }
 const FLOOR_H = 0.5;
-const FOOTPRINT = 0.92; // a building fills at most this much of its tile
+const FOOTPRINT = 1.4; // wider buildings shrink to this (in tiles); narrower keep their size
 const EMBLEM_SIZE = 0.42; // the emblem's largest side, in tiles
 
 /**
@@ -210,7 +210,8 @@ export class World3D {
     }
     const box = new THREE.Box3().setFromObject(body);
     const size = box.getSize(new THREE.Vector3());
-    const k = FOOTPRINT / Math.max(size.x, size.z, FOOTPRINT);
+    // Only wide buildings shrink, so every kit keeps its proportions and floors look alike.
+    const k = Math.min(1, FOOTPRINT / Math.max(size.x, size.z));
     body.scale.setScalar(k);
     const obj = new THREE.Group();
     obj.add(body);
@@ -228,7 +229,8 @@ export class World3D {
     }
     if (bp.clockAt !== undefined) {
       // On the face the camera sees (+z), just proud of the wall.
-      const clock = makeClock(Math.min(0.17, size.x * k * 0.22));
+      // Sized to the front, never past the blueprint's cap: a sign on a shop, a big face on a tower.
+      const clock = makeClock(Math.min(bp.clockMax ?? 0.1, size.x * k * 0.2, height * 0.12));
       clock.position.set(box.getCenter(new THREE.Vector3()).x * k, height * bp.clockAt, box.max.z * k + 0.02);
       obj.add(clock);
     }
