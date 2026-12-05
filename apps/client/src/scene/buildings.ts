@@ -13,6 +13,8 @@ export interface Piece {
   model: string;
   /** Height of its base, in model units. */
   y: number;
+  /** Turn around its vertical axis, in radians, so its front faces the camera (+z). */
+  rotY?: number;
 }
 
 export interface Blueprint {
@@ -37,6 +39,9 @@ const H: Record<string, number> = {
   'castle/tower-square-top-roof-rounded': 0.95,
   'castle/tower-hexagon-roof': 0.83,
 };
+
+/** Kits whose buildings have their front (door, shop window) towards -z: turned round to face the camera. */
+const FACES_AWAY = /^(commercial|suburban)\//;
 
 const range = (prefix: string, letters: string) => [...letters].map((l) => `${prefix}${l}`);
 
@@ -90,7 +95,8 @@ export function blueprint(d: Design, seed: number, tuning?: Tuning): Blueprint {
     const all = PREFABS[d.base][s]!;
     const on = all.filter((m) => !tuning?.bodies[bodyKey([m])]?.off);
     const choices = on.length ? on : all;
-    body = [{ model: choices[seed % choices.length]!, y: 0 }];
+    const model = choices[seed % choices.length]!;
+    body = [{ model, y: 0, ...(FACES_AWAY.test(model) ? { rotY: Math.PI } : {}) }];
   }
   const b: Blueprint = { body };
   if (d.emblem !== 'nada') b.emblem = EMBLEM_MODEL[d.emblem];

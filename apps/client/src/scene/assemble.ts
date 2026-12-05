@@ -28,6 +28,7 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
   for (const p of bp.body) {
     const piece = pieces.get(p.model)!.clone(true);
     piece.position.y = p.y;
+    if (p.rotY) piece.rotation.y = p.rotY;
     body.add(piece);
   }
   const box = new THREE.Box3().setFromObject(body);

@@ -52,3 +52,11 @@ test('tuning from the network is made safe', () => {
   assert.deepEqual(t, { bodies: { a: { scale: 3, emblem: { dy: 0.2 } } }, emblems: { 'food/tomato': { rot: 1, scale: 0.2 } } });
   assert.deepEqual(readTuning(null), { bodies: {}, emblems: {} });
 });
+
+test('city buildings are turned round: their front, not their back, faces the camera', () => {
+  for (const base of ['tienda', 'casa', 'oficina'] as const) for (const b of variants(design(base, 2))) {
+    const p = b.body[0]!;
+    assert.equal(p.rotY, /^(commercial|suburban)\//.test(p.model) ? Math.PI : undefined, p.model);
+  }
+  assert.equal(blueprint(design('torre', 2), 0).body[0]!.rotY, undefined, 'castle pieces already face the camera');
+});
