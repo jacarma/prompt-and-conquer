@@ -6,7 +6,7 @@
 
 # The game (PWA) and its event stream, both served by pac-bridge.
 :8080 {
-	reverse_proxy pac-bridge:8080
+	reverse_proxy bridge:8080
 }
 
 # Forgejo web UI, for Javi.

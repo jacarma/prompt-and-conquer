@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseBackend, parseEvent } from '../src/backend.ts';
+import { chooseBackend, parseEvent, splitSSE } from '../src/backend.ts';
 
 const base = 'https://mac.example.ts.net/';
 const answering = (status: number, body: string) => (async () => new Response(body, { status })) as typeof fetch;
@@ -29,4 +29,13 @@ test('backend.json is looked up next to the app, not at the root', async () => {
 test('only objects with a type are events', () => {
   assert.deepEqual(parseEvent('{"type":"RUN_STARTED","threadId":"t","runId":"r"}'), { type: 'RUN_STARTED', threadId: 't', runId: 'r' });
   for (const bad of ['', 'nope', 'null', '[]', '{"type":3}', '"RUN_STARTED"']) assert.equal(parseEvent(bad), undefined, bad);
+});
+
+test('SSE: whole messages out, the unfinished one kept for the next chunk', () => {
+  const a = splitSSE('id: 1\ndata: {"type":"A"}\n\n: ping\n\nevent: live\ndata: {}\n\nid: 2\ndata: {"ty');
+  assert.deepEqual(a.messages, [{ id: '1', data: '{"type":"A"}' }, { event: 'live', data: '{}' }]);
+  const b = splitSSE(`${a.rest}pe":"B"}\n\n`);
+  assert.deepEqual(b.messages, [{ id: '2', data: '{"type":"B"}' }]);
+  assert.equal(b.rest, '');
+  assert.deepEqual(splitSSE('data: a\r\ndata: b\r\n\r\n').messages, [{ data: 'a\nb' }], 'CRLF and multi-line data');
 });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { ResumeInput } from '@pac/protocol';
 import { EventLog } from '../src/log.ts';
-import { createBridgeServer } from '../src/server.ts';
+import { allowedHost, createBridgeServer } from '../src/server.ts';
 import type { OrderResult } from '../src/server.ts';
 
 async function start(opts: { staticDir?: string } = {}) {
@@ -96,7 +96,7 @@ test('backend.json tells the PWA it is served by a bridge', async () => {
   const s = await start();
   try {
     const r = await fetch(`${s.base}/backend.json`);
-    assert.deepEqual(await r.json(), { backend: 'bridge' });
+    assert.deepEqual(await r.json(), { backend: 'bridge', pairing: false });
     assert.equal(r.headers.get('cache-control'), 'no-store');
   } finally {
     await s.close();
@@ -168,5 +168,63 @@ test('buildings.json: the studio saves, the map reads; JSON objects only', async
   } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('with a token, the API wants it; the app and backend.json stay public', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-token-'));
+  mkdirSync(join(dir, 'www'));
+  writeFileSync(join(dir, 'www', 'index.html'), '<!doctype html><title>PaC</title>');
+  const got: string[] = [];
+  const server = createBridgeServer({
+    log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, token: 'secreto', staticDir: join(dir, 'www'),
+    tuningFile: join(dir, 'buildings.json'), onOrder: (t) => { got.push(t); return { ok: true }; },
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const order = (auth?: string) => fetch(`${base}/order`, { method: 'POST', body: '{"text":"hola"}', headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) } }).then((r) => r.status);
+  try {
+    assert.equal(await order(), 401);
+    assert.equal(await order('Bearer otro'), 401);
+    assert.equal(await order('secreto'), 401, 'only as a bearer token');
+    assert.deepEqual(got, []);
+    assert.equal(await order('Bearer secreto'), 202);
+    assert.deepEqual(got, ['hola']);
+    for (const p of ['/events', '/buildings.json']) assert.equal((await fetch(`${base}${p}`)).status, 401, p);
+    assert.equal((await fetch(`${base}/resume`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })).status, 401);
+    assert.equal((await fetch(`${base}/buildings.json`, { headers: { authorization: 'Bearer secreto' } })).status, 200);
+    assert.deepEqual(await (await fetch(`${base}/backend.json`)).json(), { backend: 'bridge', pairing: true });
+    assert.equal((await fetch(`${base}/`)).status, 200);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('only known host names: IP addresses, localhost and the listed ones', async () => {
+  assert.equal(allowedHost('127.0.0.1:8080'), true);
+  assert.equal(allowedHost('192.168.0.169:8080'), true);
+  assert.equal(allowedHost('[::1]:8080'), true);
+  assert.equal(allowedHost('localhost:5173'), true);
+  assert.equal(allowedHost('pac.localhost'), true);
+  assert.equal(allowedHost('evil.example.com'), false, 'a rebound name');
+  assert.equal(allowedHost('evil.example.com:8080'), false);
+  assert.equal(allowedHost('localhost.evil.com'), false);
+  assert.equal(allowedHost(undefined), false);
+  assert.equal(allowedHost('mac.tail1234.ts.net', ['mac.tail1234.ts.net']), true);
+  assert.equal(allowedHost('MAC.tail1234.ts.net.', ['mac.tail1234.ts.net']), true);
+
+  const s = await start();
+  try {
+    // fetch won't let us set Host; a raw request will.
+    const { request } = await import('node:http');
+    const status = (host: string) => new Promise<number>((ok, ko) => {
+      const u = new URL(s.base);
+      request({ host: u.hostname, port: u.port, path: '/backend.json', headers: { host } }, (r) => { r.resume(); ok(r.statusCode!); }).on('error', ko).end();
+    });
+    assert.equal(await status('evil.example.com'), 421);
+    assert.equal(await status(new URL(s.base).host), 200);
+  } finally {
+    await s.close();
   }
 });

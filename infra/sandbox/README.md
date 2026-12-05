@@ -9,11 +9,15 @@ Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin sa
                      ┌─────▼─────┐  pac-edge (entrada)
                      │   edge    │  Caddy: solo reenvía a pac-bridge y forgejo
                      └─────┬─────┘
-  ─────────────────────────┼──────────────────────── pac-agents (internal: sin ruta fuera)
-        │                  │                 │
-   ┌────▼────┐       ┌─────▼─────┐     ┌─────▼─────┐
-   │ forgejo │       │ pac-bridge│     │ OpenClaw  │──HTTPS_PROXY──┐
-   └─────────┘       └───────────┘     └───────────┘               │
+  ─────────────────────────┼──────────────────────── pac-control (internal: Caddy y lo que sirve)
+        │                  │ API solo aquí
+   ┌────▼────┐       ┌─────▼─────┐
+   │ forgejo │       │ pac-bridge│ ─── cliente, sin API ───┐
+   └────┬────┘       └───────────┘                         │
+  ──────┼──────────────────────────────────────────────────┼─ pac-agents (internal: sin ruta fuera)
+        │                                            ┌─────▼─────┐
+        └──────────── git ───────────────────────────┤ OpenClaw  │──HTTPS_PROXY──┐
+                                                     └───────────┘               │
                                                              ┌─────▼─────┐
                                                              │   proxy   │  Squid: lista blanca,
                                                              └─────┬─────┘  solo HTTPS, sin IPs privadas
@@ -25,12 +29,14 @@ Montaje del MacBook dedicado: Forgejo, OpenClaw y `pac-bridge` en una red sin sa
 - **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt`, y rechaza cualquier destino que resuelva a una IP privada.
 - **`edge`** es la única entrada. Docker no publica puertos de contenedores que solo están en una red interna, así que Caddy publica dos destinos fijos y nada más.
 - **`forgejo`** y **`pac-bridge`** no tienen ninguna ruta hacia fuera.
+- **`pac-bridge`** está en `pac-agents` solo como cliente (del Gateway y de Forgejo): su API escucha únicamente en su dirección de `pac-control` (`HOST`). Un agente no puede darse órdenes ni leer el historial. `check-isolation.sh` lo comprueba.
+- **El juego pide emparejar cada dispositivo** (un token, ver el paso 8) y solo atiende a nombres conocidos: direcciones IP, `localhost` y los de `PAC_HOSTS` (contra *DNS rebinding*).
 
 ## Ficheros
 
 | Fichero | Qué es |
 | --- | --- |
-| `compose.yml` | Las tres redes, el proxy, Forgejo, el Gateway de OpenClaw, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
+| `compose.yml` | Las cuatro redes, el proxy, Forgejo, el Gateway de OpenClaw, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
 | `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
 | `caddy/Caddyfile` | Entrada: `:8080` → juego, `:3000` → Forgejo. |
 | `openclaw/AGENTS.md` | La convención de preguntas para los agentes. |
@@ -153,6 +159,13 @@ Se construye y arranca con el resto. Sirve el juego en `:8080` y habla con el Ga
    ```
    El bridge reintenta cada 30 s; tras la aprobación guarda el token de dispositivo y no vuelve a pedirlo. Si borras el volumen, hay que emparejar otra vez.
 3. Comprueba `docker compose logs bridge`: debe decir «Conectado con OpenClaw» y «siguiendo la sesión …».
+4. **Emparejar cada móvil o navegador con el juego.** El bridge crea un token al arrancar la primera vez (en `bridge-data/token`; o fíjalo con `PAC_TOKEN`) y escribe el enlace:
+   ```sh
+   docker compose logs bridge | grep emparejar   # http://localhost:8080/#pair=…
+   ```
+   Ábrelo una vez en cada dispositivo, cambiando `localhost` por la dirección con la que llegas al Mac (o pon esa dirección en `PAC_PUBLIC_URL` para que el enlace salga ya bien). El juego guarda el token y lo borra de la barra de direcciones. Sin él, el mapa pide emparejar. Para revocar todos los dispositivos: borra `token` del volumen y reinicia el bridge.
+   - Si entras por un **nombre** (`macbook.local`, el de Tailscale…), añádelo a `PAC_HOSTS`; con una IP no hace falta.
+   - **En la Wi-Fi (`PAC_BIND=0.0.0.0`) el tráfico va sin cifrar**: en una red compartida, cualquiera puede leer el token. Con Tailscale va cifrado.
 
 ### 9. Encargos
 

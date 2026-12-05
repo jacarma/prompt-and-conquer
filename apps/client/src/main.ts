@@ -1,5 +1,5 @@
 import './style.css';
-import { bridgeBackend, chooseBackend, simulatorBackend } from './backend.ts';
+import { authHeaders, bridgeBackend, chooseBackend, pairing, simulatorBackend } from './backend.ts';
 import type { BridgeStatus } from './backend.ts';
 import { createStore } from './store.ts';
 import { loadModels } from './scene/models.ts';
@@ -12,7 +12,7 @@ import { readTuning } from './scene/tuning.ts';
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 
-const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live'>, string> = {
+const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live' | 'unpaired'>, string> = {
   connected: 'Conectado con los agentes.',
   disconnected: 'Sin conexión con el bridge. Reintentando…',
   'answer-failed': 'La respuesta no llegó al bridge. Vuelve a intentarlo.',
@@ -27,6 +27,8 @@ function toast(msg: string) {
 }
 
 async function main() {
+  // Opened with the pairing link: keep the token, wipe it from the address.
+  pairing.adopt();
   // The building studio is its own page in the same app: /estudio.
   if (/\/estudio\/?$/.test(location.pathname)) {
     document.body.classList.add('studio-on');
@@ -45,7 +47,11 @@ async function main() {
   // what happens after that is news worth a toast, a buzz or a popup.
   let live = false;
   const backend = (await chooseBackend(params.get('backend'), base)) === 'bridge'
-    ? bridgeBackend(base, (s) => { if (s === 'live') live = true; else toast(BRIDGE_STATUS[s]); })
+    ? bridgeBackend(base, (s) => {
+      if (s === 'live') live = true;
+      else if (s === 'unpaired') { pairing.forget(); $('pairCard').classList.add('on'); }
+      else toast(BRIDGE_STATUS[s]);
+    })
     // ?speed=4 plays the simulated scenario four times faster.
     : (live = true, simulatorBackend({ speed: Number(params.get('speed')) || 1 }));
   const store = createStore(backend);
@@ -81,7 +87,7 @@ async function main() {
 
   world.onProject = (project) => overlay.update(project);
   // The studio's tuning, if a bridge serves it (elsewhere: nothing tuned).
-  fetch(new URL('buildings.json', base), { cache: 'no-store' }).then((r) => r.json()).then((t) => world.setTuning(readTuning(t)), () => {});
+  fetch(new URL('buildings.json', base), { cache: 'no-store', headers: authHeaders() }).then((r) => r.json()).then((t) => world.setTuning(readTuning(t)), () => {});
   world.onFrame = ({ fps, calls, idle }) => {
     $('fps').textContent = String(fps);
     $('calls').textContent = String(calls);

@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { EventLog } from './log.ts';
 import { connectGateway } from './gateway.ts';
@@ -22,6 +24,23 @@ const port = Number(env['PORT'] ?? 8080);
 const sessions = (env['PAC_SESSIONS'] ?? 'agent:main:main').split(',').map((s) => s.trim()).filter(Boolean);
 
 const log = new EventLog(join(dataDir, 'events.jsonl'));
+
+/**
+ * The pairing token: PAC_TOKEN, or one made on first start and kept with the
+ * data. A device pairs by opening the game once with `#pair=<token>`.
+ */
+function pairingToken(): string {
+  if (env['PAC_TOKEN']) return env['PAC_TOKEN'];
+  const file = join(dataDir, 'token');
+  if (existsSync(file)) return readFileSync(file, 'utf8').trim();
+  mkdirSync(dataDir, { recursive: true });
+  const t = randomBytes(24).toString('base64url');
+  writeFileSync(file, `${t}\n`, { mode: 0o600 });
+  chmodSync(file, 0o600);
+  return t;
+}
+const token = pairingToken();
+const hosts = (env['PAC_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
 for (const e of closeStaleRuns(log.since(), String(Date.now()))) log.append(e);
 
 const translator = new Translator();
@@ -116,6 +135,8 @@ const gateway = connectGateway({
 const server = createBridgeServer({
   log,
   tuningFile: join(dataDir, 'buildings.json'),
+  token,
+  hosts,
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   onResume: (input) => {
     const { calls, events, local } = translator.resume(input);
@@ -140,7 +161,13 @@ call = (c) => {
   });
 };
 
-server.listen(port, () => console.log(`[bridge] escuchando en :${port}; sesiones: ${sessions.join(', ')}; datos en ${dataDir}`));
+// HOST: listen on one address only (in the sandbox, the control network's, so agents can't reach the API).
+const host = env['HOST'] || undefined;
+server.listen(port, host, () => {
+  console.log(`[bridge] escuchando en ${host ?? '*'}:${port}; sesiones: ${sessions.join(', ')}; datos en ${dataDir}`);
+  const pub = (env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
+  console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}`);
+});
 
 const shutdown = () => {
   gateway.stop();

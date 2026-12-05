@@ -47,16 +47,21 @@ El Gateway exige que cada cliente firme el reto de conexión con una identidad d
 | `PAC_DATA_DIR` | `./data` | Registro de eventos, clave y token |
 | `PAC_STATIC_DIR` | | La PWA compilada; sin ella solo se sirve la API |
 | `PORT` | `8080` | |
+| `HOST` | todas | Dirección en la que escucha la API (en el sandbox, la de `pac-control`) |
+| `PAC_TOKEN` | se crea en `$PAC_DATA_DIR/token` | Token de emparejamiento: la API pide `Authorization: Bearer <token>`; la PWA y `backend.json` son públicas |
+| `PAC_HOSTS` | | Nombres admitidos además de IPs y `localhost` (los demás reciben 421, contra *DNS rebinding*) |
+| `PAC_PUBLIC_URL` | `http://localhost:8080/` | Dónde se abre el juego: el enlace de emparejamiento del log empieza así |
 | `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS` | | `1` para usar `ws://` con un nombre de contenedor. El cliente de OpenClaw solo acepta `ws://` sin TLS hacia IPs privadas, `.local` o `.ts.net` |
 
 ## API
 
 - `GET /events`: Server-Sent Events, un evento AG-UI por mensaje.
 - `POST /resume`: un `ResumeInput` en JSON. Solo acepta `application/json`, y el bridge no responde a CORS: así el navegador no deja que otra web abierta apruebe comandos.
-- `GET /backend.json`: `{"backend":"bridge"}`. La PWA lo usa para saber que la sirve un bridge.
+- `POST /order`, `GET`/`PUT /buildings.json`: encargos y el ajuste del estudio.
+- `GET /backend.json`: `{"backend":"bridge","pairing":true}`. La PWA lo usa para saber que la sirve un bridge.
 - Todo lo demás: la PWA.
 
-**Sin autenticación propia**: quien llegue al puerto puede aprobar comandos. En el sandbox solo se publica en `127.0.0.1` y se entra por Tailscale.
+**Emparejamiento**: todas las rutas de la API piden `Authorization: Bearer <token>` (ver `PAC_TOKEN`). El dispositivo lo recibe una vez con el enlace `#pair=…` del log, lo guarda en su almacenamiento (nunca en una cookie: la vista previa, en otro puerto del mismo host, la recibiría) y lee `/events` con `fetch`, porque `EventSource` no manda cabeceras. Además, solo se atiende a nombres conocidos (`PAC_HOSTS`).
 
 ## Desarrollo
 

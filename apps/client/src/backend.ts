@@ -27,14 +27,72 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
   };
 }
 
-/** `live`: the history has been replayed; what comes next is happening now. */
-export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live';
+/**
+ * `live`: the history has been replayed; what comes next is happening now.
+ * `unpaired`: the bridge doesn't know this device (no token, or a wrong one).
+ */
+export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live' | 'unpaired';
+
+const TOKEN_KEY = 'pac.token';
+
+/**
+ * The pairing token. It arrives once in the address (`#pair=…`), is kept in
+ * this origin's storage and travels in a header: never in a cookie, which
+ * the preview (same host, another port) would also get.
+ */
+export const pairing = {
+  /** Takes `#pair=…` from the address, keeps it, and wipes it from the address and history. */
+  adopt(loc: Location = location): void {
+    const m = /^#pair=([\w-]+)$/.exec(loc.hash);
+    if (!m) return;
+    try { localStorage.setItem(TOKEN_KEY, m[1]!); } catch { /* private mode: paired until reload */ memory = m[1]; }
+    history.replaceState(null, '', loc.pathname + loc.search);
+  },
+  token(): string | undefined {
+    try { return localStorage.getItem(TOKEN_KEY) ?? memory; } catch { return memory; }
+  },
+  forget(): void {
+    memory = undefined;
+    try { localStorage.removeItem(TOKEN_KEY); } catch { /* nothing kept */ }
+  },
+};
+let memory: string | undefined;
+
+/** Headers for the bridge's API: the token, if this device has one. */
+export function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const t = pairing.token();
+  return t ? { ...extra, authorization: `Bearer ${t}` } : extra;
+}
+
+/** Server-Sent Events from a text buffer: whole messages, and what's left for the next chunk. */
+export function splitSSE(buffer: string): { messages: { event?: string; id?: string; data: string }[]; rest: string } {
+  const blocks = buffer.split(/\r?\n\r?\n/);
+  const rest = blocks.pop() ?? '';
+  const messages = [];
+  for (const block of blocks) {
+    const m: { event?: string; id?: string; data: string } = { data: '' };
+    const data: string[] = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (!line || line.startsWith(':')) continue;
+      const i = line.indexOf(':');
+      const field = i < 0 ? line : line.slice(0, i);
+      const value = i < 0 ? '' : line.slice(i + 1).replace(/^ /, '');
+      if (field === 'data') data.push(value);
+      else if (field === 'event') m.event = value;
+      else if (field === 'id') m.id = value;
+    }
+    if (!data.length && !m.event) continue;
+    m.data = data.join('\n');
+    messages.push(m);
+  }
+  return { messages, rest };
+}
 
 /**
  * pac-bridge, on this same origin: events by Server-Sent Events (the whole
- * log first, so the world is rebuilt from scratch; EventSource resumes with
- * Last-Event-ID after a drop), answers by POST. Same origin only: the bridge
- * refuses answers from other origins.
+ * log first, so the world is rebuilt from scratch; after a drop, only what
+ * was missed), answers by POST. Read with fetch, not EventSource, because the
+ * token goes in a header.
  */
 export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void = () => {}): Backend {
   const listeners = new Set<(e: AguiEvent) => void>();
@@ -52,14 +110,15 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       return () => listeners.delete(l);
     },
     resume(input) {
-      fetch(new URL('resume', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
-        .then((r) => { if (!r.ok) onStatus('answer-failed'); })
+      fetch(new URL('resume', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(input) })
+        .then((r) => { if (!r.ok) onStatus(r.status === 401 ? 'unpaired' : 'answer-failed'); })
         .catch(() => onStatus('answer-failed'));
     },
     async order(text, moduleId) {
       try {
-        const r = await fetch(new URL('order', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(moduleId ? { text, moduleId } : { text }) });
+        const r = await fetch(new URL('order', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(moduleId ? { text, moduleId } : { text }) });
         if (r.ok) return undefined;
+        if (r.status === 401) onStatus('unpaired');
         const body = (await r.json().catch(() => null)) as { message?: unknown } | null;
         return typeof body?.message === 'string' ? body.message : `El bridge no aceptó el encargo (${r.status}).`;
       } catch {
@@ -67,31 +126,50 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       }
     },
     start() {
-      // The browser retries a dropped stream by itself, but gives up for good
-      // when the server answers with an error (a 502 while the bridge
-      // restarts): then we open a new one, asking only for what we missed.
+      // Reconnects on its own, with backoff, asking only for what was missed.
+      // A stream that goes quiet past two heartbeats is taken for dead (phones
+      // drop connections without telling).
       let lastId = 0;
       let wait = 1000;
-      const connect = () => {
+      const connect = async () => {
         const url = new URL('events', base);
         if (lastId > 0) url.searchParams.set('since', String(lastId));
-        const source = new EventSource(url);
-        source.addEventListener('live', () => onStatus('live'));
-        source.onopen = () => { wait = 1000; status(true); };
-        source.onerror = () => {
-          status(false);
-          if (source.readyState !== EventSource.CLOSED) return;
-          setTimeout(connect, wait);
-          wait = Math.min(wait * 2, 15_000);
-        };
-        source.onmessage = (m: MessageEvent<string>) => {
-          const id = Number(m.lastEventId);
-          if (Number.isInteger(id) && id > lastId) lastId = id;
-          const e = parseEvent(m.data);
-          if (e) for (const l of listeners) l(e);
-        };
+        const ac = new AbortController();
+        let quiet: ReturnType<typeof setTimeout> | undefined;
+        const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(), 60_000); };
+        try {
+          const r = await fetch(url, { headers: authHeaders({ accept: 'text/event-stream' }), cache: 'no-store', signal: ac.signal });
+          if (r.status === 401) { status(false); onStatus('unpaired'); return; }
+          if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+          wait = 1000;
+          status(true);
+          alive();
+          const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+          let buf = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            alive();
+            const { messages, rest } = splitSSE(buf + value);
+            buf = rest;
+            for (const m of messages) {
+              if (m.event === 'live') { onStatus('live'); continue; }
+              const id = Number(m.id);
+              if (Number.isInteger(id) && id > lastId) lastId = id;
+              const e = parseEvent(m.data);
+              if (e) for (const l of listeners) l(e);
+            }
+          }
+        } catch {
+          // Dropped, refused or timed out: try again below.
+        } finally {
+          clearTimeout(quiet);
+        }
+        status(false);
+        setTimeout(() => void connect(), wait);
+        wait = Math.min(wait * 2, 15_000);
       };
-      connect();
+      void connect();
     },
   };
 }

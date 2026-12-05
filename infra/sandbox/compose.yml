@@ -1,9 +1,12 @@
 # Prompt & Conquer: local sandbox for real agents.
 #
-# Three networks, three roles:
-#   agents  internal, no route out. Forgejo, OpenClaw and pac-bridge live here.
-#   egress  the only way out, and only the proxy is on it (domain allowlist).
-#   edge    the only way in: Caddy publishes fixed upstreams on the Mac's ports.
+# Four networks, four roles:
+#   agents   internal, no route out. Forgejo, OpenClaw and pac-bridge live here.
+#   egress   the only way out, and only the proxy is on it (domain allowlist).
+#   edge     the only way in: Caddy publishes fixed upstreams on the Mac's ports.
+#   control  internal, between Caddy and what it serves. The bridge's HTTP API
+#            listens only here: on `agents` it is a client (of OpenClaw and
+#            Forgejo), never a server, so an agent can't give itself orders.
 #
 # Docker does not publish ports of containers that are only on an internal
 # network, hence `edge`. Caddy reverse-proxies to fixed upstreams, so agents
@@ -53,6 +56,7 @@ services:
       - forgejo-data:/data
     networks:
       agents: {}
+      control: {}
 
   bridge:
     build:
@@ -61,6 +65,14 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8080"
+      # Only on the control network's address (see the top of this file).
+      HOST: 172.31.0.10
+      # The pairing token is made on first start and kept in bridge-data; its
+      # link is in the log (`docker compose logs bridge | grep emparejar`).
+      # Host names allowed besides IPs and localhost (e.g. the Tailscale name).
+      PAC_HOSTS: ${PAC_HOSTS:-}
+      PAC_PUBLIC_URL: ${PAC_PUBLIC_URL:-http://localhost:8080/}
+      PAC_TOKEN: ${PAC_TOKEN:-}
       OPENCLAW_GATEWAY_URL: ${OPENCLAW_GATEWAY_URL:-ws://openclaw-gateway:18789}
       OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
       # OpenClaw sessions shown on the map, comma-separated. Orders go to the first.
@@ -86,8 +98,9 @@ services:
       # Event log, device key and device token.
       - bridge-data:/data
     networks:
-      agents:
-        aliases: [pac-bridge]
+      agents: {}
+      control:
+        ipv4_address: 172.31.0.10
 
   openclaw-gateway:
     image: ghcr.io/openclaw/openclaw:${OPENCLAW_VERSION:-2026.12.2}
@@ -109,7 +122,7 @@ services:
       # Out through the proxy only; the rest of pac-agents is reached directly.
       HTTPS_PROXY: http://proxy:3128
       HTTP_PROXY: http://proxy:3128
-      NO_PROXY: localhost,127.0.0.1,forgejo,pac-bridge,openclaw-gateway
+      NO_PROXY: localhost,127.0.0.1,forgejo,openclaw-gateway
       NODE_USE_ENV_PROXY: "1"
       # Git against Forgejo as `agente`. The token file is in the volume
       # (see README.md, step 7); nothing else is configured for git.
@@ -141,7 +154,7 @@ services:
       - ${FORGEJO_BIND:-127.0.0.1}:3000:3000
     networks:
       edge: {}
-      agents: {}
+      control: {}
 
 networks:
   agents:
@@ -154,6 +167,12 @@ networks:
     name: pac-egress
   edge:
     name: pac-edge
+  control:
+    name: pac-control
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
 
 volumes:
   bridge-data:

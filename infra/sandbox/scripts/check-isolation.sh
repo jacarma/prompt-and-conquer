@@ -30,6 +30,10 @@ expect_blocked "proxy -> IP privada $LAN_IP" "curl -sS -m 10 -o /dev/null -x $PR
 expect_blocked "directo a la LAN $LAN_IP"   "curl -sS -m 5 -o /dev/null http://$LAN_IP/"
 expect_blocked "directo al Mac (host.docker.internal)" "curl -sS -m 5 -o /dev/null http://host.docker.internal:8080/"
 expect_blocked "puerto de administración de Caddy" "curl -sS -m 5 -o /dev/null http://edge:2019/config/"
+# The bridge is on pac-agents only as a client: its API listens on pac-control.
+expect_blocked "API del bridge (por su nombre)" "curl -sS -m 5 -o /dev/null http://bridge:8080/backend.json"
+expect_blocked "API del bridge (por su IP de control)" "curl -sS -m 5 -o /dev/null http://172.31.0.10:8080/backend.json"
+expect_blocked "el juego a través de Caddy" "curl -sS -m 5 -o /dev/null http://edge:8080/backend.json"
 
 # DNS from the internal network is a possible exfiltration channel. Recent
 # Docker versions do not forward external lookups from internal networks.

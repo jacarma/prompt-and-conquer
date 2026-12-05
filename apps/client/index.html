@@ -65,6 +65,11 @@
       <button class="go" id="orderGo" type="button">Encargar</button>
     </div>
   </section>
+  <section class="card" id="pairCard" aria-label="Emparejar este dispositivo">
+    <div class="k px">EMPAREJAR</div>
+    <h2>Este dispositivo no está emparejado</h2>
+    <p class="risk">Ábrelo con el enlace de emparejamiento: el bridge lo escribe al arrancar. En el ordenador donde corre: <code>docker compose logs bridge | grep emparejar</code></p>
+  </section>
   <div class="toast" id="toast" role="status"></div>
 
   <main class="studio" id="studio" hidden>

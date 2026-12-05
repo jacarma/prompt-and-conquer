@@ -6,6 +6,7 @@ import type { Blueprint } from '../scene/buildings.ts';
 import { keyOf, modelsOf, variants } from '../scene/buildings.ts';
 import { loadedPieces, preloadPieces } from '../scene/models.ts';
 import type { BodyTune, EmblemTune, Tuning } from '../scene/tuning.ts';
+import { authHeaders } from '../backend.ts';
 import { readTuning } from '../scene/tuning.ts';
 
 /**
@@ -25,7 +26,7 @@ interface Slider { label: string; min: number; max: number; step: number; get: (
 export async function startStudio(root: HTMLElement): Promise<void> {
   const base = new URL(import.meta.env.BASE_URL, location.href);
   const params = new URLSearchParams(location.search);
-  let tuning: Tuning = await fetch(new URL('buildings.json', base), { cache: 'no-store' }).then((r) => r.json()).then(readTuning, () => readTuning(null));
+  let tuning: Tuning = await fetch(new URL('buildings.json', base), { cache: 'no-store', headers: authHeaders() }).then((r) => r.json()).then(readTuning, () => readTuning(null));
   // Looking at a body creates an empty entry; only real values count as changes.
   const clean = (t: Tuning): Tuning => {
     const out: Tuning = { bodies: {}, emblems: {} };
@@ -241,9 +242,9 @@ export async function startStudio(root: HTMLElement): Promise<void> {
     // Only what was tuned goes in the file.
     const body = JSON.stringify(clean(tuning));
     status('Guardando…');
-    const r = await fetch(new URL('buildings.json', base), { method: 'PUT', headers: { 'content-type': 'application/json' }, body }).catch(() => null);
+    const r = await fetch(new URL('buildings.json', base), { method: 'PUT', headers: authHeaders({ 'content-type': 'application/json' }), body }).catch(() => null);
     if (r?.ok) { saved = body; render(); status('Guardado: el mapa lo usará al recargar'); }
-    else status('No se pudo guardar (¿el estudio está servido por el bridge?)');
+    else status(r?.status === 401 ? 'No se pudo guardar: este dispositivo no está emparejado' : 'No se pudo guardar (¿el estudio está servido por el bridge?)');
   });
   $('.st-view').addEventListener('click', () => { azimuth = 0; resize(); });
 

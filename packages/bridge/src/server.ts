@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
@@ -16,6 +17,14 @@ export interface ServerOptions {
   /** The built PWA (apps/client/dist). Without it, only the API is served. */
   staticDir?: string;
   heartbeatMs?: number;
+  /**
+   * The pairing token. With it, every API route but `backend.json` wants
+   * `Authorization: Bearer <token>`; the PWA itself stays public (it's just
+   * the app). Without it, the API is open: tests and the dev server only.
+   */
+  token?: string;
+  /** Host names allowed besides IP addresses and localhost, e.g. a Tailscale name. */
+  hosts?: readonly string[];
 }
 
 const MAX_BODY = 64 * 1024;
@@ -39,6 +48,28 @@ const TYPES: Record<string, string> = {
 };
 
 /**
+ * Only names we know reach us. A page on some domain the attacker points at
+ * this machine (DNS rebinding) would otherwise be same-origin with the API.
+ * IP addresses can't be rebound, so any is fine; names must be listed.
+ */
+export function allowedHost(header: string | undefined, extra: readonly string[] = []): boolean {
+  if (!header) return false;
+  const host = header.startsWith('[') ? header.slice(0, header.indexOf(']') + 1) : header.replace(/:\d+$/, '');
+  const h = host.toLowerCase().replace(/\.$/, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || /^\[[0-9a-f:.]+\]$/.test(h)) return true;
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  return extra.some((x) => x.toLowerCase() === h);
+}
+
+const digest = (s: string) => createHash('sha256').update(s).digest();
+
+/** Constant time, whatever the lengths. */
+export function rightToken(header: string | undefined, token: string): boolean {
+  const m = /^Bearer (.+)$/.exec(header ?? '');
+  return !!m && timingSafeEqual(digest(m[1]!), digest(token));
+}
+
+/**
  * - `GET /events`: Server-Sent Events, one AG-UI event per message. The whole
  *   log first, then live. Event ids are log positions, so a reconnecting
  *   EventSource (Last-Event-ID, or `?since=`) gets only what it missed.
@@ -48,17 +79,26 @@ const TYPES: Record<string, string> = {
  * - `GET`/`PUT /buildings.json`: the studio's building tuning; the map reads it.
  * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
  * - Anything else: the PWA.
+ *
+ * Every request needs a known Host (see allowedHost); the API, the token.
  */
 export function createBridgeServer(opts: ServerOptions): Server {
   return createServer((req, res) => {
+    if (!allowedHost(req.headers.host, opts.hosts)) {
+      return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
+    }
     const url = new URL(req.url ?? '/', 'http://bridge');
+    const api = ['/events', '/resume', '/order', '/buildings.json'].includes(url.pathname);
+    if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
+      return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
+    }
     if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts, url);
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
-      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"backend":"bridge"}');
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
     res.writeHead(405).end();
@@ -66,7 +106,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
 }
 
 function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, url: URL): void {
-  // Last-Event-ID when the browser reconnects by itself; ?since= when the client opens a new EventSource.
+  // Last-Event-ID or ?since=: where the client's copy ends.
   const last = Number(req.headers['last-event-id'] ?? url.searchParams.get('since'));
   const from = Number.isInteger(last) && last > 0 ? last : 0;
   res.writeHead(200, {
@@ -91,8 +131,8 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
 /**
  * Reads a JSON body. JSON only: a cross-site page can't send it without a
  * CORS preflight, which this server never answers, so the browser never sends
- * the POST. (No Origin check: Tailscale and Caddy sit in front and may rewrite
- * Host.) Answers the error itself and returns undefined on failure.
+ * the POST. The token and the Host check do the rest. Answers the error
+ * itself and returns undefined on failure.
  */
 async function jsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   if (req.method !== 'POST') return void res.writeHead(405).end();
