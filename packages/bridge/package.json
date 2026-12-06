@@ -16,6 +16,7 @@
     "node": ">=22.19"
   },
   "dependencies": {
-    "@pac/protocol": "workspace:*"
+    "@pac/protocol": "workspace:*",
+    "qrcode-terminal": "0.12.0"
   }
 }

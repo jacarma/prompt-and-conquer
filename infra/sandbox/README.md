@@ -79,22 +79,26 @@ La primera vez, OpenCode crea el proyecto vacío (`main`) y su clon, y tarda med
 De menos a más abierto:
 
 1. **Solo este ordenador** (por defecto, `PAC_BIND=127.0.0.1`): `http://localhost:8080`.
-2. **Mi móvil desde cualquier sitio, con Tailscale** (recomendado para el móvil). Instálalo en el Mac y en el móvil, y publica el puerto con HTTPS dentro de tu tailnet:
-   ```sh
-   tailscale serve --bg 8080      # https://<mac>.<tailnet>.ts.net/
-   ```
-   Pon ese nombre en `PAC_HOSTS` y `docker compose up -d bridge`. El HTTPS hace falta para instalar la PWA y para las notificaciones. Usa `serve`, **no `funnel`**: `funnel` lo publicaría en internet. Cualquiera de tu tailnet con acceso a esa máquina llega al juego (y tendrá que emparejarse).
+2. **Mi móvil desde cualquier sitio, con Tailscale** (recomendado para el móvil). Una vez:
+   1. Cuenta de Tailscale; la app en el móvil, con esa cuenta.
+   2. En su panel, activa **MagicDNS** y **HTTPS Certificates** (DNS), y crea una *auth key* (Settings → Keys). Ponla en `.env` como `TS_AUTHKEY`.
+   3. En `.env`: `PAC_HOSTS=pac.<tu-tailnet>.ts.net`, `PAC_PUBLIC_URL=https://pac.<tu-tailnet>.ts.net/` y `PAC_PREVIEW_PUBLIC_URL=https://pac.<tu-tailnet>.ts.net:8443`.
+   4. `docker compose --profile tailscale up -d`.
+
+   El contenedor `tailscale` (sin privilegios, en modo *userspace*) mete la máquina `pac` en tu tailnet y publica con HTTPS el juego (`:443`) y el puerto (`:8443`): nada se abre en la Wi-Fi ni en internet. El HTTPS hace falta para instalar la PWA y para las notificaciones. Cualquiera de tu tailnet que llegue a esa máquina ve la puerta del juego (y tiene que emparejarse). *Sin probar todavía*: si el juego contesta «Nombre desconocido», mira qué nombre dice y añádelo a `PAC_HOSTS`.
+
+   También vale Tailscale instalado en el Mac: `tailscale serve --bg 8080` y `tailscale serve --bg --https=8443 8081`, con los mismos `PAC_*`. Usa `serve`, **no `funnel`**: `funnel` lo publicaría en internet.
 3. **Mi Wi-Fi**: `PAC_BIND=0.0.0.0` y `docker compose up -d edge`; entra por `http://<ip-del-mac>:8080`. **Va sin cifrar**: en una red compartida, cualquiera puede leer el token. Sin HTTPS no se instala la PWA.
 
 ### 5. Emparejar cada dispositivo
 
-El bridge crea un token al arrancar la primera vez (en `bridge-data/token`; o fíjalo con `PAC_TOKEN`) y escribe el enlace:
+El bridge crea un token al arrancar la primera vez (en `bridge-data/token`; o fíjalo con `PAC_TOKEN`). El enlace de emparejamiento, como QR para escanearlo con el móvil:
 
 ```sh
-docker compose logs bridge | grep emparejar   # http://localhost:8080/#pair=…
+docker compose exec bridge node --experimental-strip-types packages/bridge/scripts/pair.ts http://<ip-del-mac>:8080/
 ```
 
-Ábrelo una vez en cada dispositivo, cambiando `localhost` por la dirección con la que llegas al Mac (o pon esa dirección en `PAC_PUBLIC_URL` para que el enlace salga ya bien). El juego guarda el token y lo borra de la barra de direcciones; sin él, el mapa pide emparejar. Para revocar todos los dispositivos: borra `token` del volumen y reinicia el bridge.
+Sin dirección usa `PAC_PUBLIC_URL`. El enlace lleva el token: quien vea el QR puede usar el juego, así que enséñaselo solo a tu móvil. También está en `docker compose logs bridge | grep emparejar`, con `localhost` (cámbialo por la dirección con la que llegas al Mac). El juego guarda el token y lo borra de la barra de direcciones; sin él, el mapa pide emparejar. Para revocar todos los dispositivos: borra `token` del volumen y reinicia el bridge.
 
 Si entras por un **nombre** (`macbook.local`, el de Tailscale…), añádelo a `PAC_HOSTS`; con una IP no hace falta.
 

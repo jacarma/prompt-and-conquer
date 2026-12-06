@@ -154,6 +154,26 @@ services:
       control: {}
       port: {}
 
+  # Optional (docker compose --profile tailscale up -d): the game and the port
+  # on your tailnet, with HTTPS, without opening anything on the Wi-Fi.
+  # Needs TS_AUTHKEY in .env (README.md, step 4). Not an agent's container:
+  # it reaches Tailscale directly, and only Caddy's two doors behind it.
+  tailscale:
+    image: tailscale/tailscale:stable
+    profiles: [tailscale]
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-pac}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    networks:
+      edge: {}
+
 networks:
   agents:
     name: pac-agents
@@ -182,3 +202,4 @@ volumes:
   repo:
   preview-cache:
   squid-logs:
+  tailscale-state:
