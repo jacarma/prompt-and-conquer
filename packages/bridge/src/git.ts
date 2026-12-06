@@ -8,11 +8,12 @@ const run = promisify(execFile);
  * A bare git repo the bridge can read (in the sandbox, the volume the agent
  * pushes to, mounted read-only). `url` is how the agent sees it.
  */
-export function localRepo(gitDir: string, url = gitDir): Repo {
+export function localRepo(gitDir: string, url = gitDir, web?: string): Repo {
   // The volume belongs to the agent's user: git would refuse it as «dubious ownership».
   const git = async (...args: string[]) => (await run('git', ['-c', 'safe.directory=*', `--git-dir=${gitDir}`, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   return {
     url,
+    ...(web ? { webUrl: (base: string | undefined, head: string) => (base ? `${web}/compare/${base}...${head}` : `${web}/commit/${head}`) } : {}),
     async head() {
       try {
         return (await git('rev-parse', '--verify', '--quiet', 'refs/heads/main')).trim() || undefined;
@@ -29,6 +30,15 @@ export function localRepo(gitDir: string, url = gitDir): Repo {
       }
     },
   };
+}
+
+/**
+ * The web page of a repo from its clone URL, for GitHub and GitLab:
+ * https://github.com/o/r.git → https://github.com/o/r. Others: none.
+ */
+export function webOf(cloneUrl: string | undefined): string | undefined {
+  const m = /^https:\/\/(?:[^@/]+@)?(github\.com|gitlab\.com)\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(cloneUrl ?? '');
+  return m ? `https://${m[1]}/${m[2]}` : undefined;
 }
 
 /** `git log --numstat --format=%x1e%H%x1f%s` → changes, newest first, with lines added plus removed. */

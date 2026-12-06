@@ -123,6 +123,19 @@ Sabe ejecutar:
 
 Node y Python vienen en la imagen; otros lenguajes, todavía no. Con Tailscale, publica también el puerto (`tailscale serve --bg --https=8443 8081`) y pon su dirección en `PAC_PREVIEW_PUBLIC_URL`.
 
+### 8. El repo de origen (GitHub, GitLab…), opcional
+
+Para que el código viva también en tu GitHub o GitLab. Recomendado: **un repo nuevo y vacío solo para esto**; nunca uno que importe (esto todavía no es para eso: ver `docs/mvp-plan.md`).
+
+1. Crea el repo y un **token *fine-grained* solo para ese repo**, con permiso **Contents: read and write** y nada más (sin *Workflows*: así el agente no puede tocar `.github/workflows/`), y con caducidad corta.
+2. En GitHub, si tu plan lo permite, una regla en `main`: sin *force push* ni borrado.
+3. En `.env`: `PAC_UPSTREAM_URL=https://github.com/<tú>/<repo>.git` y `PAC_UPSTREAM_TOKEN=<el token>`. Añade `github.com` (o `gitlab.com`) a `squid/allowlist.txt` y `docker compose restart proxy`.
+4. `docker compose up -d opencode bridge`.
+
+El agente sigue subiendo a `/repo` (lo que leen el juego y el puerto), y cada push a `main` se copia al de origen, **sin forzar nunca**: si allí ha cambiado algo, el agente ve el aviso en su `git push` y la copia del juego sigue por delante hasta que se resuelva. Si el proyecto aún estaba vacío, empieza con lo que haya en el de origen. Las tarjetas de los edificios enlazan a sus commits en GitHub o GitLab.
+
+El token lo tiene el agente: es el riesgo que se acepta para MVP1 (solo llega a ese repo, y sin *Workflows*).
+
 ### Ver el código que se ha construido
 
 El proyecto vive en el volumen `repo`. Para copiarlo fuera (es código escrito por un agente: léelo antes de ejecutarlo):

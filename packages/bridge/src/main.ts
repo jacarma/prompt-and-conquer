@@ -6,7 +6,7 @@ import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
 import type { HarnessCall, HarnessStatus } from './harness.ts';
 import { openCodeHarness } from './opencode.ts';
-import { localRepo } from './git.ts';
+import { localRepo, webOf } from './git.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect, modelArchitect } from './architect.ts';
@@ -50,7 +50,7 @@ const translator = new Translator();
 const publish = (events: ReturnType<Translator['event']>) => { for (const e of events) log.append(e); };
 
 // The project repo: a bare repo the agent pushes to, read here (read-only). How a building is known to be built.
-const repo: Repo | undefined = env['PAC_REPO_DIR'] ? localRepo(env['PAC_REPO_DIR'], env['PAC_REPO_URL'] || env['PAC_REPO_DIR']) : undefined;
+const repo: Repo | undefined = env['PAC_REPO_DIR'] ? localRepo(env['PAC_REPO_DIR'], env['PAC_REPO_URL'] || env['PAC_REPO_DIR'], webOf(env['PAC_UPSTREAM_URL'])) : undefined;
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),

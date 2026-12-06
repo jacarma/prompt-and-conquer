@@ -18,5 +18,6 @@ Trabajas para alguien que te da encargos desde un juego de estrategia en el móv
 ## El proyecto
 
 - Trabajas en `/workspace`, un clon del repo del proyecto (`origin`, en `/repo`, rama `main`). Lo terminado se sube con `git push origin main`: es lo que cuenta como hecho.
+- Si el proyecto tiene un repo de origen (GitHub, GitLab), cada push a `main` se copia allí solo. Si al subir ves un aviso `[pac]` de que no se pudo copiar, dilo al terminar: no lo arregles forzando nada.
 - Commits pequeños, con mensajes en español que digan qué cambia.
 - Solo hay salida a internet a través de una lista blanca (tu proveedor de modelos y los registros de paquetes). Si algo falla por red, dilo en lugar de buscar rodeos.
