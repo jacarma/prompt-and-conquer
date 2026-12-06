@@ -10,6 +10,9 @@ import { localRepo } from './git.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect } from './architect.ts';
+import { watchPort } from './port.ts';
+import { gameEvent, isGameEvent } from '@pac/protocol';
+import type { Port } from '@pac/protocol';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -109,11 +112,32 @@ harness.start({
   status: onStatus,
 });
 
+// The port: the product's preview, rebuilt on every new commit (see packages/preview).
+const lastPort = log.since().filter((e) => isGameEvent(e) && e.name === 'game:port').at(-1) as { value: Port } | undefined;
+const preview = env['PAC_PREVIEW_URL']
+  ? watchPort(env['PAC_PREVIEW_URL'], (p) => {
+      const was = lastPortState;
+      lastPortState = p;
+      const short = p.sha ? ` (${p.sha.slice(0, 7)})` : '';
+      const notice =
+        p.state === 'ready' ? `El puerto: versión nueva lista${short}`
+        : p.state === 'failed' ? `El puerto: la versión${short} no arranca: ${p.error ?? 'error'}`
+        : p.state === 'unsupported' && was?.state !== 'unsupported' ? `El puerto no sabe qué enseñar: ${p.error ?? ''}`
+        : undefined;
+      publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
+    }, lastPort ? { last: lastPort.value } : {})
+  : undefined;
+let lastPortState: Port | undefined = lastPort?.value;
+
 const server = createBridgeServer({
   log,
   tuningFile: join(dataDir, 'buildings.json'),
   token,
   hosts,
+  ...(preview ? { port: {
+    open: preview.open,
+    ...(env['PAC_PREVIEW_PUBLIC_URL'] ? { publicUrl: env['PAC_PREVIEW_PUBLIC_URL'] } : { publicPort: Number(env['PAC_PREVIEW_PORT'] ?? 8081) }),
+  } } : {}),
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   onResume: (input) => {
     const { calls, events, local } = translator.resume(input);
@@ -141,6 +165,7 @@ server.listen(port, host, () => {
 
 const shutdown = () => {
   harness.stop();
+  preview?.stop();
   server.close();
   setTimeout(() => process.exit(0), 500).unref();
 };

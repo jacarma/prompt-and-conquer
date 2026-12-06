@@ -5,6 +5,7 @@ import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import type { ResumeInput } from '@pac/protocol';
 import type { EventLog } from './log.ts';
+import { isPass, pass, redeem, ticket } from './port.ts';
 
 export interface ServerOptions {
   log: EventLog;
@@ -25,6 +26,11 @@ export interface ServerOptions {
   token?: string;
   /** Host names allowed besides IP addresses and localhost, e.g. a Tailscale name. */
   hosts?: readonly string[];
+  /**
+   * The port (the product's preview), if there is one: how to open it, and
+   * where the PWA finds it (its own port on this host, or a full URL).
+   */
+  port?: { open: () => Promise<void>; publicPort?: number; publicUrl?: string };
 }
 
 const MAX_BODY = 64 * 1024;
@@ -77,7 +83,12 @@ export function rightToken(header: string | undefined, token: string): boolean {
  * - `POST /order`: `{ "text": "…", "moduleId"?: "…" }`, something to build,
  *   or an improvement of a building. 202, or 404/409/503 with `{ "message" }`.
  * - `GET`/`PUT /buildings.json`: the studio's building tuning; the map reads it.
- * - `GET /backend.json`: `{ "backend": "bridge" }`, so the PWA knows to use it.
+ * - `POST /port/open`: opens the port (starts building previews).
+ * - `POST /port/ticket`: `{ "path"?: "/…" }` → `{ "path": "/__pac/enter?t=…" }`, the
+ *   way in to the port for this device (see port.ts).
+ * - `GET /preview/enter?t=…`, `GET /preview/check`: the port's door, asked by
+ *   Caddy on the port's origin: a ticket becomes a cookie; the cookie lets in.
+ * - `GET /backend.json`: `{ "backend": "bridge", … }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  *
  * Every request needs a known Host (see allowedHost); the API, the token.
@@ -88,7 +99,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/ticket'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -96,9 +107,11 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
+    if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
-      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined }));
+      const port = opts.port ? { port: { ...(opts.port.publicUrl ? { url: opts.port.publicUrl } : { port: opts.port.publicPort ?? 8081 }) } } : {};
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
     res.writeHead(405).end();
@@ -195,6 +208,57 @@ async function order(req: IncomingMessage, res: ServerResponse, onOrder: (text: 
   const r = moduleId === undefined ? onOrder(text.trim()) : onOrder(text.trim(), moduleId);
   if (r.ok) return void res.writeHead(202).end();
   res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify({ message: r.message }));
+}
+
+const COOKIE = 'pac_port';
+
+function doorPage(res: ServerResponse, status: number, text: string): void {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+    .end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>El puerto</title><body style="font:16px system-ui;margin:2em;max-width:36em"><h1 style="font-size:1.3em">El puerto</h1><p>${text}</p>`);
+}
+
+async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, opts: ServerOptions): Promise<void> {
+  const port = opts.port;
+  if (!port) return void res.writeHead(404).end();
+  // Without pairing (tests, dev), the door is open.
+  const secret = opts.token;
+  switch (url.pathname) {
+    case '/port/open':
+      if (req.method !== 'POST') return void res.writeHead(405).end();
+      try {
+        await port.open();
+        return void res.writeHead(202).end();
+      } catch {
+        return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"El puerto no contesta."}');
+      }
+    case '/port/ticket': {
+      const body = await jsonBody(req, res);
+      if (body === undefined) return;
+      const asked = (body as { path?: unknown } | null)?.path;
+      const path = typeof asked === 'string' && asked.startsWith('/') && asked.length < 500 ? asked : '/';
+      const t = secret ? ticket(secret, path) : '';
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify({ path: `/__pac/enter?t=${encodeURIComponent(t)}&p=${encodeURIComponent(path)}` }));
+    }
+    case '/preview/enter': {
+      if (!secret) return void res.writeHead(302, { location: url.searchParams.get('p') ?? '/' }).end();
+      const to = redeem(secret, url.searchParams.get('t') ?? '');
+      if (!to) return doorPage(res, 403, 'Este enlace ya no vale. Vuelve al juego y pulsa «Visitar» otra vez.');
+      return void res.writeHead(302, {
+        location: to,
+        'set-cookie': `${COOKIE}=${pass(secret)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
+        'cache-control': 'no-store',
+      }).end();
+    }
+    case '/preview/check': {
+      if (!secret) return void res.writeHead(204).end();
+      const got = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+      if (isPass(secret, got)) return void res.writeHead(204).end();
+      return doorPage(res, 401, 'Solo para dispositivos emparejados con el juego: ábrelo desde el juego, con «Visitar».');
+    }
+    default:
+      return void res.writeHead(404).end();
+  }
 }
 
 export function isResumeInput(v: unknown): v is ResumeInput {

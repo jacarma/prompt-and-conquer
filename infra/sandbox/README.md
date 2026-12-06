@@ -32,6 +32,7 @@ Montaje del MacBook dedicado: el agente (OpenCode) en una red sin salida, con un
 - **El proyecto** es un repo git desnudo en el volumen `repo`. El bridge lo lee en solo lectura: un edificio solo se termina cuando hay un commit nuevo en `main`.
 - **`pac-bridge`** está en `pac-agents` solo como cliente de OpenCode: su API escucha únicamente en su dirección de `pac-control` (`HOST`). El agente no puede darse órdenes ni leer el historial. `check-isolation.sh` lo comprueba.
 - **El juego pide emparejar cada dispositivo** (un token, ver el paso 5) y solo atiende a nombres conocidos: direcciones IP, `localhost` y los de `PAC_HOSTS` (contra *DNS rebinding*).
+- **`preview`** es el puerto: construye el último `main` del proyecto y lo sirve en `:8081`, su propio origen, para que su código no toque el del juego. Ejecuta código del agente, así que vive como él: en `pac-agents`, sin secretos, saliendo solo por el proxy (para `npm install`). Caddy lo publica tras la misma puerta que el juego: solo entran los dispositivos emparejados (ver el paso 7).
 
 ## Ficheros
 
@@ -40,7 +41,8 @@ Montaje del MacBook dedicado: el agente (OpenCode) en una red sin salida, con un
 | `compose.yml` | Las cuatro redes, el proxy, OpenCode, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
 | `opencode/` | La imagen del agente (OpenCode fijado, con git, Node y Python), su configuración (`opencode.json`: permisos) y sus instrucciones (`AGENTS.md`: cómo preguntar y dónde subir). |
 | `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
-| `caddy/Caddyfile` | Entrada: `:8080` → juego. |
+| `caddy/Caddyfile` | Entrada: `:8080` → juego; `:8081` → el puerto, tras la puerta del bridge. |
+| `packages/preview/` | El supervisor del puerto (cómo se ejecuta cada tipo de proyecto, en `src/detect.ts`). |
 | `scripts/check-isolation.sh` | Comprueba el aislamiento desde dentro, como lo vería el agente. |
 | `scripts/blocked.sh` | Lo que ha bloqueado el proxy, para decidir si ampliar la lista. |
 
@@ -105,6 +107,17 @@ Si un mensaje no llega al agente, o tras un reinicio el agente ya no está con e
 Cómo es cada edificio lo decide un **arquitecto** que no ve código: elige base, emblema y reloj de un catálogo cerrado (`packages/protocol/src/architecture.ts`), y el tamaño sale de las líneas cambiadas. Sin configurar, usa palabras clave. Con un clasificador (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY` en `.env`, y su dominio en la lista blanca) acierta más.
 
 Sin el móvil, `packages/bridge/scripts/e2e.ts` hace un encargo entero desde la terminal, contestando lo recomendado.
+
+### 7. El puerto: ver lo construido
+
+En el juego, **Explorar** → «Abrir el puerto». Desde entonces, cada commit nuevo en `main` (un edificio, una mejora o un push tuyo) se construye y se publica en `:8081`; mientras se construye se sigue viendo la versión anterior, y si la nueva falla, también. **Visitar** te lleva dentro: el juego pide un pase de un solo uso y el puerto lo cambia por una cookie suya.
+
+Sabe ejecutar:
+- una página (`index.html` en la raíz), tal cual;
+- un proyecto de Node: con un script `start`, como servidor (tiene que escuchar en `PORT`); con `build`, lo que deje en `dist/`, `build/` u `out/`;
+- lo que diga `.pac/preview.json` (`install`, `build`, y `start` o `static`), que puede escribir el agente.
+
+Node y Python vienen en la imagen; otros lenguajes, todavía no. Con Tailscale, publica también el puerto (`tailscale serve --bg --https=8443 8081`) y pon su dirección en `PAC_PREVIEW_PUBLIC_URL`.
 
 ### Ver el código que se ha construido
 

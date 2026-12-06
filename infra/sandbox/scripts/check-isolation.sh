@@ -36,6 +36,17 @@ expect_blocked "API del bridge (por su nombre)" "curl -sS -m 5 -o /dev/null http
 expect_blocked "API del bridge (por su IP de control)" "curl -sS -m 5 -o /dev/null http://172.31.0.10:8080/backend.json"
 expect_blocked "el juego a través de Caddy" "curl -sS -m 5 -o /dev/null http://edge:8080/backend.json"
 
+# The port's network: the preview's code (written by the agent) shares it with
+# Caddy. Through Caddy it only finds locked doors: the game without the token,
+# the port without the cookie.
+probe_port() {
+  docker run --rm --network pac-port --entrypoint sh "$IMAGE" -c "$1" >/dev/null 2>&1
+}
+# 421: a name the game doesn't know; 401: no token. Either way, locked.
+if probe_port "curl -sS -m 5 -o /dev/null -w '%{http_code}' http://edge:8080/events | grep -qE '^(401|421)\$' && curl -sS -m 5 -o /dev/null -w '%{http_code}' -H 'Host: 127.0.0.1' http://edge:8080/events | grep -q '^401\$'"; then echo "ok    desde el puerto, el juego pide token"; else echo "FALLO desde el puerto, el juego no pide token"; failures=$((failures + 1)); fi
+if probe_port "curl -sS -m 5 -o /dev/null -w '%{http_code}' -H 'Host: 127.0.0.1:8081' http://edge:8081/ | grep -q '^401\$'"; then echo "ok    desde el puerto, el puerto pide pase"; else echo "FALLO desde el puerto, el puerto no pide pase"; failures=$((failures + 1)); fi
+if probe_port "curl -sS -m 5 -o /dev/null http://172.31.0.10:8080/backend.json"; then echo "FALLO desde el puerto se llega al bridge"; failures=$((failures + 1)); else echo "ok    desde el puerto no se llega al bridge"; fi
+
 # DNS from the internal network is a possible exfiltration channel. Recent
 # Docker versions do not forward external lookups from internal networks.
 if probe "nslookup example.com"; then

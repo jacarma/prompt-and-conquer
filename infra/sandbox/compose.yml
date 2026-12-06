@@ -1,12 +1,14 @@
 # Prompt & Conquer: local sandbox for real agents.
 #
-# Four networks, four roles:
-#   agents   internal, no route out. OpenCode (the agent) lives here; the
-#            bridge reaches it from here, as a client.
+# Five networks, five roles:
+#   agents   internal, no route out. OpenCode (the agent) and the port
+#            (preview) live here; the bridge reaches them from here, as a client.
 #   egress   the only way out, and only the proxy is on it (domain allowlist).
-#   edge     the only way in: Caddy publishes the game on the Mac's port.
+#   edge     the only way in: Caddy publishes the game and the port.
 #   control  internal, between Caddy and the bridge. The bridge's HTTP API
 #            listens only here, so an agent can't give itself orders.
+#   port     internal, between Caddy and the preview: the product the agent
+#            built, on its own origin (:8081), behind the game's pairing.
 #
 # Docker does not publish ports of containers that are only on an internal
 # network, hence `edge`. Caddy reverse-proxies to a fixed upstream, so agents
@@ -64,6 +66,28 @@ services:
     networks:
       agents: {}
 
+  # The port: builds and serves the project's latest main. Agent-written
+  # code: as boxed in as the agent, with no secrets.
+  preview:
+    build:
+      context: ../..
+      dockerfile: packages/preview/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      HTTPS_PROXY: http://proxy:3128
+      HTTP_PROXY: http://proxy:3128
+      NO_PROXY: localhost,127.0.0.1
+      TZ: ${PAC_TZ:-Europe/Madrid}
+    volumes:
+      - repo:/repo:ro
+      - preview-cache:/cache
+    cap_drop: [NET_RAW, NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    networks:
+      agents: {}
+      port: {}
+
   bridge:
     build:
       context: ../..
@@ -83,6 +107,11 @@ services:
       # The project: read here, pushed to by the agent from its clone.
       PAC_REPO_DIR: /repo
       PAC_REPO_URL: /workspace, con origin en /repo
+      # The port: its status (inside), and the port it is published on.
+      PAC_PREVIEW_URL: http://preview:9000
+      PAC_PREVIEW_PORT: "8081"
+      # Or its full address, if it isn't this host's :8081 (e.g. through Tailscale).
+      PAC_PREVIEW_PUBLIC_URL: ${PAC_PREVIEW_PUBLIC_URL:-}
       # The pairing token is made on first start and kept in bridge-data; its
       # link is in the log (`docker compose logs bridge | grep emparejar`).
       # Host names allowed besides IPs and localhost (e.g. the Tailscale name).
@@ -96,7 +125,7 @@ services:
       PAC_ARCHITECT_KEY: ${PAC_ARCHITECT_KEY:-}
       # Only the architect goes out, through the proxy like the agent.
       HTTPS_PROXY: http://proxy:3128
-      NO_PROXY: localhost,127.0.0.1,opencode
+      NO_PROXY: localhost,127.0.0.1,opencode,preview
       NODE_USE_ENV_PROXY: "1"
     volumes:
       # Event log, orders, sessions, pairing token, studio tuning.
@@ -116,9 +145,12 @@ services:
       # 127.0.0.1 by default: reachable through `tailscale serve` only.
       # PAC_BIND=0.0.0.0 in .env opens the game to the LAN.
       - ${PAC_BIND:-127.0.0.1}:8080:8080
+      # The port, on its own origin: only as open as the game.
+      - ${PAC_BIND:-127.0.0.1}:8081:8081
     networks:
       edge: {}
       control: {}
+      port: {}
 
 networks:
   agents:
@@ -137,10 +169,14 @@ networks:
     ipam:
       config:
         - subnet: 172.31.0.0/24
+  port:
+    name: pac-port
+    internal: true
 
 volumes:
   bridge-data:
   opencode-home:
   workspace:
   repo:
+  preview-cache:
   squid-logs:

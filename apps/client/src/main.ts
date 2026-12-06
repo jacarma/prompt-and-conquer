@@ -7,6 +7,7 @@ import { World3D } from './scene/world3d.ts';
 import { createOverlay } from './ui/overlay.ts';
 import { createDecisionCard } from './ui/decisions.ts';
 import { createModuleCard } from './ui/module.ts';
+import { createPortCard } from './ui/port.ts';
 import { readTuning } from './scene/tuning.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -116,12 +117,14 @@ async function main() {
   $('bQueue').addEventListener('click', () => {
     closeSheet();
     modCard.close();
+    portCard.close();
     if (card.isOpen()) card.close();
     else if (!card.open()) toast('No hay decisiones pendientes.');
   });
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
     modCard.close();
+    portCard.close();
     openSheet();
   });
   $('orderCancel').addEventListener('click', closeSheet);
@@ -136,7 +139,15 @@ async function main() {
     closeSheet();
     toast(improving ? 'Mejora encargada. El agente te preguntará lo que necesite.' : 'Encargo enviado. El agente te preguntará lo que necesite.');
   });
-  $('bExplore').addEventListener('click', () => toast('Próximamente: mandar a un explorador a por un territorio.'));
+  // Explorar: the port, where the product built so far can be seen.
+  const portCard = createPortCard(store.get, backend.port, toast);
+  store.subscribe(() => portCard.sync());
+  $('bExplore').addEventListener('click', () => {
+    closeSheet();
+    modCard.close();
+    if (card.isOpen()) card.close();
+    portCard.toggle();
+  });
 
   $('load').style.display = 'none';
   world.sync(store.get());

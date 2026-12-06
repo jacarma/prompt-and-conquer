@@ -142,3 +142,11 @@ test('notices go to the log', () => {
   const s = play([gameEvent('game:notice', { message: 'Contesta en OpenClaw' })]);
   assert.equal(s.log.at(-1), 'Contesta en OpenClaw');
 });
+
+test('the port: absent until opened, then its latest state', () => {
+  let w = initialWorld();
+  assert.equal(w.port, undefined);
+  w = reduce(w, gameEvent('game:port', { state: 'building', sha: 'abc' }));
+  w = reduce(w, gameEvent('game:port', { state: 'ready', sha: 'abc', kind: 'static' }));
+  assert.deepEqual(w.port, { state: 'ready', sha: 'abc', kind: 'static' });
+});

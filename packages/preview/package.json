@@ -1,0 +1,15 @@
+{
+  "name": "@pac/preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The port: builds the project's latest main and serves it, so the product can be seen. Runs agent-written code: only inside its sandbox container.",
+  "scripts": {
+    "start": "node --experimental-strip-types --no-warnings src/supervisor.ts",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}

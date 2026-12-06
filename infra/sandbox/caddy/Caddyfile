@@ -1,4 +1,4 @@
-# The only way in. One fixed upstream; HTTPS comes from `tailscale serve`.
+# The only way in. Fixed upstreams only; HTTPS comes from `tailscale serve`.
 {
 	admin off
 	auto_https off
@@ -7,4 +7,21 @@
 # The game (PWA) and its event stream, both served by pac-bridge.
 :8080 {
 	reverse_proxy bridge:8080
+}
+
+# The port: the product the agent built, on an origin of its own so its code
+# can't touch the game's. Only for paired devices: the game hands out a
+# one-use ticket, /__pac/enter turns it into a cookie for this origin, and
+# the bridge checks that cookie on every request.
+:8081 {
+	handle /__pac/enter {
+		rewrite * /preview/enter?{query}
+		reverse_proxy bridge:8080
+	}
+	handle {
+		forward_auth bridge:8080 {
+			uri /preview/check
+		}
+		reverse_proxy preview:3000
+	}
 }

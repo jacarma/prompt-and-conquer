@@ -43,6 +43,8 @@ importers:
         specifier: workspace:*
         version: link:../protocol
 
+  packages/preview: {}
+
   packages/protocol: {}
 
   packages/simulator:

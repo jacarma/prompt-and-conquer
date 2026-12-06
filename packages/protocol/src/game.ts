@@ -28,6 +28,25 @@ export interface ModuleReport {
   design?: Design;
 }
 export type AgentRole = 'builder' | 'scout' | 'watcher';
+
+/**
+ * The port: where the product built so far can be seen (a preview of the
+ * project's main, rebuilt on every new commit). Absent until it is opened.
+ *   building     a new version is being built (the boat is out)
+ *   ready        the last version is up (the boat is back with a flag)
+ *   failed       it didn't build or start; the previous one, if any, stays up
+ *   unsupported  nothing it knows how to run (see `error`)
+ */
+export interface Port {
+  state: 'building' | 'ready' | 'failed' | 'unsupported';
+  /** The commit being built, or shown. */
+  sha?: string;
+  /** How it runs: static files, or a server it starts. */
+  kind?: 'static' | 'server';
+  /** Why it failed, or why there is nothing to run; and the end of the log. */
+  error?: string;
+  log?: string[];
+}
 export type Severity = 'warning' | 'critical';
 
 /**
@@ -51,6 +70,8 @@ export interface GameEventMap {
   'game:clock': { day: number };
   /** Something worth telling the player that has no place on the map. */
   'game:notice': { message: string };
+  /** The port's latest state: replaces the last one. */
+  'game:port': Port;
 }
 
 export type GameEventName = keyof GameEventMap;

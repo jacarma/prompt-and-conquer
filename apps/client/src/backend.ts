@@ -11,6 +11,13 @@ export interface Backend {
   resume(input: ResumeInput): void;
   /** Asks the agents to build something. Resolves to an error message, or undefined if it went through. */
   order(text: string, moduleId?: string): Promise<string | undefined>;
+  /** The port (the product's preview), if this backend has one. */
+  port?: {
+    /** Opens it: from then on every new version is built there. An error message, or undefined. */
+    open(): Promise<string | undefined>;
+    /** A one-use address into it for this device, at `path`. Or an error message. */
+    enter(path?: string): Promise<{ url: string } | { error: string }>;
+  };
   start(): void;
 }
 
@@ -113,6 +120,33 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       fetch(new URL('resume', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(input) })
         .then((r) => { if (!r.ok) onStatus(r.status === 401 ? 'unpaired' : 'answer-failed'); })
         .catch(() => onStatus('answer-failed'));
+    },
+    port: {
+      async open() {
+        try {
+          const r = await fetch(new URL('port/open', base), { method: 'POST', headers: authHeaders() });
+          if (r.status === 401) onStatus('unpaired');
+          return r.ok ? undefined : 'El puerto no contesta. Vuelve a intentarlo.';
+        } catch {
+          return 'No se pudo abrir el puerto.';
+        }
+      },
+      async enter(path = '/') {
+        try {
+          const [info, r] = await Promise.all([
+            fetch(new URL('backend.json', base), { cache: 'no-store' }).then((x) => x.json() as Promise<{ port?: { url?: string; port?: number } }>),
+            fetch(new URL('port/ticket', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ path }) }),
+          ]);
+          if (r.status === 401) onStatus('unpaired');
+          if (!r.ok || !info.port) return { error: 'El puerto no está disponible.' };
+          const { path: way } = (await r.json()) as { path: string };
+          // Its own origin: same host, its own port (or the address it was given, e.g. through Tailscale).
+          const origin = info.port.url?.replace(/\/$/, '') ?? `${location.protocol}//${location.hostname}:${info.port.port ?? 8081}`;
+          return { url: origin + way };
+        } catch {
+          return { error: 'No se pudo entrar en el puerto.' };
+        }
+      },
     },
     async order(text, moduleId) {
       try {

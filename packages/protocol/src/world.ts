@@ -6,6 +6,7 @@ import type {
   GameEvent,
   ModuleKind,
   ModuleReport,
+  Port,
   Severity,
   Tile,
 } from './game.ts';
@@ -73,6 +74,8 @@ export interface WorldState {
   runs: Record<string, Run>;
   /** Last messages worth showing (errors, notable steps), newest last. */
   log: string[];
+  /** The port (the product's preview), once it is opened. */
+  port?: Port;
 }
 
 export function initialWorld(opts: { limitEur?: number } = {}): WorldState {
@@ -173,6 +176,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, day: e.value.day };
     case 'game:notice':
       return withLog(state, e.value.message);
+    case 'game:port':
+      return { ...state, port: e.value };
   }
 }
 
