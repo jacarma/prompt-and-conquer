@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifierArchitect, keywordArchitect, varietyBar } from '../src/architect.ts';
+import { classifierArchitect, keywordArchitect, modelArchitect, varietyBar } from '../src/architect.ts';
 
 test('keywords: the pomodoro gets its tomato and its clock; short tags are whole words', async () => {
   // «página web» outweighs «temporizador» for the body: keywords make it a shop (the classifier, a tower).
@@ -62,4 +62,21 @@ test('keywords: variety too, among the emblems that match', async () => {
   const text = 'La web de la pizzería, con pedidos';
   assert.equal((await keywordArchitect.design({ text })).emblem, 'pizza');
   assert.equal((await keywordArchitect.design({ text, inUse: { pizza: 1 } })).emblem, 'furgoneta');
+});
+
+test('the agent\'s model as architect: catalog ids only, a second emblem for variety, keywords if it fails', async () => {
+  let asked = '';
+  let schema: { properties: { emblem: { enum: string[] } } } | undefined;
+  const answering = (r: unknown) => modelArchitect(async (prompt, s) => { asked = prompt; schema = s as typeof schema; return r; });
+  const pomodoro = { text: 'Un temporizador pomodoro' };
+  assert.deepEqual(await answering({ base: 'torre', emblem: 'tomate', emblem2: 'cafe', clock: true }).design(pomodoro), { base: 'torre', emblem: 'tomate', facade: 'reloj' });
+  assert.match(asked, /Encargo: Un temporizador pomodoro/);
+  assert.ok(schema?.properties.emblem.enum.includes('tomate') && schema.properties.emblem.enum.includes('nada'), 'the enum is the catalog');
+
+  assert.equal((await answering({ base: 'torre', emblem: 'tomate', emblem2: 'cafe', clock: false }).design({ ...pomodoro, inUse: { tomate: 1 } })).emblem, 'cafe', 'the favourite is on the map: the second');
+  assert.match(asked, /ya hay en el mapa .*tomate \(1\)/);
+  assert.equal((await answering({ base: 'torre', emblem: 'tomate', emblem2: 'cafe', clock: false }).design({ ...pomodoro, inUse: { tomate: 1, cafe: 3 } })).emblem, 'tomate', 'the second is even more repeated');
+  assert.deepEqual(await answering({ base: 'rascacielos', emblem: 'dragón', clock: 'sí' }).design(pomodoro), await keywordArchitect.design(pomodoro), 'off-catalog answers: keywords');
+  const failing = modelArchitect(async () => { throw new Error('sin red'); });
+  assert.deepEqual(await failing.design(pomodoro), await keywordArchitect.design(pomodoro));
 });

@@ -9,7 +9,7 @@ import { openCodeHarness } from './opencode.ts';
 import { localRepo } from './git.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
-import { classifierArchitect, keywordArchitect } from './architect.ts';
+import { classifierArchitect, keywordArchitect, modelArchitect } from './architect.ts';
 import { watchPort } from './port.ts';
 import { gameEvent, isGameEvent } from '@pac/protocol';
 import type { Port } from '@pac/protocol';
@@ -51,15 +51,6 @@ const publish = (events: ReturnType<Translator['event']>) => { for (const e of e
 
 // The project repo: a bare repo the agent pushes to, read here (read-only). How a building is known to be built.
 const repo: Repo | undefined = env['PAC_REPO_DIR'] ? localRepo(env['PAC_REPO_DIR'], env['PAC_REPO_URL'] || env['PAC_REPO_DIR']) : undefined;
-// How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one) or keywords.
-const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
-  ? classifierArchitect({ url: env['PAC_ARCHITECT_URL'], model: env['PAC_ARCHITECT_MODEL'], ...(env['PAC_ARCHITECT_KEY'] ? { key: env['PAC_ARCHITECT_KEY'] } : {}) })
-  : keywordArchitect;
-console.log(`[bridge] arquitecto: ${architect.name}`);
-const orders = new Orders({ translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}) });
-publish(orders.reopen());
-void orders.backfill().then(publish);
-
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
@@ -67,6 +58,23 @@ const harness = openCodeHarness({
   file: join(dataDir, 'opencode.json'),
   defaultUnit: unit,
 });
+
+// How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one), the
+// agent's own model through the harness, or keywords (PAC_ARCHITECT=palabras, or no other way).
+const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
+  ? classifierArchitect({ url: env['PAC_ARCHITECT_URL'], model: env['PAC_ARCHITECT_MODEL'], ...(env['PAC_ARCHITECT_KEY'] ? { key: env['PAC_ARCHITECT_KEY'] } : {}) })
+  : harness.choose && env['PAC_ARCHITECT'] !== 'palabras'
+    ? modelArchitect((prompt, schema) => harness.choose!(prompt, schema))
+    : keywordArchitect;
+console.log(`[bridge] arquitecto: ${architect.name}`);
+const orders = new Orders({
+  translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
+  // The architect answers after the building has started: its looks arrive then.
+  later: (step) => apply(step),
+});
+publish(orders.reopen());
+void orders.backfill().then(publish);
+
 
 let apply: (step: Step) => void = () => {};
 const call = (c: HarnessCall) => {

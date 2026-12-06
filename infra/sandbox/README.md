@@ -104,7 +104,7 @@ En el juego, **Construir** → «¿Qué construimos?». Aparece la obra y el dro
 
 Si un mensaje no llega al agente, o tras un reinicio el agente ya no está con el encargo, sale una decisión para reintentar o descartar.
 
-Cómo es cada edificio lo decide un **arquitecto** que no ve código: elige base, emblema y reloj de un catálogo cerrado (`packages/protocol/src/architecture.ts`), y el tamaño sale de las líneas cambiadas. Sin configurar, usa palabras clave. Con un clasificador (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY` en `.env`, y su dominio en la lista blanca) acierta más.
+Cómo es cada edificio lo decide un **arquitecto** que no ve código: elige base, emblema y reloj de un catálogo cerrado (`packages/protocol/src/architecture.ts`), y el tamaño sale de las líneas cambiadas. Por defecto es el mismo modelo del agente, con la misma clave: una pregunta sin herramientas cuya respuesta solo puede ser JSON con ids del catálogo (~2 s, una fracción de céntimo). Pide también un segundo emblema, para no repetir los que ya hay en el mapa. La obra no lo espera: sale como andamio y toma su aspecto cuando contesta. Si falla, palabras clave (o fuérzalas con `PAC_ARCHITECT=palabras`). Con un clasificador dedicado (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY`, y su dominio en la lista blanca), ese.
 
 Sin el móvil, `packages/bridge/scripts/e2e.ts` hace un encargo entero desde la terminal, contestando lo recomendado.
 

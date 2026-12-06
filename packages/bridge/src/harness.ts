@@ -72,5 +72,10 @@ export interface Harness {
   call(c: HarnessCall): Promise<void>;
   /** Whether the unit's agent is neither working nor about to (as far as the harness knows). */
   idle(unit: string): boolean;
+  /**
+   * A one-off question to the same model, answered as JSON that fits
+   * `schema` (no tools, no project): how the architect picks a building's looks.
+   */
+  choose?(prompt: string, schema: object): Promise<unknown>;
   stop(): void;
 }

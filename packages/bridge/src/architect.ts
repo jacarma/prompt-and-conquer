@@ -155,3 +155,62 @@ export function classifierArchitect(o: ClassifierOptions, fallback: Architect = 
     },
   };
 }
+
+/**
+ * The agent's own model as architect, through the harness: one question,
+ * a JSON answer that can only hold catalog ids (the schema's enums). It asks
+ * for a second emblem too, for variety: when the favourite is already on the
+ * map and the second is less so, the second wins. Any failure falls back to
+ * keywords, so a building always gets built.
+ */
+export function modelArchitect(choose: (prompt: string, schema: object) => Promise<unknown>, fallback: Architect = keywordArchitect): Architect {
+  const list = (c: Record<string, CatalogEntry>) => Object.entries(c).map(([id, e]) => `- ${id}: ${e.description}`).join('\n');
+  const emblems = Object.keys(EMBLEMS);
+  const schema = {
+    type: 'object',
+    properties: {
+      base: { type: 'string', enum: Object.keys(BASES) },
+      emblem: { type: 'string', enum: emblems },
+      emblem2: { type: 'string', enum: emblems },
+      clock: { type: 'boolean' },
+    },
+    required: ['base', 'emblem', 'emblem2', 'clock'],
+    additionalProperties: false,
+  };
+  return {
+    name: 'el modelo del agente',
+    async design(b) {
+      const inUse = Object.entries(b.inUse ?? {}).filter(([, n]) => n).map(([id, n]) => `${id} (${n})`).join(', ');
+      const prompt = [
+        'Eres el arquitecto de un juego de estrategia: cada cosa que se construye en un proyecto de software es un edificio del mapa, y tú eliges cómo es. No escribes código ni texto: solo el JSON pedido.',
+        '',
+        `Encargo: ${clip(b.text, 500)}`,
+        b.name ? `Nombre: ${b.name}` : '',
+        b.plan ? `Plan:\n${clip(b.plan, 600)}` : '',
+        '',
+        `base, el tipo de edificio:\n${list(BASES)}`,
+        '',
+        `emblem, el objeto que va en el tejado y que mejor recuerda al encargo; «nada» si ninguno encaja de verdad:\n${list(EMBLEMS)}`,
+        '',
+        'emblem2: tu segunda opción de emblema, distinta de la primera.',
+        inUse ? `Emblemas que ya hay en el mapa (y cuántas veces): ${inUse}. Mejor que no se repitan si hay otro que encaje.` : '',
+        'clock: true solo si tiene que ver sobre todo con el tiempo, las horas, las fechas o los plazos.',
+      ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+      try {
+        const r = (await choose(prompt, schema)) as { base?: unknown; emblem?: unknown; emblem2?: unknown; clock?: unknown };
+        const kw = await fallback.design(b);
+        let emblem: EmblemId = isEmblem(r.emblem) ? r.emblem : kw.emblem;
+        const second = isEmblem(r.emblem2) ? r.emblem2 : undefined;
+        const used = (id: EmblemId) => (id === 'nada' ? 0 : b.inUse?.[id] ?? 0);
+        if (second && second !== 'nada' && used(emblem) > 0 && used(second) < used(emblem)) emblem = second;
+        return {
+          base: isBase(r.base) ? r.base : kw.base,
+          emblem,
+          facade: typeof r.clock === 'boolean' ? (r.clock ? 'reloj' : 'nada') : kw.facade,
+        };
+      } catch {
+        return fallback.design(b);
+      }
+    },
+  };
+}

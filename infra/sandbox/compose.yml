@@ -118,8 +118,10 @@ services:
       PAC_HOSTS: ${PAC_HOSTS:-}
       PAC_PUBLIC_URL: ${PAC_PUBLIC_URL:-http://localhost:8080/}
       PAC_TOKEN: ${PAC_TOKEN:-}
-      # The architect: how buildings look. Without a URL, keywords (offline).
-      # With a classifier, its domain must be in squid/allowlist.txt.
+      # The architect: how buildings look. By default the agent's own model;
+      # PAC_ARCHITECT=palabras for keywords; a classifier with a URL (its
+      # domain must be in squid/allowlist.txt).
+      PAC_ARCHITECT: ${PAC_ARCHITECT:-}
       PAC_ARCHITECT_URL: ${PAC_ARCHITECT_URL:-}
       PAC_ARCHITECT_MODEL: ${PAC_ARCHITECT_MODEL:-}
       PAC_ARCHITECT_KEY: ${PAC_ARCHITECT_KEY:-}

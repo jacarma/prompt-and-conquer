@@ -83,6 +83,8 @@ export interface OrdersOptions {
   repo?: Repo;
   /** How the agent calls the player in its messages. */
   player?: string;
+  /** Where steps that come later go (the architect's answer, which never holds a building up). */
+  later?: (s: Step) => void;
   /** For tests. */
   newId?: () => string;
 }
@@ -151,9 +153,13 @@ export class Orders {
   private newId: () => string;
   private architect: Architect;
   private player: string;
+  private later: (s: Step) => void;
+  /** The architect's answers still on the way, for tests. */
+  designing: Promise<unknown> = Promise.resolve();
 
   constructor(opts: OrdersOptions) {
     this.t = opts.translator;
+    this.later = opts.later ?? (() => {});
     this.player = opts.player ?? 'el jugador';
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
@@ -323,6 +329,7 @@ export class Orders {
     o.phase = 'building';
     if (!o.improves) o.kind = classify(o.text, o.name, o.plan ?? '');
     o.tile ??= this.freeSite();
+    this.designLater(o);
     o.progress = 0;
     const sha = await this.repo?.head();
     if (sha) o.baseSha = sha;
@@ -336,11 +343,15 @@ export class Orders {
         ]),
         // A new plan replaces the old one in the card; the summary waits for the end.
         ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
-        ...(await this.design(o)),
         ...this.t.goTo(o.sessionKey, o.tile, `Construyendo ${o.name}`),
       ],
       calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
     };
+  }
+
+  /** Building started: its looks come when the architect answers, as scaffolding until then. */
+  private designLater(o: Order): void {
+    this.designing = this.design(o).then((events) => this.later({ events, calls: [] }), () => undefined);
   }
 
   private async finish(o: Order, summary: string): Promise<Step> {

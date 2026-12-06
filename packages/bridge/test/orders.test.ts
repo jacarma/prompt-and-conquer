@@ -27,6 +27,7 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     },
     newId: () => '1',
     player: 'Javi',
+    later: (s) => take(s),
   });
   let world: WorldState = initialWorld();
   const calls: HarnessCall[] = [];
@@ -54,6 +55,7 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
       take(tr.event({ type: 'busy', unit: S, turn }));
       take(tr.event({ type: 'turn_end', unit: S, turn, state: 'final', text }));
       take(await orders.turnEnded({ unit: S, state: 'final', text }));
+      await orders.designing;
     },
     async decide(choice: string | null, text?: string) {
       const d = world.decisions[0];

@@ -360,6 +360,27 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           return;
       }
     },
+    async choose(prompt, schema) {
+      // Every tool off but the one that returns the JSON: structured output is a tool in OpenCode.
+      const ids = await api('GET', '/experimental/tool/ids').catch(() => []);
+      const tools = Object.fromEntries((Array.isArray(ids) ? ids : []).filter((i): i is string => typeof i === 'string').map((i) => [i, false]));
+      const s = obj(await api('POST', '/session', { title: 'Arquitecto' }));
+      const id = str(s?.['id']);
+      if (!id) throw new Error('OpenCode no devolvió la sesión');
+      try {
+        const r = obj(await api('POST', `/session/${id}/message`, {
+          ...(model ? { model } : {}),
+          tools,
+          format: { type: 'json_schema', schema, retryCount: 1 },
+          parts: [{ type: 'text', text: prompt }],
+        }, 60_000));
+        const out = obj(r?.['info'])?.['structured'];
+        if (out === undefined) throw new Error('sin respuesta estructurada');
+        return out;
+      } finally {
+        await api('DELETE', `/session/${id}`).catch(() => undefined);
+      }
+    },
     idle(unit) {
       const s = current.get(unit);
       return !awaiting.has(unit) && !(s && busy.has(s));
