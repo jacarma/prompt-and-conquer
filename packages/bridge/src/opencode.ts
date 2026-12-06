@@ -1,0 +1,372 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { ApprovalReply, Harness, HarnessApproval, HarnessCall, HarnessEvent, HarnessQuestion, HarnessStatus, PlanStep } from './harness.ts';
+
+/**
+ * OpenCode (`opencode serve`) as the harness: its HTTP API and its event
+ * stream (`GET /event`).
+ *
+ * Every unit has a current OpenCode session: a `fresh` message starts a new
+ * one (each order gets a clean conversation), the rest go on in it. Sessions
+ * the agent spawns (subagents) belong to their parent's unit. Which session
+ * is whose is kept in `file`, so a restart doesn't lose the order in flight.
+ */
+
+export interface OpenCodeOptions {
+  /** e.g. http://opencode:4096 */
+  url: string;
+  /** OPENCODE_SERVER_PASSWORD, if the server has one (HTTP basic auth). */
+  password?: string;
+  username?: string;
+  /** `provider/model`, e.g. deepseek/deepseek-flash. Without it, the server's default. */
+  model?: string;
+  /** JSON file for the unit → session map. */
+  file?: string;
+  /** Where questions and approvals of unknown sessions land. */
+  defaultUnit?: string;
+  fetch?: typeof fetch;
+}
+
+type Json = Record<string, unknown>;
+const obj = (v: unknown): Json | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : undefined);
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** An OpenCode question request → the harness's. */
+export function readQuestion(v: unknown, unit: string): HarnessQuestion | undefined {
+  const r = obj(v);
+  const id = str(r?.['id']);
+  if (!r || !id || !Array.isArray(r['questions'])) return undefined;
+  const questions = r['questions'].flatMap((q: unknown): HarnessQuestion['questions'] => {
+    const x = obj(q);
+    const question = str(x?.['question']);
+    if (!x || !question || !Array.isArray(x['options'])) return [];
+    const options = x['options'].flatMap((o: unknown) => {
+      const label = str(obj(o)?.['label']);
+      const description = str(obj(o)?.['description']);
+      return label ? [{ label, ...(description ? { description } : {}) }] : [];
+    });
+    return [{ header: str(x['header']) ?? '', question, options, ...(x['multiple'] === true ? { multiple: true } : {}), ...(x['custom'] === false ? { custom: false } : {}) }];
+  });
+  return questions.length ? { id, unit, questions } : undefined;
+}
+
+/** An OpenCode permission request → the harness's approval. */
+export function readPermission(v: unknown, unit: string): HarnessApproval | undefined {
+  const r = obj(v);
+  const id = str(r?.['id']);
+  const permission = str(r?.['permission']);
+  if (!r || !id || !permission) return undefined;
+  const meta = obj(r['metadata']) ?? {};
+  const patterns = Array.isArray(r['patterns']) ? r['patterns'].filter((p): p is string => typeof p === 'string') : [];
+  const what = str(meta['command']) ?? str(meta['filepath']) ?? str(meta['filePath']) ?? str(meta['url']) ?? patterns.join(', ');
+  const question =
+    permission === 'bash' ? `Quiere ejecutar: ${clip(what, 200)}`
+    : permission === 'edit' ? `Quiere cambiar ${clip(what, 160)}`
+    : permission === 'webfetch' ? `Quiere abrir ${clip(what, 160)}`
+    : permission === 'external_directory' ? `Quiere tocar fuera del proyecto: ${clip(what, 160)}`
+    : permission === 'doom_loop' ? 'Está repitiendo lo mismo una y otra vez: ¿le dejas seguir?'
+    : `Pide permiso (${permission})${what ? `: ${clip(what, 160)}` : ''}`;
+  const replies: ApprovalReply[] = ['once', 'always', 'reject'];
+  return { id, unit, question, kind: permission === 'doom_loop' ? 'defense' : 'build', replies, ...(permission === 'bash' && what.length > 200 ? { detail: clip(what, 300) } : {}) };
+}
+
+/** An OpenCode todo list → steps. Cancelled ones drop out. */
+export function readTodos(v: unknown): PlanStep[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((t: unknown): PlanStep[] => {
+    const x = obj(t);
+    const step = str(x?.['content'])?.trim();
+    const status = str(x?.['status']);
+    if (!step || status === 'cancelled') return [];
+    return [{ step, status: status === 'completed' ? 'completed' : status === 'in_progress' ? 'in_progress' : 'pending' }];
+  });
+}
+
+/** OpenCode's error object → a sentence. */
+function errorText(v: unknown): string {
+  const e = obj(v);
+  const data = obj(e?.['data']);
+  return clip(str(data?.['message']) ?? str(e?.['name']) ?? 'El agente ha fallado', 300);
+}
+
+export function openCodeHarness(o: OpenCodeOptions): Harness {
+  const get = o.fetch ?? fetch;
+  const base = o.url.replace(/\/$/, '');
+  const auth: Record<string, string> = o.password
+    ? { authorization: `Basic ${Buffer.from(`${o.username ?? 'opencode'}:${o.password}`).toString('base64')}` }
+    : {};
+  const slash = o.model?.indexOf('/') ?? -1;
+  const model = o.model && slash > 0 ? { providerID: o.model.slice(0, slash), modelID: o.model.slice(slash + 1) } : undefined;
+  const defaultUnit = o.defaultUnit ?? 'agente';
+
+  // unit → its current session; session → unit (its own and its subagents').
+  // `awaiting`: units we sent a message to whose turn hasn't ended yet, so a
+  // turn that ended while the bridge was away still gets its end.
+  const kept = (o.file && existsSync(o.file) ? JSON.parse(readFileSync(o.file, 'utf8')) : {}) as { sessions?: Record<string, string>; awaiting?: string[] };
+  const current = new Map<string, string>(Object.entries(kept.sessions ?? {}));
+  const owner = new Map<string, string>([...current].map(([u, s]) => [s, u]));
+  const awaiting = new Set<string>(kept.awaiting ?? []);
+  const save = () => {
+    if (!o.file) return;
+    writeFileSync(`${o.file}.tmp`, JSON.stringify({ sessions: Object.fromEntries(current), awaiting: [...awaiting] }, null, 1));
+    renameSync(`${o.file}.tmp`, o.file);
+  };
+  // Turn of each busy session, and tool parts already reported.
+  const turns = new Map<string, number>();
+  const busy = new Set<string>();
+  const errors = new Map<string, string>();
+  const toolsSeen = new Map<string, 'start' | 'end'>();
+  // When each unit was last sent a message: a session that hasn't turned busy yet isn't idle.
+  const sentAt = new Map<string, number>();
+
+  const api = async (method: string, path: string, body?: unknown, timeoutMs = 30_000): Promise<unknown> => {
+    const r = await get(base + path, {
+      method,
+      headers: { ...auth, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!r.ok) throw new Error(`OpenCode ${method} ${path}: HTTP ${r.status}`);
+    const t = await r.text();
+    return t ? (JSON.parse(t) as unknown) : undefined;
+  };
+
+  let stopped = false;
+  let abort: AbortController | undefined;
+  let emit: (e: HarnessEvent) => void = () => {};
+  let status: (s: HarnessStatus) => void = () => {};
+
+  const unitOf = (session: string | undefined) => (session ? owner.get(session) : undefined);
+  const turnOf = (session: string) => `${session}:${turns.get(session) ?? 0}`;
+
+  /** The last thing the agent said in this session. */
+  async function lastWords(session: string): Promise<string> {
+    const msgs = await api('GET', `/session/${session}/message`).catch(() => []);
+    if (!Array.isArray(msgs)) return '';
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = obj(msgs[i]);
+      if (str(obj(m?.['info'])?.['role']) !== 'assistant') continue;
+      const parts = Array.isArray(m?.['parts']) ? m['parts'] : [];
+      const text = parts.map((p: unknown) => (str(obj(p)?.['type']) === 'text' ? str(obj(p)?.['text']) ?? '' : '')).join('\n').trim();
+      if (text) return text;
+    }
+    return '';
+  }
+
+  function started(session: string, unit: string) {
+    if (busy.has(session)) return;
+    busy.add(session);
+    turns.set(session, (turns.get(session) ?? 0) + 1);
+    emit({ type: 'busy', unit, turn: turnOf(session) });
+  }
+
+  async function handle(type: string, p: Json): Promise<void> {
+    const session = str(p['sessionID']);
+    switch (type) {
+      case 'session.created':
+      case 'session.updated': {
+        // A subagent's session belongs to its parent's unit.
+        const info = obj(p['info']);
+        const parent = str(info?.['parentID']);
+        const u = unitOf(parent);
+        if (session && u && !owner.has(session)) owner.set(session, u);
+        return;
+      }
+      case 'session.status': {
+        const u = unitOf(session);
+        if (session && u && current.get(u) === session && str(obj(p['status'])?.['type']) === 'busy') started(session, u);
+        return;
+      }
+      case 'message.part.updated': {
+        const part = obj(p['part']);
+        const s = str(part?.['sessionID']) ?? session;
+        const u = unitOf(s);
+        if (!part || !s || !u || str(part['type']) !== 'tool') return;
+        const state = obj(part['state']);
+        const st = str(state?.['status']);
+        const id = str(part['callID']) ?? str(part['id']) ?? '';
+        const name = str(part['tool']) ?? 'herramienta';
+        // Only the drone's own session drives its runs; a subagent's tools still show as activity.
+        const main = current.get(u) ?? s;
+        if (st === 'running' && !toolsSeen.has(id)) {
+          toolsSeen.set(id, 'start');
+          started(main, u);
+          emit({ type: 'tool', unit: u, turn: turnOf(main), id, name, ...(obj(state?.['input']) ? { args: obj(state?.['input'])! } : {}), phase: 'start' });
+        } else if ((st === 'completed' || st === 'error') && toolsSeen.get(id) === 'start') {
+          toolsSeen.set(id, 'end');
+          emit({ type: 'tool', unit: u, turn: turnOf(main), id, name, phase: 'end' });
+        }
+        return;
+      }
+      case 'todo.updated': {
+        const u = unitOf(session);
+        if (u && session === current.get(u)) emit({ type: 'steps', unit: u, steps: readTodos(p['todos']) });
+        return;
+      }
+      case 'question.asked': {
+        const q = readQuestion(p, unitOf(session) ?? defaultUnit);
+        if (q) emit({ type: 'question', question: q });
+        return;
+      }
+      case 'permission.asked': {
+        const a = readPermission(p, unitOf(session) ?? defaultUnit);
+        if (a) emit({ type: 'approval', approval: a });
+        return;
+      }
+      case 'question.replied':
+      case 'question.rejected':
+      case 'permission.replied': {
+        const id = str(p['requestID']);
+        if (id) emit({ type: 'settled', id });
+        return;
+      }
+      case 'session.error':
+        if (session) errors.set(session, errorText(p['error']));
+        return;
+      case 'session.idle': {
+        const u = unitOf(session);
+        if (session && u && current.get(u) === session && (busy.has(session) || awaiting.has(u))) await ended(session, u);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  async function ended(session: string, u: string): Promise<void> {
+    busy.delete(session);
+    awaiting.delete(u);
+    save();
+    const turn = turnOf(session);
+    const error = errors.get(session);
+    errors.delete(session);
+    if (error) {
+      emit({ type: 'turn_end', unit: u, turn, state: /abort/i.test(error) ? 'aborted' : 'error', error });
+      return;
+    }
+    emit({ type: 'turn_end', unit: u, turn, state: 'final', text: await lastWords(session) });
+  }
+
+  /** What is pending and who is working right now: the truth after a (re)connect. */
+  async function sync(): Promise<void> {
+    const states = obj(await api('GET', '/session/status').catch(() => ({}))) ?? {};
+    for (const [u, session] of current) {
+      const st = str(obj(states[session])?.['type']) ?? 'idle';
+      if (st === 'busy' || st === 'retry') started(session, u);
+      else if ((awaiting.has(u) || busy.has(session)) && Date.now() - (sentAt.get(u) ?? 0) > 15_000) await ended(session, u);
+    }
+    const [qs, ps] = await Promise.all([api('GET', '/question').catch(() => []), api('GET', '/permission').catch(() => [])]);
+    const questions = (Array.isArray(qs) ? qs : []).flatMap((q: unknown) => {
+      const x = readQuestion(q, unitOf(str(obj(q)?.['sessionID'])) ?? defaultUnit);
+      return x ? [x] : [];
+    });
+    const approvals = (Array.isArray(ps) ? ps : []).flatMap((a: unknown) => {
+      const x = readPermission(a, unitOf(str(obj(a)?.['sessionID'])) ?? defaultUnit);
+      return x ? [x] : [];
+    });
+    emit({ type: 'pending', questions, approvals });
+  }
+
+  async function listen(): Promise<void> {
+    let wait = 1000;
+    while (!stopped) {
+      abort = new AbortController();
+      let quiet: ReturnType<typeof setTimeout> | undefined;
+      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => abort?.abort(), 90_000); };
+      try {
+        const r = await get(`${base}/event`, { headers: { ...auth, accept: 'text/event-stream' }, signal: abort.signal });
+        if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+        status({ state: 'connected' });
+        wait = 1000;
+        alive();
+        void sync();
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          alive();
+          buf += value;
+          const blocks = buf.split(/\r?\n\r?\n/);
+          buf = blocks.pop() ?? '';
+          for (const block of blocks) {
+            const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+            if (!data) continue;
+            let e: Json | undefined;
+            try { e = obj(JSON.parse(data)); } catch { continue; }
+            const type = str(e?.['type']);
+            if (type) await handle(type, obj(e!['properties']) ?? {}).catch((err: unknown) => console.error('[opencode] evento', type, err));
+          }
+        }
+        throw new Error('el flujo de eventos se cerró');
+      } catch (e) {
+        if (stopped) return;
+        status({ state: 'disconnected', reason: e instanceof Error ? e.message : String(e) });
+      } finally {
+        clearTimeout(quiet);
+      }
+      await new Promise((r) => setTimeout(r, wait));
+      wait = Math.min(wait * 2, 15_000);
+    }
+  }
+
+  return {
+    name: 'OpenCode',
+    start(on) {
+      emit = on.event;
+      status = on.status;
+      void listen();
+    },
+    async call(c: HarnessCall) {
+      switch (c.type) {
+        case 'send': {
+          let session = current.get(c.unit);
+          if (c.fresh || !session) {
+            // The first request of a fresh OpenCode prepares the project: it can take half a minute.
+            const s = obj(await api('POST', '/session', { title: clip(c.text.split('\n').find((l) => l.trim()) ?? 'Encargo', 80) }, 120_000));
+            const id = str(s?.['id']);
+            if (!id) throw new Error('OpenCode no devolvió la sesión');
+            if (session) owner.delete(session);
+            session = id;
+            current.set(c.unit, id);
+            owner.set(id, c.unit);
+            save();
+          }
+          awaiting.add(c.unit);
+          sentAt.set(c.unit, Date.now());
+          save();
+          await api('POST', `/session/${session}/prompt_async`, { ...(model ? { model } : {}), parts: [{ type: 'text', text: c.text }] }, 120_000).catch((e: unknown) => {
+            awaiting.delete(c.unit);
+            save();
+            throw e;
+          });
+          return;
+        }
+        case 'answer':
+          await api('POST', c.answers ? `/question/${c.id}/reply` : `/question/${c.id}/reject`, c.answers ? { answers: c.answers } : {});
+          return;
+        case 'abort': {
+          const session = current.get(c.unit);
+          awaiting.delete(c.unit);
+          save();
+          if (session) await api('POST', `/session/${session}/abort`, {});
+          return;
+        }
+        case 'approve':
+          // OpenCode answers once the tool goes on, which can take a while: what matters is that it was sent.
+          await api('POST', `/permission/${c.id}/reply`, { reply: c.reply }, 5_000).catch((e: unknown) => {
+            if (!(e instanceof Error && e.name === 'TimeoutError')) throw e;
+          });
+          return;
+      }
+    },
+    idle(unit) {
+      const s = current.get(unit);
+      return !awaiting.has(unit) && !(s && busy.has(s));
+    },
+    stop() {
+      stopped = true;
+      abort?.abort();
+    },
+  };
+}

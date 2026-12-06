@@ -6,12 +6,11 @@ import { join } from 'node:path';
 import { answer, initialWorld, reduce } from '@pac/protocol';
 import type { AguiEvent, WorldState } from '@pac/protocol';
 import { Translator, toolActivity } from '../src/translate.ts';
-import type { GatewayCall } from '../src/translate.ts';
-import { Orders, classify, readBuilt, readPlan, readSteps } from '../src/orders.ts';
+import type { HarnessCall } from '../src/harness.ts';
+import { Orders, classify, readBuilt, readPlan } from '../src/orders.ts';
 import type { Step } from '../src/orders.ts';
-import { readChat } from '../src/openclaw.ts';
 
-const S = 'agent:main:main';
+const S = 'agente';
 
 /** Orders + translator wired to a world state, as main.ts and the client do. */
 function harness(opts: { file?: string; head?: () => string | undefined } = {}) {
@@ -21,15 +20,16 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     translator: tr,
     ...(opts.file ? { file: opts.file } : {}),
     repo: {
-      url: 'http://forgejo:3000/agente/proyecto.git',
+      url: '/repo',
       head: async () => (opts.head ? opts.head() : sha),
       changes: async (since) => (sha && sha !== since ? [{ id: sha, message: 'Añadir la lista', lines: 320 }] : []),
       webUrl: (base, head) => `http://localhost:3000/agente/proyecto/compare/${base}...${head}`,
     },
     newId: () => '1',
+    player: 'Javi',
   });
   let world: WorldState = initialWorld();
-  const calls: GatewayCall[] = [];
+  const calls: HarnessCall[] = [];
   const take = (s: Step | AguiEvent[]) => {
     const events = Array.isArray(s) ? s : s.events;
     if (!Array.isArray(s)) calls.push(...s.calls);
@@ -50,11 +50,10 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     },
     /** The agent works a turn and ends it saying `text`. */
     async turn(text: string) {
-      const runId = `oc${++run}`;
-      take(tr.event('chat', { runId, sessionKey: S, seq: 1, state: 'status' }));
-      const final = { runId, sessionKey: S, seq: 2, state: 'final', message: { role: 'assistant', content: [{ type: 'text', text }] } };
-      take(tr.event('chat', final));
-      take(await orders.chat(readChat(final)!));
+      const turn = `t${++run}`;
+      take(tr.event({ type: 'busy', unit: S, turn }));
+      take(tr.event({ type: 'turn_end', unit: S, turn, state: 'final', text }));
+      take(await orders.turnEnded({ unit: S, state: 'final', text }));
     },
     async decide(choice: string | null, text?: string) {
       const d = world.decisions[0];
@@ -68,7 +67,7 @@ function harness(opts: { file?: string; head?: () => string | undefined } = {}) 
     },
     lastMessage: () => {
       const c = calls.at(-1);
-      return c?.method === 'chat.send' ? c.params.message : undefined;
+      return c?.type === 'send' ? c.text : undefined;
     },
   };
 }
@@ -79,7 +78,8 @@ test('an order: the site at once, the plan starts the building, done only with a
   const h = harness();
   h.order('Una lista de la compra');
   assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una lista de la compra»/);
-  assert.match(h.lastMessage()!, /http:\/\/forgejo:3000\/agente\/proyecto\.git/);
+  assert.match(h.lastMessage()!, /Repo del proyecto: \/repo \(rama main\)/);
+  assert.deepEqual(h.calls.at(-1), { type: 'send', unit: S, text: h.lastMessage(), fresh: true }, 'each order in a conversation of its own');
   const site = h.world.modules['obra-1']!;
   assert.deepEqual([site.name, site.status], ['Una lista de la compra', 'planned'], 'the site is there while they talk');
   assert.deepEqual(h.world.agents[S]?.tile, site.tile, 'and the drone goes to it');
@@ -115,20 +115,21 @@ test('the agent\'s step list is the progress, and the step it is on shows on the
   const h = harness();
   h.order('Una lista de la compra');
   await h.turn(PLAN);
-  assert.match(h.lastMessage()!, /progress_card/, 'the agent is asked to keep one');
-  const plan = { plan: [
+  assert.match(h.lastMessage()!, /lista de tareas/, 'the agent is asked to keep one');
+  assert.equal((h.calls.at(-1) as { fresh?: boolean }).fresh, undefined, 'building goes on in the same conversation');
+  const step = h.orders.steps(S, [
     { step: 'Estructura HTML', status: 'completed' },
     { step: 'Guardar en localStorage', status: 'in_progress' },
     { step: 'Estilos', status: 'pending' },
+    { step: '  ', status: 'pending' },
     { step: 'Commit y push', status: 'pending' },
-  ] };
-  const step = h.orders.steps(S, readSteps(plan)!);
+  ]);
   for (const e of step.events) h.take(e);
   const m = h.world.modules['obra-1']!;
   assert.equal(m.progress, 25);
   assert.equal(m.report?.steps?.length, 4);
   assert.equal(h.world.agents[S]?.activity?.split('\n')[0], 'Paso 2/4 · Guardar en localStorage');
-  assert.equal(readSteps({ plan: [{ step: 'x', status: 'raro' }] }), undefined, 'bad steps are ignored');
+  assert.deepEqual(h.orders.steps(S, []).events, [], 'an empty list changes nothing');
 });
 
 test('improving a building: the unit works on it, it keeps its name and look, and its changes add up', async () => {
@@ -144,7 +145,7 @@ test('improving a building: the unit works on it, it keeps its name and look, an
   assert.deepEqual(Object.keys(h.world.modules), ['obra-1'], 'no new site');
   assert.deepEqual(h.world.agents[S]?.tile, tile, 'the drone goes back to the building');
   assert.match(h.lastMessage()!, /Mejora de «Lista de la compra»/);
-  assert.match(h.lastMessage()!, /Lo que dijiste al terminar: la lista/);
+  assert.match(h.lastMessage()!, /Lo que se dijo al terminar: la lista/);
   assert.match(h.lastMessage()!, /«Que se pueda compartir»/);
 
   await h.turn('PLAN: Compartir la lista\n- Un enlace para compartir');
@@ -224,7 +225,7 @@ test('plans and endings are read through markdown', () => {
   assert.equal(readPlan('sin plan'), undefined);
   assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
   assert.equal(classify('cobrar con Stripe'), 'payments');
-  assert.equal(toolActivity('write', { path: '/home/node/.openclaw/workspace/proyecto/index.html' }), 'Escribiendo index.html');
+  assert.equal(toolActivity('write', { path: '/workspace/proyecto/index.html' }), 'Escribiendo index.html');
   assert.equal(toolActivity('exec', { command: 'npm test -- --watch=false\nmás' }), 'Ejecutando: npm test -- --watch=false');
   assert.equal(classify('pantalla de login'), 'auth');
   assert.equal(classify('Componente para elegir una fecha. Cuando el usuario elige un año, se anima'), 'web', '«usuario» is not auth');
@@ -232,4 +233,39 @@ test('plans and endings are read through markdown', () => {
   assert.equal(classify('Un temporizador pomodoro en una página web', 'Pitido y notificación del navegador'), 'web', '«notificación» is not CI');
   assert.equal(classify('Una API de tareas'), 'api');
   assert.equal(classify('algo', 'con una rapidez enorme'), 'web', '«rapidez» is not an API');
+});
+
+test('a message that never arrived, or an agent no longer on the order, asks to try again', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  const first = h.lastMessage();
+  for (const e of h.orders.undelivered(S, 'timeout').events) h.take(e);
+  assert.match(h.world.decisions[0]?.question ?? '', /no llegó al agente \(timeout\)/);
+  await h.decide('retry');
+  assert.deepEqual(h.calls.at(-1), { type: 'send', unit: S, text: first, fresh: true }, 'the same message, again in a fresh conversation');
+
+  for (const e of h.orders.undelivered(S).events) h.take(e);
+  assert.match(h.world.decisions[0]?.question ?? '', /no está trabajando en «Una lista de la compra»/);
+  await h.decide('discard');
+  assert.equal(h.orders.active(S), undefined);
+});
+
+test('a building under way can be abandoned, which stops the agent; a retry with nothing kept resends the order, not a bare «go on»', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  await h.turn('Me he quedado sin ideas.');
+  assert.deepEqual(h.world.decisions[0]?.options.map((o) => o.id), ['reply', 'continue', 'discard']);
+  await h.decide('discard');
+  assert.deepEqual(h.calls.at(-1), { type: 'abort', unit: S });
+  assert.deepEqual(Object.keys(h.world.modules), []);
+
+  // An order from before messages were kept.
+  h.order('Una agenda');
+  const o = h.orders.active(S)!;
+  delete o.lastMessage;
+  for (const e of h.orders.undelivered(S).events) h.take(e);
+  await h.decide('retry');
+  assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una agenda»/);
+  assert.equal((h.calls.at(-1) as { fresh?: boolean }).fresh, true);
 });

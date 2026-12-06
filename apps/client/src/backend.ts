@@ -3,7 +3,7 @@ import { Simulator, scenarios } from '@pac/simulator';
 
 /**
  * Where events come from and where answers go: the simulator, or pac-bridge
- * (OpenClaw). The client only ever sees AG-UI events, so swapping is local to
+ * (a real agent). The client only ever sees AG-UI events, so swapping is local to
  * this file.
  */
 export interface Backend {

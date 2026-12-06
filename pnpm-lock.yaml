@@ -39,22 +39,9 @@ importers:
 
   packages/bridge:
     dependencies:
-      '@openclaw/gateway-client':
-        specifier: 2026.12.2
-        version: 2026.12.2
-      '@openclaw/gateway-protocol':
-        specifier: 2026.12.2
-        version: 2026.12.2
       '@pac/protocol':
         specifier: workspace:*
         version: link:../protocol
-    devDependencies:
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.2
-      ws:
-        specifier: 8.22.0
-        version: 8.22.0
 
   packages/protocol: {}
 
@@ -222,18 +209,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@noble/hashes@2.4.0':
-    resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
-    engines: {node: '>= 20.19.0'}
-
-  '@openclaw/gateway-client@2026.12.2':
-    resolution: {integrity: sha512-UR+kFrBiMZqbHDcJxIJoqOnufuNE+N92WPUggisC+uiWwaD3a7zv+Jkqu4ZFEtdnGbnLW6sXdHkhTya02tIKGA==}
-    engines: {node: '>=22.19.0'}
-
-  '@openclaw/gateway-protocol@2026.12.2':
-    resolution: {integrity: sha512-EKSYvXETEMeu7j/iLgiFsgAADwnazdV57SViXiFWlfxn2wHr/W5P4sKzSeILEc5es3Y9P4x97RajGOrHHmiCmw==}
-    engines: {node: '>=22.19.0'}
-
   '@rollup/rollup-android-arm-eabi@4.69.3':
     resolution: {integrity: sha512-WDG3WNktJVR+OTqdP/OrBg2b+JXXIgIZ+Ppzp7gjaRK9C59fn3vcFhUqjtxiscE9lygTYP3EFxY9xTLUfEFRaw==}
     cpu: [arm]
@@ -382,9 +357,6 @@ packages:
   '@types/webxr@0.5.24':
     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
 
-  '@types/ws@8.18.2':
-    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
-
   '@webgpu/types@0.1.74':
     resolution: {integrity: sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA==}
 
@@ -409,10 +381,6 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
-
-  ipaddr.js@2.5.0:
-    resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
-    engines: {node: '>= 10'}
 
   meshoptimizer@0.18.1:
     resolution: {integrity: sha512-ZhoIoL7TNV4s5B6+rx5mC//fw8/POGyNxS/DZyCJeiZ12ScLfVwRE/GfsxwiTkMYYD5DmK2/JXnEVXqL4rF+Sw==}
@@ -448,9 +416,6 @@ packages:
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
-
-  typebox@1.4.3:
-    resolution: {integrity: sha512-u3nyf7ZciAv1GOijVpI0TDt9At5wmEi7lSHSlRrnjuThv1DcB7fgGBqqrz+fGZ54jAfTpOOX0JXwxSIg3pnxQA==}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -498,18 +463,6 @@ packages:
       tsx:
         optional: true
       yaml:
-        optional: true
-
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
         optional: true
 
 snapshots:
@@ -591,22 +544,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
-
-  '@noble/hashes@2.4.0': {}
-
-  '@openclaw/gateway-client@2026.12.2':
-    dependencies:
-      '@noble/hashes': 2.4.0
-      '@openclaw/gateway-protocol': 2026.12.2
-      ipaddr.js: 2.5.0
-      ws: 8.22.0
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
-  '@openclaw/gateway-protocol@2026.12.2':
-    dependencies:
-      typebox: 1.4.3
 
   '@rollup/rollup-android-arm-eabi@4.69.3':
     optional: true
@@ -707,10 +644,6 @@ snapshots:
 
   '@types/webxr@0.5.24': {}
 
-  '@types/ws@8.18.2':
-    dependencies:
-      '@types/node': 22.20.7
-
   '@webgpu/types@0.1.74': {}
 
   esbuild@0.28.2:
@@ -750,8 +683,6 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
-
-  ipaddr.js@2.5.0: {}
 
   meshoptimizer@0.18.1: {}
 
@@ -808,8 +739,6 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
 
-  typebox@1.4.3: {}
-
   typescript@5.9.3: {}
 
   undici-types@6.21.0: {}
@@ -825,5 +754,3 @@ snapshots:
     optionalDependencies:
       '@types/node': 22.20.7
       fsevents: 2.3.3
-
-  ws@8.22.0: {}

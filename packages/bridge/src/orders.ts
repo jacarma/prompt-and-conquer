@@ -5,15 +5,15 @@ import { decisionInterrupt, gameEvent, sizeFor } from '@pac/protocol';
 import type { Design, EmblemId } from '@pac/protocol';
 import type { Architect } from './architect.ts';
 import { keywordArchitect } from './architect.ts';
-import type { ChatEvent } from './openclaw.ts';
-import type { GatewayCall, LocalAnswer, Translator } from './translate.ts';
+import type { HarnessCall, PlanStep } from './harness.ts';
+import type { LocalAnswer, Translator } from './translate.ts';
 
 /**
  * Orders: the player asks for something and a building goes up while the
  * agent works it out with them and builds it.
  *
  *   talking     the site is on the map at once and the unit goes there. The
- *               agent asks (ask_user) and ends its turn with «PLAN: …»; that
+ *               agent asks (its question tool) and ends its turn with «PLAN: …»; that
  *               starts the building, with no confirmation: if it had nothing
  *               left to ask, there is nothing to confirm.
  *   building    the unit works on the site. It is
@@ -51,17 +51,19 @@ export interface Order {
   changes?: Change[];
   /** How the building looks (the architect's pick, plus size from the lines changed). */
   design?: Design;
-  /** The agent's step list (progress_card / update_plan). */
+  /** The agent's own task list. */
   steps?: PlanStep[];
+  /** The last message sent to the agent, to send again if it didn't arrive. */
+  lastMessage?: { text: string; fresh?: boolean };
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
   decision?: Interrupt;
   decisions: number;
 }
 
 export interface Repo {
-  /** Clone URL inside pac-agents, e.g. http://forgejo:3000/agente/proyecto.git */
+  /** Where the agent pushes, as it sees it: a path or a URL (branch main). */
   url: string;
-  /** Latest commit on main, or undefined if there is none or Forgejo can't say. */
+  /** Latest commit on main, or undefined if there is none or the repo can't say. */
   head: () => Promise<string | undefined>;
   /** Commits on main after `since` (all recent ones without it), newest first. */
   changes?: (since: string | undefined) => Promise<Change[]>;
@@ -79,31 +81,23 @@ export interface OrdersOptions {
   /** JSON file to keep orders across restarts. */
   file?: string;
   repo?: Repo;
+  /** How the agent calls the player in its messages. */
+  player?: string;
   /** For tests. */
   newId?: () => string;
 }
 
-export interface Step {
-  events: AguiEvent[];
-  calls: GatewayCall[];
+/** A turn of the agent ended: what it said last, or why it stopped. */
+export interface TurnEnd {
+  unit: string;
+  state: 'final' | 'error' | 'aborted';
+  text?: string;
+  error?: string;
 }
 
-type StepStatus = 'pending' | 'in_progress' | 'completed';
-export interface PlanStep { step: string; status: StepStatus }
-
-/** OpenClaw's step-list tools. */
-export const PLAN_TOOLS = new Set(['progress_card', 'update_plan']);
-
-/** The steps in a progress_card / update_plan call: `{ plan: [{ step, status }] }`. */
-export function readSteps(args: unknown): PlanStep[] | undefined {
-  const plan = (args as { plan?: unknown } | undefined)?.plan;
-  if (!Array.isArray(plan)) return undefined;
-  const steps = plan.flatMap((p: unknown): PlanStep[] => {
-    const r = p as { step?: unknown; status?: unknown } | null;
-    const ok = r && typeof r.step === 'string' && r.step.trim() && (r.status === 'pending' || r.status === 'in_progress' || r.status === 'completed');
-    return ok ? [{ step: clip((r.step as string).trim(), 120), status: r.status as StepStatus }] : [];
-  });
-  return steps.length ? steps.slice(0, 50) : undefined;
+export interface Step {
+  events: AguiEvent[];
+  calls: HarnessCall[];
 }
 
 /** Building sites in the base clearing (radius 5), away from the camp. */
@@ -156,9 +150,11 @@ export class Orders {
   private repo: Repo | undefined;
   private newId: () => string;
   private architect: Architect;
+  private player: string;
 
   constructor(opts: OrdersOptions) {
     this.t = opts.translator;
+    this.player = opts.player ?? 'el jugador';
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
     this.repo = opts.repo;
@@ -189,7 +185,7 @@ export class Orders {
         gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! }),
         ...this.t.goTo(sessionKey, o.tile, 'Pensando el encargo'),
       ],
-      calls: [this.say(o, talkMessage(text, this.repo?.url))],
+      calls: [this.say(o, talkMessage(this.player, text, this.repo?.url), true)],
     };
   }
 
@@ -209,16 +205,16 @@ export class Orders {
         gameEvent('game:notice', { message: `Mejora de «${o.name}»: «${clip(text, 80)}»` }),
         ...this.t.goTo(sessionKey, o.tile, 'Pensando la mejora'),
       ],
-      calls: [this.say(o, improveMessage(o.name, last, text, this.repo?.url))],
+      calls: [this.say(o, improveMessage(this.player, o.name, last, text, this.repo?.url), true)],
     };
   }
 
-  /** A `chat` event: a turn ending is where orders move on. */
-  async chat(e: ChatEvent): Promise<Step> {
-    const o = this.active(e.sessionKey);
+  /** A turn ending is where orders move on. */
+  async turnEnded(e: TurnEnd): Promise<Step> {
+    const o = this.active(e.unit);
     // One decision at a time: a second turn end (or a duplicate event) waits for the answer.
-    if (!o || o.decision || e.state === 'status' || e.state === 'delta') return none();
-    const text = e.text ?? (e.state === 'final' ? '' : `Se ha parado: ${e.errorMessage ?? (e.state === 'aborted' ? 'cancelado' : 'error')}`);
+    if (!o || o.decision) return none();
+    const text = e.state === 'final' ? (e.text ?? '') : `Se ha parado: ${e.error ?? (e.state === 'aborted' ? 'cancelado' : 'error')}`;
     if (o.phase === 'talking') {
       const plan = e.state === 'final' ? readPlan(text) : undefined;
       if (plan) {
@@ -239,6 +235,7 @@ export class Orders {
     return this.decide(o, clip(text || 'El agente ha terminado su turno sin decir que esté construido.', 300), undefined, [
       { id: 'reply', label: 'Contestar', input: 'Tu respuesta' },
       { id: 'continue', label: 'Que siga' },
+      { id: 'discard', label: o.improves ? 'Abandonar la mejora' : 'Abandonar la obra' },
     ], 'continue');
   }
 
@@ -246,9 +243,10 @@ export class Orders {
    * The agent updated its step list. Honest progress: steps done out of the
    * total (the tower grows with it; no number is shown), and the step it is on.
    */
-  steps(sessionKey: string, steps: PlanStep[]): Step {
+  steps(sessionKey: string, all: PlanStep[]): Step {
     const o = this.active(sessionKey);
-    if (!o || o.phase !== 'building') return none();
+    const steps = all.filter((x) => x.step.trim()).slice(0, 50).map((x) => ({ step: clip(x.step.trim(), 120), status: x.status }));
+    if (!o || o.phase !== 'building' || !steps.length) return none();
     o.steps = steps;
     const done = steps.filter((x) => x.status === 'completed').length;
     // Never 100 before it is finished: that takes «CONSTRUIDO» and a commit.
@@ -267,6 +265,20 @@ export class Orders {
     };
   }
 
+  /**
+   * A message to the agent didn't arrive (`error`), or the agent isn't on
+   * the order any more (after a restart): the player decides whether to try again.
+   */
+  undelivered(unit: string, error?: string): Step {
+    const o = this.active(unit);
+    if (!o || o.decision) return none();
+    const question = error ? `El mensaje no llegó al agente (${clip(error, 120)}).` : `El agente no está trabajando en «${o.name}». ¿Le escribo otra vez?`;
+    return this.decide(o, question, undefined, [
+      { id: 'retry', label: 'Reintentar' },
+      { id: 'discard', label: 'Descartar' },
+    ], 'retry');
+  }
+
   /** The player answered one of the orders' decisions. */
   async answer(a: LocalAnswer): Promise<Step> {
     const o = this.orders.find((x) => x.decision?.id === a.interruptId);
@@ -274,6 +286,16 @@ export class Orders {
     delete o.decision;
     const choice = a.choice ?? (o.phase === 'building' ? 'continue' : 'discard');
     switch (choice) {
+      case 'retry': {
+        // Without the last message (orders from before it was kept), the one that starts its phase:
+        // a bare «go on» to an agent with no context sets it off on its own.
+        const last = this.orders.filter((x) => mod(x) === mod(o) && x.phase === 'done').at(-1);
+        const m = o.lastMessage
+          ?? (o.phase === 'building' ? { text: buildMessage(o.name, this.repo?.url) }
+            : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url), fresh: true });
+        this.save();
+        return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo'), calls: [this.say(o, m.text, m.fresh)] };
+      }
       case 'reply':
         return this.send(o, a.text ?? 'Sigue.', o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo');
       case 'plan':
@@ -284,6 +306,8 @@ export class Orders {
         o.phase = 'discarded';
         this.save();
         return {
+          // The agent may still be at it: stop it.
+          calls: [{ type: 'abort', unit: o.sessionKey }],
           events: [
             // A discarded improvement leaves the building as it was.
             ...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]),
@@ -291,7 +315,6 @@ export class Orders {
             ...this.t.setTask(o.sessionKey, undefined),
             ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
           ],
-          calls: [],
         };
     }
   }
@@ -384,7 +407,7 @@ export class Orders {
     for (const o of this.orders) if (o.phase === 'done') lastDone.set(mod(o), o);
     for (const o of lastDone.values()) {
       if (this.designOf(mod(o))) continue;
-      // Line counts came later: ask Forgejo again for the building's commits.
+      // Line counts came later: ask the repo again for the building's commits.
       const stale = this.orders.filter((x) => mod(x) === mod(o) && x.changes?.some((c) => c.lines === undefined));
       if (stale.length && this.repo?.changes) {
         const fresh = new Map((await this.repo.changes(undefined)).map((c) => [c.id, c.lines]));
@@ -471,8 +494,10 @@ export class Orders {
     return { events: this.t.goTo(o.sessionKey, o.tile, activity), calls: [this.say(o, message)] };
   }
 
-  private say(o: Order, message: string): GatewayCall {
-    return { method: 'chat.send', params: { sessionKey: o.sessionKey, message, idempotencyKey: randomUUID() } };
+  /** A message to the order's agent; `fresh` starts a new conversation (each order has its own). */
+  private say(o: Order, text: string, fresh = false): HarnessCall {
+    o.lastMessage = { text, ...(fresh ? { fresh: true } : {}) };
+    return { type: 'send', unit: o.sessionKey, text, ...(fresh ? { fresh: true } : {}) };
   }
 
   private freeSite(): Tile {
@@ -498,26 +523,26 @@ const none = (): Step => ({ events: [], calls: [] });
 /** The building an order works on. */
 const mod = (o: Order): string => o.moduleId ?? o.id;
 
-function improveMessage(name: string, last: Order, text: string, repo: string | undefined): string {
+function improveMessage(player: string, name: string, last: Order, text: string, repo: string | undefined): string {
   return [
-    `[Prompt & Conquer] Mejora de «${name}», que ya está construido${repo ? ` en ${repo}` : ''}.`,
+    `[Prompt & Conquer] Mejora de «${name}», que ya está construido${repo ? ` en ${repo} (rama main)` : ''}.`,
     last.plan ? `Lo que se acordó entonces:\n${last.plan}` : '',
-    last.summary ? `Lo que dijiste al terminar: ${last.summary}` : '',
+    last.summary ? `Lo que se dijo al terminar: ${last.summary}` : '',
     '',
-    `Javi quiere: «${text}»`,
+    `${cap(player)} quiere: «${text}»`,
     '',
-    'Mira cómo está ahora, y pregúntame con ask_user lo que necesites (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
+    'Mira cómo está ahora, y pregunta lo que necesites con tu herramienta de preguntas (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
     'Cuando no te quede nada por preguntar, termina tu turno con una línea «PLAN:» con un nombre corto para la mejora y, debajo, de 3 a 5 líneas con lo que vas a cambiar. Te diré adelante enseguida.',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
-function talkMessage(text: string, repo: string | undefined): string {
+function talkMessage(player: string, text: string, repo: string | undefined): string {
   return [
-    `[Prompt & Conquer] Encargo nuevo de Javi: «${text}»`,
+    `[Prompt & Conquer] Encargo nuevo de ${player}: «${text}»`,
     '',
     repo ? `Repo del proyecto: ${repo} (rama main).` : '',
     'Antes de escribir código, acordad qué se construye:',
-    '1. Pregúntame lo que necesites con ask_user, en rondas de 1 a 3 preguntas, con 2 a 4 opciones cortas en español y la recomendada primero. Puedes mirar el repo, pero no lo cambies todavía.',
+    '1. Pregunta lo que necesites con tu herramienta de preguntas, en rondas de 1 a 3 preguntas, con 2 a 4 opciones cortas en español y la recomendada primero. Puedes mirar el repo, pero no lo cambies todavía.',
     '2. Cuando no te quede nada por preguntar, termina tu turno con una línea que empiece por «PLAN:» seguida de un nombre corto (2 a 4 palabras) y, debajo, de 3 a 5 líneas con lo que incluye. Te diré adelante enseguida.',
   ].filter((l, i) => l !== '' || i === 1).join('\n');
 }
@@ -525,9 +550,11 @@ function talkMessage(text: string, repo: string | undefined): string {
 function buildMessage(name: string, repo: string | undefined): string {
   return [
     `Adelante con «${name}».`,
-    repo ? `Constrúyelo en ${repo}: clónalo en tu workspace si no lo tienes, haz commits y push a main.` : 'Constrúyelo, con commits, y súbelo.',
-    'Lleva tu progreso con la herramienta progress_card: un paso por cada punto del plan, y márcalos in_progress y completed según avanzas. Es lo que veo para saber por dónde vas.',
-    'Si te atascas o hay que decidir algo, pregúntame con ask_user.',
+    repo ? `Constrúyelo en ${repo}: haz commits y push a main.` : 'Constrúyelo, con commits, y súbelo.',
+    'Lleva tu progreso en tu lista de tareas (todo): un paso por cada punto del plan, y márcalos in_progress y completed según avanzas. Es lo que se ve en el mapa para saber por dónde vas.',
+    'Si te atascas o hay que decidir algo, pregunta con tu herramienta de preguntas.',
     'Cuando esté construido y subido, termina tu turno con una línea que empiece por «CONSTRUIDO:» y, en una frase, qué hay y cómo probarlo.',
   ].join('\n');
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

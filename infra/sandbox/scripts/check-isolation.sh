@@ -21,8 +21,9 @@ expect_blocked() {
 }
 
 expect_ok      "proxy -> api.anthropic.com" "curl -sS -m 10 -o /dev/null -x $PROXY https://api.anthropic.com/"
+expect_ok      "proxy -> models.opencode.ai" "curl -sS -m 10 -o /dev/null -x $PROXY https://models.opencode.ai/"
 expect_ok      "proxy -> api.deepseek.com"  "curl -sS -m 10 -o /dev/null -x $PROXY https://api.deepseek.com/"
-expect_ok      "forgejo responde"           "curl -sS -m 10 -o /dev/null http://forgejo:3000/"
+expect_ok      "OpenCode responde (y pide contraseña)" "test \"\$(curl -sS -m 10 -o /dev/null -w '%{http_code}' http://opencode:4096/config)\" = 401"
 expect_blocked "salida directa a internet"  "curl -sS -m 5 -o /dev/null https://example.com/"
 expect_blocked "proxy -> dominio fuera de la lista" "curl -sS -m 10 -o /dev/null -x $PROXY https://example.com/"
 expect_blocked "proxy -> HTTP sin cifrar"   "curl -fsS -m 10 -o /dev/null -x $PROXY http://api.anthropic.com/"

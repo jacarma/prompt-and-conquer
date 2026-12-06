@@ -2,26 +2,26 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { EventLog } from './log.ts';
-import { connectGateway } from './gateway.ts';
-import type { GatewayStatus } from './gateway.ts';
-import { loadOrCreateIdentity } from './identity.ts';
 import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
-import type { GatewayCall } from './translate.ts';
-import { Orders, PLAN_TOOLS, readSteps } from './orders.ts';
-import type { Change, Repo, Step } from './orders.ts';
+import type { HarnessCall, HarnessStatus } from './harness.ts';
+import { openCodeHarness } from './opencode.ts';
+import { localRepo } from './git.ts';
+import { Orders } from './orders.ts';
+import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect } from './architect.ts';
-import { readAgent, readChat, readToolData } from './openclaw.ts';
 
 /**
- * pac-bridge: OpenClaw Gateway → AG-UI events for the game, and the game's
- * answers → Gateway. Configuration from the environment (see README.md).
+ * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
+ * the game's answers and orders → the harness. Configuration from the
+ * environment (see README.md).
  */
 const env = process.env;
 
 const dataDir = resolve(env['PAC_DATA_DIR'] ?? './data');
 const port = Number(env['PORT'] ?? 8080);
-const sessions = (env['PAC_SESSIONS'] ?? 'agent:main:main').split(',').map((s) => s.trim()).filter(Boolean);
+// The drone on the map. One for now: orders go to it, one at a time.
+const unit = env['PAC_UNIT'] || 'agente';
 
 const log = new EventLog(join(dataDir, 'events.jsonl'));
 
@@ -46,47 +46,35 @@ for (const e of closeStaleRuns(log.since(), String(Date.now()))) log.append(e);
 const translator = new Translator();
 const publish = (events: ReturnType<Translator['event']>) => { for (const e of events) log.append(e); };
 
-// The project repo in Forgejo: where orders get built, and how we know they were.
-const repoPath = env['PAC_REPO'];
-const forgejo = (env['FORGEJO_URL'] ?? 'http://forgejo:3000').replace(/\/$/, '');
-// Where people open Forgejo (its ROOT_URL), for links in the reports.
-const forgejoWeb = (env['FORGEJO_PUBLIC_URL'] ?? 'http://localhost:3000').replace(/\/$/, '');
-type Commit = { sha: string; commit: { message: string }; stats?: { total?: number } };
-const commits = async (limit: number, stat = false): Promise<Commit[]> => {
-  try {
-    const headers: Record<string, string> = env['FORGEJO_TOKEN'] ? { authorization: `token ${env['FORGEJO_TOKEN']}` } : {};
-    const r = await fetch(`${forgejo}/api/v1/repos/${repoPath}/commits?sha=main&limit=${limit}&stat=${stat}&files=false&verification=false`, { headers });
-    return r.ok ? ((await r.json()) as Commit[]) : [];
-  } catch {
-    return [];
-  }
-};
-const repo: Repo | undefined = repoPath
-  ? {
-      url: `${forgejo}/${repoPath}.git`,
-      head: async () => (await commits(1))[0]?.sha,
-      async changes(since) {
-        const out: Change[] = [];
-        for (const c of await commits(50, true)) {
-          if (c.sha === since) break;
-          out.push({ id: c.sha.slice(0, 7), message: c.commit.message.split('\n')[0]!.slice(0, 120), ...(typeof c.stats?.total === 'number' ? { lines: c.stats.total } : {}) });
-        }
-        return out;
-      },
-      webUrl: (base, head) => (base ? `${forgejoWeb}/${repoPath}/compare/${base}...${head}` : `${forgejoWeb}/${repoPath}/commit/${head}`),
-    }
-  : undefined;
+// The project repo: a bare repo the agent pushes to, read here (read-only). How a building is known to be built.
+const repo: Repo | undefined = env['PAC_REPO_DIR'] ? localRepo(env['PAC_REPO_DIR'], env['PAC_REPO_URL'] || env['PAC_REPO_DIR']) : undefined;
 // How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one) or keywords.
 const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
   ? classifierArchitect({ url: env['PAC_ARCHITECT_URL'], model: env['PAC_ARCHITECT_MODEL'], ...(env['PAC_ARCHITECT_KEY'] ? { key: env['PAC_ARCHITECT_KEY'] } : {}) })
   : keywordArchitect;
 console.log(`[bridge] arquitecto: ${architect.name}`);
-const orders = new Orders({ translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}) });
+const orders = new Orders({ translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}) });
 publish(orders.reopen());
 void orders.backfill().then(publish);
 
-let call: (c: GatewayCall) => void = () => {};
-const apply = (step: Step) => {
+const harness = openCodeHarness({
+  url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
+  ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
+  ...(env['PAC_MODEL'] ? { model: env['PAC_MODEL'] } : {}),
+  file: join(dataDir, 'opencode.json'),
+  defaultUnit: unit,
+});
+
+let apply: (step: Step) => void = () => {};
+const call = (c: HarnessCall) => {
+  harness.call(c).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : String(e);
+    // A lost message would leave its order waiting forever: the player decides.
+    if (c.type === 'send') apply(orders.undelivered(c.unit, why));
+    else log.append({ type: 'RUN_ERROR', message: `${harness.name} no aceptó la respuesta: ${why}` });
+  });
+};
+apply = (step: Step) => {
   publish(step.events);
   for (const c of step.calls) call(c);
 };
@@ -94,42 +82,31 @@ const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.appen
 
 let lastStatus = '';
 let connected = false;
-const onStatus = (s: GatewayStatus) => {
-  const line =
-    s.state === 'connected' ? 'Conectado con OpenClaw'
-    : s.state === 'pairing' ? 'Falta emparejar el bridge con OpenClaw (openclaw devices approve)'
-    : 'Sin conexión con OpenClaw';
+const onStatus = (s: HarnessStatus) => {
+  const line = s.state === 'connected' ? `Conectado con ${harness.name}` : `Sin conexión con ${harness.name}`;
   connected = s.state === 'connected';
   console.log(`[bridge] ${line}${s.state === 'disconnected' ? ` (${s.reason})` : ''}`);
   // Only transitions reach the game log, not every reconnect attempt.
   if (line === lastStatus) return;
   lastStatus = line;
-  if (s.state !== 'connected') log.append({ type: 'RUN_ERROR', message: line, code: `gateway_${s.state}` });
+  if (s.state !== 'connected') log.append({ type: 'RUN_ERROR', message: line, code: 'harness_disconnected' });
 };
 
-const gateway = connectGateway({
-  url: env['OPENCLAW_GATEWAY_URL'] ?? 'ws://openclaw-gateway:18789',
-  ...(env['OPENCLAW_GATEWAY_TOKEN'] ? { token: env['OPENCLAW_GATEWAY_TOKEN'] } : {}),
-  identity: loadOrCreateIdentity(join(dataDir, 'device.json')),
-  tokenFile: join(dataDir, 'device-token.json'),
-  sessions,
-  onEvent: (name, payload) => {
-    publish(translator.event(name, payload));
-    if (name === 'chat') {
-      const e = readChat(payload);
-      if (e) applyLater(orders.chat(e));
-    } else if (name === 'agent') {
-      // The agent's own step list: progress and the step it is on.
-      const e = readAgent(payload);
-      const tool = e?.stream === 'tool' ? readToolData(e.data) : undefined;
-      const steps = tool && PLAN_TOOLS.has(tool.name.toLowerCase()) && tool.phase === 'start' ? readSteps(tool.args) : undefined;
-      const key = e && (e.sessionKey ?? translator.sessionOfRun(e.runId) ?? sessions[0]);
-      if (steps && key) apply(orders.steps(key, steps));
+harness.start({
+  event: (e) => {
+    publish(translator.event(e));
+    if (e.type === 'steps') apply(orders.steps(e.unit, e.steps));
+    // After (re)connecting: an order the agent isn't on, with nothing left to arrive, would wait forever.
+    if (e.type === 'pending') {
+      setTimeout(() => {
+        if (harness.idle(unit) && orders.active(unit) && !orders.active(unit)!.decision) apply(orders.undelivered(unit));
+      }, 10_000);
+    }
+    if (e.type === 'turn_end') {
+      applyLater(orders.turnEnded({ unit: e.unit, state: e.state, ...(e.text !== undefined ? { text: e.text } : {}), ...(e.error ? { error: e.error } : {}) }));
     }
   },
-  onReplay: (replay) => publish(translator.replay(replay)),
-  onQuestions: (list) => publish(translator.questions(list)),
-  onStatus,
+  status: onStatus,
 });
 
 const server = createBridgeServer({
@@ -145,8 +122,8 @@ const server = createBridgeServer({
     for (const a of local) applyLater(orders.answer(a));
   },
   onOrder: (text, moduleId) => {
-    if (!connected) return { ok: false, status: 503, message: 'Sin conexión con OpenClaw.' };
-    const r = orders.create(sessions[0]!, text, moduleId);
+    if (!connected) return { ok: false, status: 503, message: `Sin conexión con ${harness.name}.` };
+    const r = orders.create(unit, text, moduleId);
     if ('busy' in r) return { ok: false, status: 409, message: `El agente ya está con «${r.busy.name}».` };
     if ('unknown' in r) return { ok: false, status: 404, message: 'Esa obra no la construyó un agente: no se puede mejorar desde aquí.' };
     apply(r);
@@ -154,23 +131,16 @@ const server = createBridgeServer({
   },
 });
 
-call = (c) => {
-  gateway.call(c).catch((e: unknown) => {
-    // The approval's terminal event (or the next replay) will settle the map.
-    log.append({ type: 'RUN_ERROR', message: `OpenClaw no aceptó ${c.method === 'chat.send' ? 'el mensaje' : 'la respuesta'}: ${e instanceof Error ? e.message : String(e)}` });
-  });
-};
-
 // HOST: listen on one address only (in the sandbox, the control network's, so agents can't reach the API).
 const host = env['HOST'] || undefined;
 server.listen(port, host, () => {
-  console.log(`[bridge] escuchando en ${host ?? '*'}:${port}; sesiones: ${sessions.join(', ')}; datos en ${dataDir}`);
+  console.log(`[bridge] escuchando en ${host ?? '*'}:${port}; agente: ${unit}; repo: ${repo?.url ?? '(ninguno)'}; datos en ${dataDir}`);
   const pub = (env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
   console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}`);
 });
 
 const shutdown = () => {
-  gateway.stop();
+  harness.stop();
   server.close();
   setTimeout(() => process.exit(0), 500).unref();
 };

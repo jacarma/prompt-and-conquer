@@ -3,26 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Connects to OpenClaw's Gateway, translates its events to AG-UI + game:* and serves them, with the PWA, to the client.",
+  "description": "Connects to the agent harness (OpenCode), translates its events to AG-UI + game:* and serves them, with the PWA, to the client.",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
     "start": "node --experimental-strip-types --no-warnings src/main.ts",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
-    "typecheck": "tsc -p tsconfig.json",
-    "fake-gateway": "node --experimental-strip-types --no-warnings scripts/fake-gateway.ts"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {
     "node": ">=22.19"
   },
   "dependencies": {
-    "@openclaw/gateway-client": "2026.12.2",
-    "@openclaw/gateway-protocol": "2026.12.2",
     "@pac/protocol": "workspace:*"
-  },
-  "devDependencies": {
-    "@types/ws": "^8.18.1",
-    "ws": "8.22.0"
   }
 }

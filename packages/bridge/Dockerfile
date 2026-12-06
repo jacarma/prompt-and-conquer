@@ -1,4 +1,4 @@
-# pac-bridge: the Gateway adapter plus the built PWA, from one origin.
+# pac-bridge: the harness adapter plus the built PWA, from one origin.
 # Build from the repo root: docker build -f packages/bridge/Dockerfile .
 
 FROM node:22-alpine AS build
@@ -12,7 +12,8 @@ RUN pnpm --filter @pac/client build
 
 FROM node:22-alpine
 WORKDIR /app
-RUN corepack enable
+# git: to read the project repo (a building is built when main has a new commit).
+RUN corepack enable && apk add --no-cache git
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/protocol ./packages/protocol
 COPY packages/bridge ./packages/bridge

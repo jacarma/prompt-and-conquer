@@ -2,6 +2,13 @@
 
 Estado a 6 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
 
+## Progreso
+
+- **Hito 0, hecho.** El agente ya no llega al bridge (red `pac-control`), token de emparejamiento en todas las rutas de la API y comprobación de `Host`. Falta emparejar el móvil.
+- **Hito 1, hecho: OpenCode sirve.** Probado en el sandbox (OpenCode 1.19.6, DeepSeek V4 Flash): su herramienta de preguntas (opciones, descripción y respuesta libre), la lista de tareas con eventos propios (`todo.updated`), la actividad de cada herramienta con sus argumentos, permisos contestables, fin de turno (`session.idle`), salida JSON limitada a un esquema (para el arquitecto: sin herramientas, o lee ficheros antes de contestar), coste por mensaje, y login OAuth por la API (sin probar: no hay suscripción). Detalles: la primera petición de un OpenCode recién arrancado tarda ~30 s (prepara el proyecto); contestar a un permiso deja la petición HTTP abierta hasta que sigue la herramienta; descarga su catálogo de modelos de `models.opencode.ai` (en la lista blanca).
+- **Hito 2, hecho.** `harness.ts` (tipos neutros), `opencode.ts` (el adaptador), traductor y encargos sin rastro de OpenClaw; OpenClaw y Forgejo fuera del sandbox. El proyecto es un repo git desnudo en un volumen (`/repo`), migrado de Forgejo con su historia. Cada encargo es una sesión nueva de OpenCode. Si un mensaje no llega, o tras un reinicio el agente ya no está con el encargo, sale una decisión para reintentar o descartar; descartar para al agente. Probado de punta a punta (`scripts/e2e.ts`): «Contador persistente», de encargo a edificio terminado con dos commits, en 34 s. Para desarrollar sin gastar: `scripts/fake-opencode.ts`.
+  - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
+
 ## Objetivo
 
 Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la experiencia central: **dar órdenes a un agente desde el móvil y ver crecer la ciudad**, con preguntas, progreso honesto y un edificio que se puede visitar. Todo lo que no ayude a eso queda fuera de MVP1.

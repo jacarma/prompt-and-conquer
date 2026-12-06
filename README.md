@@ -8,22 +8,22 @@ La idea es sustituir el scroll infinito por algo igual de rápido en los ratos m
 
 ## Estado
 
-Primer esqueleto. El mapa 3D funciona con un **simulador** que hace de backend de agentes. Todavía no hay agentes reales.
+Funciona con agentes reales: [OpenCode](https://opencode.ai) en un sandbox local (`infra/sandbox/`), con cualquier proveedor de modelos. Encargas algo desde el móvil, el agente pregunta, planea y construye, y el edificio solo se termina cuando hay un commit nuevo. Sin agentes, el mapa funciona con un **simulador**. El plan para que otros lo prueben está en [`docs/mvp-plan.md`](docs/mvp-plan.md).
 
 ## Arquitectura
 
 ```
  backend de agentes            protocolo                       cliente (PWA)
  ┌──────────────────┐   eventos AG-UI + game:*   ┌───────────────────────────────┐
- │ simulador (hoy)  │ ─────────────────────────► │ store: reduce(estado, evento) │
- │ OpenClaw (luego) │ ◄───────────────────────── │ World3D (Three.js) + overlay  │
+ │ simulador        │ ─────────────────────────► │ store: reduce(estado, evento) │
+ │ OpenCode (bridge)│ ◄───────────────────────── │ World3D (Three.js) + overlay  │
  └──────────────────┘   resume (respuestas)      │ tarjeta de decisión           │
                                                  └───────────────────────────────┘
 ```
 
 - **`packages/protocol`**: el contrato. Un subconjunto de [AG-UI](https://docs.ag-ui.com) (runs, interrupciones con `responseSchema`, eventos `CUSTOM`), los eventos de juego `game:*` y `reduce()`, una proyección pura de eventos a `WorldState`. Si el mapa muestra algo, es porque hay un evento detrás.
 - **`packages/simulator`**: escenarios guionizados que hablan AG-UI igual que lo haría un backend real. Las ejecuciones terminan con interrupciones y solo continúan cuando llega el `resume`. `firstWeek` construye la base, pregunta por el login, descubre una comunidad y provoca un incendio en producción.
-- **`packages/bridge`**: el adaptador de OpenClaw. Se conecta al Gateway, traduce sus ejecuciones y aprobaciones a AG-UI y sirve la PWA con un flujo SSE. Ver su README y `infra/sandbox/` para montarlo aislado.
+- **`packages/bridge`**: el adaptador del agente (OpenCode). Traduce sus turnos, herramientas, preguntas y permisos a AG-UI, lleva los encargos (de la obra al edificio terminado) y sirve la PWA con un flujo SSE. Ver su README y `infra/sandbox/` para montarlo aislado.
 - **`apps/client`**: PWA con Vite y Three.js. Cámara ortográfica en 3/4, render bajo demanda (se para del todo tras 12 s sin actividad) y overlays en HTML.
   - **El mapa** (`scene/worldgen.ts`) se genera de forma procedural y determinista por semilla: una península de 96×128 casillas cerrada al norte por una cordillera con un único paso, con mar alrededor, río, lagos y bosques. La base empieza en un claro del interior. La costa (puertos: webs públicas, canales de venta) y el paso (defensas) son las salidas al mundo.
   - **El render va por trozos** de 16×16 casillas, con un `BatchedMesh` por material en cada trozo. Los trozos fuera de cámara se descartan enteros, así que el coste por fotograma depende de lo que se ve y no del tamaño del mapa. Las sombras siguen a la cámara y se apagan con el zoom muy alejado.
@@ -35,7 +35,7 @@ Primer esqueleto. El mapa 3D funciona con un **simulador** que hace de backend d
 - **Las decisiones son interrupciones estándar de AG-UI** (`reason: "input_required"`). Las opciones van como `enum` en el `responseSchema` (para cualquier cliente AG-UI) y con etiquetas en `metadata["game:options"]` (para este juego). Ver `decisionInterrupt()`.
 - **No hay respuestas parciales.** AG-UI exige contestar todas las interrupciones abiertas de una ejecución a la vez. `answer()` guarda las respuestas hasta tenerlas todas y solo entonces devuelve el `ResumeInput`.
 - **Nada sale hacia fuera sin aprobación.** Las acciones de conquista (publicar, responder, enviar) siempre pasan por una decisión.
-- **El backend es intercambiable.** El cliente solo ve eventos AG-UI. Cambiar el simulador por OpenClaw es cosa de `apps/client/src/backend.ts`.
+- **El backend es intercambiable.** El cliente solo ve eventos AG-UI: simulador o bridge es cosa de `apps/client/src/backend.ts`. Y el bridge solo ve los tipos de `harness.ts`: otro harness sería otro adaptador.
 
 ## Uso
 
@@ -50,12 +50,12 @@ pnpm typecheck
 
 `?speed=4` en la URL reproduce el escenario cuatro veces más rápido.
 
-Con agentes de verdad, el juego lo sirve `packages/bridge`, y la PWA lo detecta sola. Para probarlo sin OpenClaw hay un Gateway falso que juega una sesión corta con una aprobación y una pregunta:
+Con agentes de verdad, el juego lo sirve `packages/bridge`, y la PWA lo detecta sola (ver `infra/sandbox/`). Para probarlo sin agente ni gasto hay un OpenCode falso que juega cada encargo igual: una pregunta, el plan, un permiso, tres pasos y terminado:
 
 ```sh
 pnpm build
-pnpm --filter @pac/bridge fake-gateway
-OPENCLAW_GATEWAY_URL=ws://127.0.0.1:18789 PAC_STATIC_DIR=../../apps/client/dist pnpm --filter @pac/bridge start   # http://localhost:8080
+node --experimental-strip-types packages/bridge/scripts/fake-opencode.ts
+OPENCODE_URL=http://127.0.0.1:4096 PAC_STATIC_DIR=../../apps/client/dist pnpm --filter @pac/bridge start   # el enlace #pair=… del log
 ```
 
 `?backend=sim` o `?backend=bridge` fuerzan uno u otro. `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` hace de proxy a un bridge local mientras desarrollas el cliente.
@@ -66,15 +66,8 @@ Netlify publica cada push a `main` en https://prompt-and-conquer.netlify.app (co
 
 ## Próximos pasos
 
-- [x] Adaptador de OpenClaw: Gateway WebSocket → eventos AG-UI (`packages/bridge`).
-- [x] Preguntas de los agentes como decisiones (`ask_user` de OpenClaw + `infra/sandbox/openclaw/AGENTS.md`).
-- [x] El cliente habla con el bridge cuando lo sirve uno.
-- [ ] Primera prueba de punta a punta con OpenClaw de verdad.
-- [ ] Persistir los eventos (Supabase) para poder cerrar la app y volver.
-- [ ] Notificaciones push cuando aparece una decisión.
-- [ ] Clima ligado a la salud del sistema; ciclo de día y noche.
-- [ ] Varias partidas, una por proyecto.
+Ver [`docs/mvp-plan.md`](docs/mvp-plan.md): hitos de MVP1 y lo que viene después.
 
 ## Créditos
 
-Modelos 3D: [Tower Defense Kit](https://kenney.nl/assets/tower-defense-kit) y [Nature Kit](https://kenney.nl/assets/nature-kit) de [Kenney](https://www.kenney.nl), bajo licencia CC0. Las licencias están en `apps/client/public/models/`.
+Modelos 3D: kits de [Kenney](https://www.kenney.nl) (Tower Defense, Nature, Castle, City, Food, Pirate, Watercraft, Car, Train), bajo licencia CC0. Las licencias están en `apps/client/public/models/`.

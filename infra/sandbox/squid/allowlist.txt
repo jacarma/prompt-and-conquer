@@ -1,3 +1,4 @@
 api.anthropic.com
 registry.npmjs.org
 api.deepseek.com
+models.opencode.ai
