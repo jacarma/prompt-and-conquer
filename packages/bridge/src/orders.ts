@@ -53,6 +53,9 @@ export interface Order {
   design?: Design;
   /** The agent's own task list. */
   steps?: PlanStep[];
+  /** The commit the port couldn't run, once asked about it; and what it said. */
+  portFailure?: string;
+  portLog?: string;
   /** The last message sent to the agent, to send again if it didn't arrive. */
   lastMessage?: { text: string; fresh?: boolean };
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
@@ -286,10 +289,34 @@ export class Orders {
   }
 
   /** The player answered one of the orders' decisions. */
+  /**
+   * The port couldn't build or start `sha`. If a finished building left that
+   * version, it isn't really standing: the player decides whether its agent fixes it.
+   */
+  portFailed(sha: string, error: string, log: readonly string[] = []): Step {
+    const o = this.orders.filter((x) => x.phase === 'done' && x.headSha === sha).at(-1);
+    if (!o || o.decision || o.portFailure === sha) return none();
+    o.portFailure = sha;
+    o.portLog = [error, ...log.slice(-12)].join('\n');
+    return this.decide(o, `«${o.name}» no arranca en el puerto: ${clip(error, 160)}`, undefined, [
+      { id: 'fix', label: 'Que lo arregle' },
+      { id: 'ignore', label: 'Dejarlo así' },
+    ], 'fix');
+  }
+
   async answer(a: LocalAnswer): Promise<Step> {
     const o = this.orders.find((x) => x.decision?.id === a.interruptId);
     if (!o) return none();
     delete o.decision;
+    if (o.phase === 'done') {
+      // A finished building's decision (it doesn't start in the port): fixing it is an improvement.
+      this.save();
+      if (a.choice !== 'fix') return none();
+      const r = this.create(o.sessionKey, `Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o));
+      if ('busy' in r) return { events: [gameEvent('game:notice', { message: `El agente está con «${r.busy.name}»: pídele el arreglo de «${o.name}» después, con «Mejorar».` })], calls: [] };
+      if ('unknown' in r) return none();
+      return r;
+    }
     const choice = a.choice ?? (o.phase === 'building' ? 'continue' : 'discard');
     switch (choice) {
       case 'retry': {
@@ -493,8 +520,9 @@ export class Orders {
   reopen(): AguiEvent[] {
     const out: AguiEvent[] = [];
     for (const o of this.orders) {
-      if (o.phase === 'done' || o.phase === 'discarded') continue;
-      if (o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo'));
+      if (o.phase === 'discarded') continue;
+      // A finished building may have a question of its own (it doesn't run in the port).
+      if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo'));
       if (o.decision) out.push(...this.t.ask(o.sessionKey, o.decision));
     }
     return out;

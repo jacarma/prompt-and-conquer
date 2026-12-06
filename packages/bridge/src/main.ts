@@ -133,6 +133,8 @@ const preview = env['PAC_PREVIEW_URL']
         : p.state === 'unsupported' && was?.state !== 'unsupported' ? `El puerto no sabe qué enseñar: ${p.error ?? ''}`
         : undefined;
       publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
+      // A building whose version doesn't run isn't really standing: its agent can fix it.
+      if (p.state === 'failed' && p.sha) apply(orders.portFailed(p.sha, p.error ?? 'error', p.log));
     }, lastPort ? { last: lastPort.value } : {})
   : undefined;
 let lastPortState: Port | undefined = lastPort?.value;

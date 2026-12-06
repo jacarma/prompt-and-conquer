@@ -271,3 +271,29 @@ test('a building under way can be abandoned, which stops the agent; a retry with
   assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una agenda»/);
   assert.equal((h.calls.at(-1) as { fresh?: boolean }).fresh, true);
 });
+
+test('a finished building whose version doesn\'t run in the port: its agent can fix it', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  h.head = 'c1';
+  await h.turn('CONSTRUIDO: la lista');
+  assert.deepEqual(h.orders.portFailed('otro', 'x').events, [], 'a version no building left');
+  for (const e of h.orders.portFailed('c1', 'el servidor se paró al arrancar (1)', ['$ npm run start', 'Error: Cannot find module']).events) h.take(e);
+  assert.match(h.world.decisions[0]?.question ?? '', /«Lista de la compra» no arranca en el puerto/);
+  assert.deepEqual(h.orders.portFailed('c1', 'x').events, [], 'asked once per version');
+  await h.decide('fix');
+  assert.match(h.lastMessage()!, /Mejora de «Lista de la compra»/);
+  assert.match(h.lastMessage()!, /Cannot find module/, 'with what the port said');
+  assert.equal(h.world.modules['obra-1']?.status, 'done', 'the building stays while it is fixed');
+
+  const g = harness();
+  g.order('Una agenda');
+  await g.turn(PLAN);
+  g.head = 'c1';
+  await g.turn('CONSTRUIDO: hecho');
+  for (const e of g.orders.portFailed('c1', 'falla').events) g.take(e);
+  await g.decide('ignore');
+  assert.equal(g.orders.active(S), undefined, 'left as it is');
+  assert.equal(g.world.modules['obra-1']?.status, 'done');
+});
