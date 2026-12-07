@@ -7,6 +7,7 @@ import type { Architect } from './architect.ts';
 import { keywordArchitect } from './architect.ts';
 import type { HarnessCall, PlanStep } from './harness.ts';
 import type { LocalAnswer, Translator } from './translate.ts';
+import { bridgeLang, tr } from './lang.ts';
 
 /**
  * Orders: the player asks for something and a building goes up while the
@@ -137,15 +138,15 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 export function readPlan(text: string): { name: string; plan: string } | undefined {
   const m = /^[\s*_#>-]*PLAN[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
   if (!m) return undefined;
-  const name = clip(m[1]!.replace(/[*_`]/g, '').trim() || 'Sin nombre', 40);
+  const name = clip(m[1]!.replace(/[*_`]/g, '').trim() || tr('Sin nombre'), 40);
   const plan = text.slice(m.index + m[0].length).trim();
   return { name, plan };
 }
 
-/** «CONSTRUIDO: summary». */
+/** «CONSTRUIDO: summary» (or «BUILT:», if the agent translated it along with the rest). */
 export function readBuilt(text: string): string | undefined {
-  const m = /^[\s*_#>-]*CONSTRUIDO[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
-  return m ? m[1]!.replace(/[*_`]/g, '').trim() || 'Hecho.' : undefined;
+  const m = /^[\s*_#>-]*(?:CONSTRUIDO|BUILT)[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
+  return m ? m[1]!.replace(/[*_`]/g, '').trim() || tr('Hecho.') : undefined;
 }
 
 export class Orders {
@@ -190,9 +191,9 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: `Encargo: «${clip(text, 80)}»` }),
+        gameEvent('game:notice', { message: tr('Encargo: «{text}»', { text: clip(text, 80) }) }),
         gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! }),
-        ...this.t.goTo(sessionKey, o.tile, 'Pensando el encargo'),
+        ...this.t.goTo(sessionKey, o.tile, tr('Pensando el encargo')),
       ],
       calls: [this.say(o, talkMessage(this.player, text, this.repo?.url), true)],
     };
@@ -211,8 +212,8 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: `Mejora de «${o.name}»: «${clip(text, 80)}»` }),
-        ...this.t.goTo(sessionKey, o.tile, 'Pensando la mejora'),
+        gameEvent('game:notice', { message: tr('Mejora de «{name}»: «{text}»', { name: o.name, text: clip(text, 80) }) }),
+        ...this.t.goTo(sessionKey, o.tile, tr('Pensando la mejora')),
       ],
       calls: [this.say(o, improveMessage(this.player, o.name, last, text, this.repo?.url), true)],
     };
@@ -223,7 +224,7 @@ export class Orders {
     const o = this.active(e.unit);
     // One decision at a time: a second turn end (or a duplicate event) waits for the answer.
     if (!o || o.decision) return none();
-    const text = e.state === 'final' ? (e.text ?? '') : `Se ha parado: ${e.error ?? (e.state === 'aborted' ? 'cancelado' : 'error')}`;
+    const text = e.state === 'final' ? (e.text ?? '') : tr('Se ha parado: {why}', { why: e.error ?? (e.state === 'aborted' ? tr('cancelado') : 'error') });
     if (o.phase === 'talking') {
       const plan = e.state === 'final' ? readPlan(text) : undefined;
       if (plan) {
@@ -232,19 +233,19 @@ export class Orders {
         o.plan = plan.plan;
         return this.build(o);
       }
-      return this.decide(o, clip(text || 'El agente ha terminado sin proponer un plan.', 300), undefined, [
-        { id: 'reply', label: 'Contestar', input: 'Tu respuesta' },
-        { id: 'plan', label: 'Que proponga un plan' },
-        { id: 'discard', label: 'Descartar' },
+      return this.decide(o, clip(text || tr('El agente ha terminado sin proponer un plan.'), 300), undefined, [
+        { id: 'reply', label: tr('Contestar'), input: tr('Tu respuesta') },
+        { id: 'plan', label: tr('Que proponga un plan') },
+        { id: 'discard', label: tr('Descartar') },
       ], 'reply');
     }
     // building
     const built = e.state === 'final' ? readBuilt(text) : undefined;
     if (built !== undefined) return this.finish(o, built);
-    return this.decide(o, clip(text || 'El agente ha terminado su turno sin decir que esté construido.', 300), undefined, [
-      { id: 'reply', label: 'Contestar', input: 'Tu respuesta' },
-      { id: 'continue', label: 'Que siga' },
-      { id: 'discard', label: o.improves ? 'Abandonar la mejora' : 'Abandonar la obra' },
+    return this.decide(o, clip(text || tr('El agente ha terminado su turno sin decir que esté construido.'), 300), undefined, [
+      { id: 'reply', label: tr('Contestar'), input: tr('Tu respuesta') },
+      { id: 'continue', label: tr('Que siga') },
+      { id: 'discard', label: o.improves ? tr('Abandonar la mejora') : tr('Abandonar la obra') },
     ], 'continue');
   }
 
@@ -268,7 +269,7 @@ export class Orders {
         gameEvent('game:module_report', { moduleId: mod(o), steps }),
         // A finished building being improved keeps its finished look.
         ...(o.improves ? [] : [gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress })]),
-        ...this.t.setTask(sessionKey, `Paso ${n + 1}/${steps.length} · ${clip(steps[n]!.step, 60)}`),
+        ...this.t.setTask(sessionKey, tr('Paso {n}/{total} · {step}', { n: n + 1, total: steps.length, step: clip(steps[n]!.step, 60) })),
       ],
       calls: [],
     };
@@ -281,10 +282,10 @@ export class Orders {
   undelivered(unit: string, error?: string): Step {
     const o = this.active(unit);
     if (!o || o.decision) return none();
-    const question = error ? `El mensaje no llegó al agente (${clip(error, 120)}).` : `El agente no está trabajando en «${o.name}». ¿Le escribo otra vez?`;
+    const question = error ? tr('El mensaje no llegó al agente ({error}).', { error: clip(error, 120) }) : tr('El agente no está trabajando en «{name}». ¿Le escribo otra vez?', { name: o.name });
     return this.decide(o, question, undefined, [
-      { id: 'retry', label: 'Reintentar' },
-      { id: 'discard', label: 'Descartar' },
+      { id: 'retry', label: tr('Reintentar') },
+      { id: 'discard', label: tr('Descartar') },
     ], 'retry');
   }
 
@@ -298,9 +299,9 @@ export class Orders {
     if (!o || o.decision || o.portFailure === sha) return none();
     o.portFailure = sha;
     o.portLog = [error, ...log.slice(-12)].join('\n');
-    return this.decide(o, `«${o.name}» no arranca en el puerto: ${clip(error, 160)}`, undefined, [
-      { id: 'fix', label: 'Que lo arregle' },
-      { id: 'ignore', label: 'Dejarlo así' },
+    return this.decide(o, tr('«{name}» no arranca en el puerto: {error}', { name: o.name, error: clip(error, 160) }), undefined, [
+      { id: 'fix', label: tr('Que lo arregle') },
+      { id: 'ignore', label: tr('Dejarlo así') },
     ], 'fix');
   }
 
@@ -313,7 +314,7 @@ export class Orders {
       this.save();
       if (a.choice !== 'fix') return none();
       const r = this.create(o.sessionKey, `Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o));
-      if ('busy' in r) return { events: [gameEvent('game:notice', { message: `El agente está con «${r.busy.name}»: pídele el arreglo de «${o.name}» después, con «Mejorar».` })], calls: [] };
+      if ('busy' in r) return { events: [gameEvent('game:notice', { message: tr('El agente está con «{busy}»: pídele el arreglo de «{name}» después, con «Mejorar».', { busy: r.busy.name, name: o.name }) })], calls: [] };
       if ('unknown' in r) return none();
       return r;
     }
@@ -327,14 +328,14 @@ export class Orders {
           ?? (o.phase === 'building' ? { text: buildMessage(o.name, this.repo?.url) }
             : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url), fresh: true });
         this.save();
-        return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo'), calls: [this.say(o, m.text, m.fresh)] };
+        return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')), calls: [this.say(o, m.text, m.fresh)] };
       }
       case 'reply':
-        return this.send(o, a.text ?? 'Sigue.', o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo');
+        return this.send(o, a.text ?? 'Sigue.', o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo'));
       case 'plan':
-        return this.send(o, 'Con lo que sabes, propón ya el plan: termina tu turno con PLAN: y el nombre, y debajo lo que incluye.', 'Pensando el plan');
+        return this.send(o, 'Con lo que sabes, propón ya el plan: termina tu turno con PLAN: y el nombre, y debajo lo que incluye.', tr('Pensando el plan'));
       case 'continue':
-        return this.send(o, 'Sigue con la construcción. Cuando esté subido a main, termina con CONSTRUIDO:.', `Construyendo ${o.name}`);
+        return this.send(o, 'Sigue con la construcción. Cuando esté subido a main, termina con CONSTRUIDO:.', tr('Construyendo {name}', { name: o.name }));
       default:
         o.phase = 'discarded';
         this.save();
@@ -344,9 +345,9 @@ export class Orders {
           events: [
             // A discarded improvement leaves the building as it was.
             ...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]),
-            gameEvent('game:notice', { message: o.improves ? `Mejora descartada: «${o.name}»` : `Encargo descartado: «${o.name}»` }),
+            gameEvent('game:notice', { message: o.improves ? tr('Mejora descartada: «{name}»', { name: o.name }) : tr('Encargo descartado: «{name}»', { name: o.name }) }),
             ...this.t.setTask(o.sessionKey, undefined),
-            ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
+            ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')),
           ],
         };
     }
@@ -363,14 +364,14 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: o.improves ? `Empieza la mejora de «${o.name}»` : `Empieza la obra: «${o.name}»` }),
+        gameEvent('game:notice', { message: o.improves ? tr('Empieza la mejora de «{name}»', { name: o.name }) : tr('Empieza la obra: «{name}»', { name: o.name }) }),
         ...(o.improves ? [] : [
           gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile }),
           gameEvent('game:module_progress', { moduleId: o.id, progress: 0 }),
         ]),
         // A new plan replaces the old one in the card; the summary waits for the end.
         ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
-        ...this.t.goTo(o.sessionKey, o.tile, `Construyendo ${o.name}`),
+        ...this.t.goTo(o.sessionKey, o.tile, tr('Construyendo {name}', { name: o.name })),
       ],
       calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
     };
@@ -386,7 +387,7 @@ export class Orders {
       const head = await this.repo.head();
       if (!head || head === o.baseSha) {
         return {
-          events: [gameEvent('game:notice', { message: `Dice que «${o.name}» está construido, pero no hay nada nuevo en el repo: le pido que lo suba.` })],
+          events: [gameEvent('game:notice', { message: tr('Dice que «{name}» está construido, pero no hay nada nuevo en el repo: le pido que lo suba.', { name: o.name }) })],
           calls: [this.say(o, `Dices que está construido, pero en main de ${this.repo.url} no hay commits nuevos desde que empezaste. Haz push a main y termina otra vez con CONSTRUIDO:.`)],
         };
       }
@@ -402,9 +403,9 @@ export class Orders {
         gameEvent('game:module_completed', { moduleId: mod(o) }),
         ...(await this.report(o)),
         ...this.resize(o),
-        gameEvent('game:notice', { message: `«${o.name}» ${o.improves ? 'mejorado' : 'construido'}: ${clip(summary, 200)}` }),
+        gameEvent('game:notice', { message: (o.improves ? tr('«{name}» mejorado: {summary}', { name: o.name, summary: clip(summary, 200) }) : tr('«{name}» construido: {summary}', { name: o.name, summary: clip(summary, 200) })) }),
         ...this.t.setTask(o.sessionKey, undefined),
-        ...this.t.goTo(o.sessionKey, undefined, 'En el campamento'),
+        ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')),
       ],
       calls: [],
     };
@@ -523,7 +524,7 @@ export class Orders {
     for (const o of this.orders) {
       if (o.phase === 'discarded') continue;
       // A finished building may have a question of its own (it doesn't run in the port).
-      if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? `Construyendo ${o.name}` : 'Pensando el encargo'));
+      if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')));
       if (o.decision) out.push(...this.t.ask(o.sessionKey, o.decision));
     }
     return out;
@@ -535,7 +536,9 @@ export class Orders {
   }
 
   /** A message to the order's agent; `fresh` starts a new conversation (each order has its own). */
-  private say(o: Order, text: string, fresh = false): HarnessCall {
+  private say(o: Order, spoken: string, fresh = false): HarnessCall {
+    // The agent's instructions are in Spanish; the player may read English.
+    const text = bridgeLang() === 'en' ? `${spoken}\n\n(El jugador lee en inglés: escribe en inglés tus preguntas, el plan, los pasos y el resumen. Las marcas PLAN: y CONSTRUIDO: van tal cual.)` : spoken;
     o.lastMessage = { text, ...(fresh ? { fresh: true } : {}) };
     return { type: 'send', unit: o.sessionKey, text, ...(fresh ? { fresh: true } : {}) };
   }

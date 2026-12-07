@@ -226,6 +226,7 @@ test('plans and endings are read through markdown', () => {
   assert.deepEqual(readPlan('x\n## PLAN: Tienda online\n- pagos'), { name: 'Tienda online', plan: '- pagos' });
   assert.equal(readPlan('sin plan'), undefined);
   assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
+  assert.equal(readBuilt('Done.\nBUILT: the page is on main'), 'the page is on main', 'in English too');
   assert.equal(classify('cobrar con Stripe'), 'payments');
   assert.equal(toolActivity('write', { path: '/workspace/proyecto/index.html' }), 'Escribiendo index.html');
   assert.equal(toolActivity('exec', { command: 'npm test -- --watch=false\nmás' }), 'Ejecutando: npm test -- --watch=false');

@@ -18,6 +18,7 @@ import { watchPort } from './port.ts';
 import { WORLD_ID, addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import { gameEvent, isGameEvent } from '@pac/protocol';
 import type { Port, Remote } from '@pac/protocol';
+import { setBridgeLang, tr } from './lang.ts';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -71,6 +72,7 @@ const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] 
 // The setup card's choices (model, language): the game's, not a world's.
 const settingsFile = join(dataDir, 'settings.json');
 let settings = readSettings(settingsFile);
+setBridgeLang(settings.lang ?? 'es');
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
@@ -102,19 +104,19 @@ const call = (c: HarnessCall) => {
     const why = e instanceof Error ? e.message : String(e);
     // A lost message would leave its order waiting forever: the player decides.
     if (c.type === 'send') apply(orders.undelivered(c.unit, why));
-    else log.append({ type: 'RUN_ERROR', message: `${harness.name} no aceptó la respuesta: ${why}` });
+    else log.append({ type: 'RUN_ERROR', message: tr('{harness} no aceptó la respuesta: {why}', { harness: harness.name, why }) });
   });
 };
 apply = (step: Step) => {
   publish(step.events);
   for (const c of step.calls) call(c);
 };
-const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: `Error con el encargo: ${e instanceof Error ? e.message : String(e)}` }));
+const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: tr('Error con el encargo: {error}', { error: e instanceof Error ? e.message : String(e) }) }));
 
 let lastStatus = '';
 let connected = false;
 const onStatus = (s: HarnessStatus) => {
-  const line = s.state === 'connected' ? `Conectado con ${harness.name}` : `Sin conexión con ${harness.name}`;
+  const line = s.state === 'connected' ? tr('Conectado con {harness}', { harness: harness.name }) : tr('Sin conexión con {harness}', { harness: harness.name });
   connected = s.state === 'connected';
   console.log(`[bridge] ${line}${s.state === 'disconnected' ? ` (${s.reason})` : ''}`);
   // Only transitions reach the game log, not every reconnect attempt.
@@ -155,7 +157,7 @@ if (repoDir && repo) {
       const j = JSON.stringify(r);
       if (j === lastRemoteJson) return;
       lastRemoteJson = j;
-      const notice = r.state === 'failed' ? `GitHub: no se pudo copiar main: ${r.error ?? 'error'}` : r.state === 'closed' ? 'El puerto de GitHub, cerrado: ya no se copia nada.' : undefined;
+      const notice = r.state === 'failed' ? tr('GitHub: no se pudo copiar main: {error}', { error: r.error ?? 'error' }) : r.state === 'closed' ? tr('El puerto de GitHub, cerrado: ya no se copia nada.') : undefined;
       publish([gameEvent('game:remote', r), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
     },
   });
@@ -169,10 +171,10 @@ const preview = env['PAC_PREVIEW_URL']
       lastPortState = p;
       const short = p.sha ? ` (${p.sha.slice(0, 7)})` : '';
       const notice =
-        p.state === 'ready' ? `El puerto: versión nueva lista${short}`
-        : p.state === 'failed' ? `El puerto: la versión${short} no arranca: ${p.error ?? 'error'}`
-        : p.state === 'unsupported' && was?.state !== 'unsupported' ? `El puerto no sabe qué enseñar: ${p.error ?? ''}`
-        : p.state === 'closed' ? 'El puerto, cerrado'
+        p.state === 'ready' ? tr('El puerto: versión nueva lista{sha}', { sha: short })
+        : p.state === 'failed' ? tr('El puerto: la versión{sha} no arranca: {error}', { sha: short, error: p.error ?? 'error' })
+        : p.state === 'unsupported' && was?.state !== 'unsupported' ? tr('El puerto no sabe qué enseñar: {error}', { error: p.error ?? '' })
+        : p.state === 'closed' ? tr('El puerto, cerrado')
         : undefined;
       publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
       // A building whose version doesn't run isn't really standing: its agent can fix it.
@@ -202,7 +204,7 @@ const server = createBridgeServer({
   ...(harness.providers && harness.setKey ? { settings: {
     get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es' }),
     providers: () => harness.providers!(),
-    set: (s) => { settings = { ...settings, ...s }; saveSettings(settingsFile, settings); },
+    set: (s) => { settings = { ...settings, ...s }; saveSettings(settingsFile, settings); setBridgeLang(settings.lang ?? 'es'); },
     setKey: (provider, key) => harness.setKey!(provider, key),
     seal,
   } } : {}),
@@ -221,10 +223,10 @@ const server = createBridgeServer({
     },
   },
   onOrder: (text, moduleId) => {
-    if (!connected) return { ok: false, status: 503, message: `Sin conexión con ${harness.name}.` };
+    if (!connected) return { ok: false, status: 503, message: tr('Sin conexión con {harness}.', { harness: harness.name }) };
     const r = orders.create(unit, text, moduleId);
-    if ('busy' in r) return { ok: false, status: 409, message: `El agente ya está con «${r.busy.name}».` };
-    if ('unknown' in r) return { ok: false, status: 404, message: 'Esa obra no la construyó un agente: no se puede mejorar desde aquí.' };
+    if ('busy' in r) return { ok: false, status: 409, message: tr('El agente ya está con «{name}».', { name: r.busy.name }) };
+    if ('unknown' in r) return { ok: false, status: 404, message: tr('Esa obra no la construyó un agente: no se puede mejorar desde aquí.') };
     apply(r);
     return { ok: true };
   },

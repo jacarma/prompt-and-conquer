@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Remote } from '@pac/protocol';
+import { tr } from './lang.ts';
 
 /**
  * The GitHub port: the world's repo gets a remote. The player makes an empty
@@ -37,23 +38,23 @@ export async function checkRepo(repo: RepoRef, token: string, get: typeof fetch 
   try {
     r = await api('');
   } catch {
-    return { ok: false, message: 'No se pudo hablar con GitHub. ¿Hay conexión?' };
+    return { ok: false, message: tr('No se pudo hablar con GitHub. ¿Hay conexión?') };
   }
-  if (r.status === 401) return { ok: false, message: 'GitHub no acepta el token: ¿caducado, o mal copiado?' };
-  if (r.status === 404 || r.status === 403) return { ok: false, message: 'Ese repo no existe, o el token no tiene acceso a él.' };
+  if (r.status === 401) return { ok: false, message: tr('GitHub no acepta el token: ¿caducado, o mal copiado?') };
+  if (r.status === 404 || r.status === 403) return { ok: false, message: tr('Ese repo no existe, o el token no tiene acceso a él.') };
   if (!r.ok) return { ok: false, message: `GitHub contestó ${r.status}.` };
   if (r.headers.get('x-oauth-scopes') !== null) {
-    return { ok: false, message: 'Es un token clásico: abre todos tus repos. Crea uno «fine-grained» solo para este repo, con permiso «Contents».' };
+    return { ok: false, message: tr('Es un token clásico: abre todos tus repos. Crea uno «fine-grained» solo para este repo, con permiso «Contents».') };
   }
-  for (const [path, what] of [['/actions/secrets', 'leer los secretos'], ['/hooks', 'administrar']] as const) {
+  for (const [path, what] of [['/actions/secrets', tr('leer los secretos')], ['/hooks', tr('administrar')]] as const) {
     const x = await api(path).catch(() => undefined);
-    if (x?.ok) return { ok: false, message: `El token puede ${what} del repo: dale solo el permiso «Contents».` };
+    if (x?.ok) return { ok: false, message: tr('El token puede {what} del repo: dale solo el permiso «Contents».', { what }) };
   }
   const b = await api('/branches?per_page=100').catch(() => undefined);
-  if (!b?.ok) return { ok: false, message: 'El token no puede leer el contenido del repo: dale el permiso «Contents» (lectura y escritura).' };
+  if (!b?.ok) return { ok: false, message: tr('El token no puede leer el contenido del repo: dale el permiso «Contents» (lectura y escritura).') };
   const branches = (await b.json()) as { name?: string; commit?: { sha?: string } }[];
   const main = branches.find((x) => x.name === 'main')?.commit?.sha;
-  if (branches.length && !main) return { ok: false, message: 'El repo ya tiene ramas, pero no «main»: usa un repo vacío.' };
+  if (branches.length && !main) return { ok: false, message: tr('El repo ya tiene ramas, pero no «main»: usa un repo vacío.') };
   return main ? { ok: true, main } : { ok: true };
 }
 
@@ -84,8 +85,8 @@ export async function pushMain(gitDir: string, clone: string, token: string, sha
     await run(['-c', 'safe.directory=*', '-c', 'credential.helper=', '-c', `credential.helper=${helper}`, `--git-dir=${gitDir}`, 'push', '--quiet', clone, `${sha}:refs/heads/main`], { PAC_GH_TOKEN: token });
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).split(token).join('…');
-    if (/non-fast-forward|fetch first|rejected/.test(msg)) throw new Error('GitHub tiene cambios que aquí no están: no se sobrescriben. Llévalos al juego o deshazlos en GitHub.');
-    if (/workflow/.test(msg)) throw new Error('GitHub no deja subir cambios en .github/workflows con este token (a propósito: el agente no escribe workflows).');
+    if (/non-fast-forward|fetch first|rejected/.test(msg)) throw new Error(tr('GitHub tiene cambios que aquí no están: no se sobrescriben. Llévalos al juego o deshazlos en GitHub.'));
+    if (/workflow/.test(msg)) throw new Error(tr('GitHub no deja subir cambios en .github/workflows con este token (a propósito: el agente no escribe workflows).'));
     throw new Error(msg.split('\n').slice(-3).join(' ').slice(0, 300));
   }
 }
@@ -151,13 +152,13 @@ export function githubPort(opts: {
   return {
     async open(url, token) {
       const repo = parseRepo(url);
-      if (!repo) return 'Eso no parece un repo de GitHub (github.com/usuario/repo).';
+      if (!repo) return tr('Eso no parece un repo de GitHub (github.com/usuario/repo).');
       const t = token.trim();
-      if (!/^[\w-]{20,255}$/.test(t)) return 'Eso no parece un token de GitHub.';
+      if (!/^[\w-]{20,255}$/.test(t)) return tr('Eso no parece un token de GitHub.');
       const c = await checkRepo(repo, t, opts.fetch);
       if (!c.ok) return c.message;
       if (c.main && !(await isInMain(opts.gitDir, c.main))) {
-        return 'El repo de GitHub tiene una historia que este mundo no tiene: usa un repo vacío.';
+        return tr('El repo de GitHub tiene una historia que este mundo no tiene: usa un repo vacío.');
       }
       saved = { url: repo.web, clone: repo.clone, token: t, ...(c.main ? { pushed: c.main } : {}) };
       failed = undefined;

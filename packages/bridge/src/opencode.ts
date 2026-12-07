@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { ApprovalReply, Harness, HarnessApproval, HarnessCall, HarnessEvent, HarnessQuestion, HarnessStatus, PlanStep } from './harness.ts';
+import { tr } from './lang.ts';
 
 /**
  * OpenCode (`opencode serve`) as the harness: its HTTP API and its event
@@ -62,12 +63,12 @@ export function readPermission(v: unknown, unit: string): HarnessApproval | unde
   const patterns = Array.isArray(r['patterns']) ? r['patterns'].filter((p): p is string => typeof p === 'string') : [];
   const what = str(meta['command']) ?? str(meta['filepath']) ?? str(meta['filePath']) ?? str(meta['url']) ?? patterns.join(', ');
   const question =
-    permission === 'bash' ? `Quiere ejecutar: ${clip(what, 200)}`
-    : permission === 'edit' ? `Quiere cambiar ${clip(what, 160)}`
-    : permission === 'webfetch' ? `Quiere abrir ${clip(what, 160)}`
-    : permission === 'external_directory' ? `Quiere tocar fuera del proyecto: ${clip(what, 160)}`
-    : permission === 'doom_loop' ? 'Está repitiendo lo mismo una y otra vez: ¿le dejas seguir?'
-    : `Pide permiso (${permission})${what ? `: ${clip(what, 160)}` : ''}`;
+    permission === 'bash' ? tr('Quiere ejecutar: {what}', { what: clip(what, 200) })
+    : permission === 'edit' ? tr('Quiere cambiar {what}', { what: clip(what, 160) })
+    : permission === 'webfetch' ? tr('Quiere abrir {what}', { what: clip(what, 160) })
+    : permission === 'external_directory' ? tr('Quiere tocar fuera del proyecto: {what}', { what: clip(what, 160) })
+    : permission === 'doom_loop' ? tr('Está repitiendo lo mismo una y otra vez: ¿le dejas seguir?')
+    : (what ? tr('Pide permiso ({permission}): {what}', { permission, what: clip(what, 160) }) : tr('Pide permiso ({permission})', { permission }));
   const replies: ApprovalReply[] = ['once', 'always', 'reject'];
   return { id, unit, question, kind: permission === 'doom_loop' ? 'defense' : 'build', replies, ...(permission === 'bash' && what.length > 200 ? { detail: clip(what, 300) } : {}) };
 }
@@ -88,7 +89,7 @@ export function readTodos(v: unknown): PlanStep[] {
 function errorText(v: unknown): string {
   const e = obj(v);
   const data = obj(e?.['data']);
-  return clip(str(data?.['message']) ?? str(e?.['name']) ?? 'El agente ha fallado', 300);
+  return clip(str(data?.['message']) ?? str(e?.['name']) ?? tr('El agente ha fallado'), 300);
 }
 
 export function openCodeHarness(o: OpenCodeOptions): Harness {

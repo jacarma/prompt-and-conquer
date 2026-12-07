@@ -11,6 +11,7 @@ import type { SealKey } from './seal.ts';
 import type { ProviderInfo } from './harness.ts';
 import type { Lang } from './settings.ts';
 import { isLang } from './settings.ts';
+import { tr } from './lang.ts';
 
 export interface ServerOptions {
   log: EventLog;
@@ -201,28 +202,28 @@ async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonN
   const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
   if (req.method === 'GET') {
     const providers = await st.providers().catch(() => undefined);
-    if (!providers) return void json(503, { message: 'El agente no contesta: espera a que arranque.' });
+    if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
     return void json(200, { ...st.get(), providers });
   }
   const body = await jsonBody(req, res);
   if (body === undefined) return;
   const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown; key?: unknown };
-  if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: 'Idioma desconocido.' });
+  if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: tr('Idioma desconocido.') });
   const providers = b.model !== undefined || b.key !== undefined ? await st.providers().catch(() => undefined) : [];
-  if (!providers) return void json(503, { message: 'El agente no contesta: espera a que arranque.' });
+  if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
   if (b.model !== undefined && !(typeof b.model === 'string' && providers.some((p) => p.models.some((m) => m.id === b.model)))) {
-    return void json(400, { message: 'Ese modelo no está entre los que se ofrecen.' });
+    return void json(400, { message: tr('Ese modelo no está entre los que se ofrecen.') });
   }
   if (b.key !== undefined) {
     const k = (typeof b.key === 'object' && b.key !== null ? b.key : {}) as { provider?: unknown; sealed?: unknown; token?: unknown };
-    if (typeof k.provider !== 'string' || !providers.some((p) => p.id === k.provider)) return void json(400, { message: 'Proveedor desconocido.' });
+    if (typeof k.provider !== 'string' || !providers.some((p) => p.id === k.provider)) return void json(400, { message: tr('Proveedor desconocido.') });
     const key = k.sealed !== undefined ? st.seal.open(k.sealed) : fromThisMachine(req.headers.host) && typeof k.token === 'string' ? k.token : undefined;
-    if (key === undefined) return void json(400, { message: k.sealed !== undefined ? 'No se pudo abrir la clave cifrada: vuelve a emparejar este dispositivo con el QR.' : 'Desde otro dispositivo, la clave tiene que ir cifrada: vuelve a emparejarlo con el QR.' });
-    if (!/^[\x21-\x7e]{8,400}$/.test(key.trim())) return void json(400, { message: 'Eso no parece una clave de API.' });
+    if (key === undefined) return void json(400, { message: k.sealed !== undefined ? tr('No se pudo abrir la clave cifrada: vuelve a emparejar este dispositivo con el QR.') : tr('Desde otro dispositivo, la clave tiene que ir cifrada: vuelve a emparejarlo con el QR.') });
+    if (!/^[\x21-\x7e]{8,400}$/.test(key.trim())) return void json(400, { message: tr('Eso no parece una clave de API.') });
     try {
       await st.setKey(k.provider, key.trim());
     } catch {
-      return void json(502, { message: 'El agente no aceptó la clave.' });
+      return void json(502, { message: tr('El agente no aceptó la clave.') });
     }
   }
   st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}) });
@@ -246,9 +247,9 @@ async function githubRoute(req: IncomingMessage, res: ServerResponse, url: URL, 
   const b = (typeof body === 'object' && body !== null ? body : {}) as { url?: unknown; token?: unknown; sealed?: unknown };
   const token = b.sealed !== undefined ? gh.seal.open(b.sealed) : fromThisMachine(req.headers.host) && typeof b.token === 'string' ? b.token : undefined;
   if (token === undefined) {
-    return void json(400, { message: b.sealed !== undefined ? 'No se pudo abrir el token cifrado: vuelve a emparejar este dispositivo con el QR.' : 'Desde otro dispositivo, el token tiene que ir cifrado: vuelve a emparejarlo con el QR.' });
+    return void json(400, { message: b.sealed !== undefined ? tr('No se pudo abrir el token cifrado: vuelve a emparejar este dispositivo con el QR.') : tr('Desde otro dispositivo, el token tiene que ir cifrado: vuelve a emparejarlo con el QR.') });
   }
-  if (typeof b.url !== 'string') return void json(400, { message: 'Falta la dirección del repo.' });
+  if (typeof b.url !== 'string') return void json(400, { message: tr('Falta la dirección del repo.') });
   const error = await gh.open(b.url, token);
   return void json(error ? 400 : 200, error ? { message: error } : {});
 }
@@ -273,7 +274,7 @@ async function worldsRoute(req: IncomingMessage, res: ServerResponse, url: URL, 
     const body = await jsonBody(req, res);
     if (body === undefined) return;
     const id = (body as { id?: unknown } | null)?.id;
-    if (typeof id !== 'string' || !w.enter(id)) return void json(404, { message: 'Ese mundo no existe.' });
+    if (typeof id !== 'string' || !w.enter(id)) return void json(404, { message: tr('Ese mundo no existe.') });
     return void json(202, { id });
   }
   res.writeHead(404).end();

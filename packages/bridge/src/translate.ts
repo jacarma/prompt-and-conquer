@@ -1,6 +1,7 @@
 import type { AguiEvent, DecisionKind, DecisionOption, Interrupt, ResumeInput, Tile, WorldState } from '@pac/protocol';
 import { decisionInterrupt, gameEvent, initialWorld, reduce } from '@pac/protocol';
 import type { ApprovalReply, HarnessApproval, HarnessCall, HarnessEvent, HarnessQuestion } from './harness.ts';
+import { tr } from './lang.ts';
 
 /**
  * Harness events → AG-UI.
@@ -66,9 +67,9 @@ const CAMP: readonly Tile[] = [
 ];
 
 const REPLY_OPTION: Record<ApprovalReply, DecisionOption> = {
-  once: { id: 'once', label: 'Permitir esta vez' },
-  always: { id: 'always', label: 'Permitir siempre', detail: 'No volverá a preguntar por esto' },
-  reject: { id: 'reject', label: 'Denegar' },
+  once: { id: 'once', label: tr('Permitir esta vez') },
+  always: { id: 'always', label: tr('Permitir siempre'), detail: tr('No volverá a preguntar por esto') },
+  reject: { id: 'reject', label: tr('Denegar') },
 };
 
 /** The option that lets the player answer in their own words. */
@@ -109,7 +110,7 @@ export function questionInterrupt(prompt: HarnessQuestion, index: number): Inter
     if (o.description) opt.detail = clip(o.description, 160);
     return opt;
   });
-  if (q.custom !== false) options.push({ id: OWN, label: 'Otra respuesta', input: 'Tu respuesta' });
+  if (q.custom !== false) options.push({ id: OWN, label: tr('Otra respuesta'), input: tr('Tu respuesta') });
   const spec: Parameters<typeof decisionInterrupt>[0] = {
     id: questionKey(prompt.id, index),
     question: clip(q.question, 300),
@@ -118,7 +119,7 @@ export function questionInterrupt(prompt: HarnessQuestion, index: number): Inter
   };
   const rec = q.options.find((o) => RECOMMENDED.test(o.label));
   if (rec) spec.recommended = rec.label;
-  if (q.multiple) spec.risk = 'Admite varias respuestas; desde aquí se elige una.';
+  if (q.multiple) spec.risk = tr('Admite varias respuestas; desde aquí se elige una.');
   return decisionInterrupt(spec);
 }
 
@@ -136,14 +137,14 @@ export function toolActivity(name: string, args?: Record<string, unknown>): stri
   const file = arg('path', 'file_path', 'filePath', 'file')?.split('/').filter(Boolean).at(-1);
   if (n === 'exec' || n === 'bash' || n === 'process' || n.includes('shell')) {
     const cmd = arg('command', 'cmd');
-    return cmd ? `Ejecutando: ${clip(cmd.split('\n')[0]!, 48)}` : 'Ejecutando comandos';
+    return cmd ? tr('Ejecutando: {cmd}', { cmd: clip(cmd.split('\n')[0]!, 48) }) : tr('Ejecutando comandos');
   }
-  if (n === 'read' || n.includes('grep') || n.includes('glob') || n.includes('list')) return file ? `Leyendo ${clip(file, 40)}` : 'Leyendo código';
-  if (n === 'write' || n === 'edit' || n.includes('patch')) return file ? `Escribiendo ${clip(file, 40)}` : 'Escribiendo código';
-  if (n.includes('web') || n.includes('browser') || n.includes('fetch') || n.includes('search')) return 'Buscando en la web';
-  if (n === 'question' || n === 'ask_user') return 'Preguntándote';
-  if (n.includes('todo')) return 'Apuntando el plan';
-  if (n === 'task') return 'Encargando una parte a otro agente';
+  if (n === 'read' || n.includes('grep') || n.includes('glob') || n.includes('list')) return file ? tr('Leyendo {file}', { file: clip(file, 40) }) : tr('Leyendo código');
+  if (n === 'write' || n === 'edit' || n.includes('patch')) return file ? tr('Escribiendo {file}', { file: clip(file, 40) }) : tr('Escribiendo código');
+  if (n.includes('web') || n.includes('browser') || n.includes('fetch') || n.includes('search')) return tr('Buscando en la web');
+  if (n === 'question' || n === 'ask_user') return tr('Preguntándote');
+  if (n.includes('todo')) return tr('Apuntando el plan');
+  if (n === 'task') return tr('Encargando una parte a otro agente');
   return `Usando ${clip(name, 40)}`;
 }
 
@@ -162,8 +163,8 @@ export class Translator {
         return [{ type: 'TOOL_CALL_END', toolCallId: e.id }];
       case 'turn_end': {
         const out: AguiEvent[] = [];
-        if (e.state === 'error') out.push({ type: 'RUN_ERROR', message: e.error ?? 'El agente ha fallado' });
-        if (e.state === 'aborted') out.push({ type: 'RUN_ERROR', message: 'Ejecución cancelada', code: 'aborted' });
+        if (e.state === 'error') out.push({ type: 'RUN_ERROR', message: e.error ?? tr('El agente ha fallado') });
+        if (e.state === 'aborted') out.push({ type: 'RUN_ERROR', message: tr('Ejecución cancelada'), code: 'aborted' });
         return [...out, ...this.runEnded(e.unit, e.turn)];
       }
       case 'question': {
@@ -304,7 +305,7 @@ export class Translator {
   setTask(key: string, task: string | undefined): AguiEvent[] {
     const t = this.thread(key);
     t.task = task;
-    return this.moved(t, t.activity ?? 'Trabajando');
+    return this.moved(t, t.activity ?? tr('Trabajando'));
   }
 
   /** The turn is doing something: make sure an AG-UI run is open for it. */
@@ -326,7 +327,7 @@ export class Translator {
       fresh = true;
     }
     // While a decision is open the unit keeps saying so.
-    const say = activity ?? (fresh ? 'Pensando' : undefined);
+    const say = activity ?? (fresh ? tr('Pensando') : undefined);
     if (say && t.segment?.status !== 'interrupted') out.push(...this.moved(t, say));
     return out;
   }
@@ -336,7 +337,7 @@ export class Translator {
     // A segment with no turn carries the bridge's own questions (or an approval
     // that came before its turn's events): a turn ending doesn't close it.
     if (!t.segment || t.segment.turn !== turn) return [];
-    return [...this.closeSegment(key, t), ...this.moved(t, t.tile === t.camp ? 'En el campamento' : 'Esperando')];
+    return [...this.closeSegment(key, t), ...this.moved(t, t.tile === t.camp ? tr('En el campamento') : tr('Esperando'))];
   }
 
   private closeSegment(key: string, t: Thread): AguiEvent[] {
@@ -377,7 +378,7 @@ export class Translator {
         runId: current.id,
         outcome: { type: 'interrupt', interrupts: [...t.pending.values()].map(toInterrupt) },
       });
-      out.push(...this.moved(t, 'Esperando tu decisión'));
+      out.push(...this.moved(t, tr('Esperando tu decisión')));
       return out;
     }
     if (!seg || seg.status !== 'interrupted') return [];
@@ -388,9 +389,9 @@ export class Translator {
       // Opened only to carry interrupts; there is no turn to go on with.
       out.push({ type: 'RUN_FINISHED', threadId: key, runId: t.segment!.id, outcome: { type: 'success' } });
       t.segment = undefined;
-      out.push(...this.moved(t, t.tile === t.camp ? 'En el campamento' : 'Esperando'));
+      out.push(...this.moved(t, t.tile === t.camp ? tr('En el campamento') : tr('Esperando')));
     } else {
-      out.push(...this.moved(t, 'Trabajando'));
+      out.push(...this.moved(t, tr('Trabajando')));
     }
     return out;
   }
