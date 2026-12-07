@@ -1,18 +1,18 @@
 # Plan: MVP1, para que otros lo prueben
 
-Estado a 6 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
+Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
 
 ## Progreso
 
-- **Hito 0, hecho.** El agente ya no llega al bridge (red `pac-control`), token de emparejamiento en todas las rutas de la API y comprobación de `Host`. Falta emparejar el móvil.
+- **Hito 0, hecho.** El agente ya no llega al bridge (red `pac-control`), token de emparejamiento en todas las rutas de la API y comprobación de `Host`. Móvil emparejado por QR el 6 de diciembre: primer encargo desde el móvil («Reloj flip 24h») de punta a punta, con el puerto.
 - **Hito 1, hecho: OpenCode sirve.** Probado en el sandbox (OpenCode 1.19.6, DeepSeek V4 Flash): su herramienta de preguntas (opciones, descripción y respuesta libre), la lista de tareas con eventos propios (`todo.updated`), la actividad de cada herramienta con sus argumentos, permisos contestables, fin de turno (`session.idle`), salida JSON limitada a un esquema (para el arquitecto: sin herramientas, o lee ficheros antes de contestar), coste por mensaje, y login OAuth por la API (sin probar: no hay suscripción). Detalles: la primera petición de un OpenCode recién arrancado tarda ~30 s (prepara el proyecto); contestar a un permiso deja la petición HTTP abierta hasta que sigue la herramienta; descarga su catálogo de modelos de `models.opencode.ai` (en la lista blanca).
 - **Hito 2, hecho.** `harness.ts` (tipos neutros), `opencode.ts` (el adaptador), traductor y encargos sin rastro de OpenClaw; OpenClaw y Forgejo fuera del sandbox. El proyecto es un repo git desnudo en un volumen (`/repo`), migrado de Forgejo con su historia. Cada encargo es una sesión nueva de OpenCode. Si un mensaje no llega, o tras un reinicio el agente ya no está con el encargo, sale una decisión para reintentar o descartar; descartar para al agente. Probado de punta a punta (`scripts/e2e.ts`): «Contador persistente», de encargo a edificio terminado con dos commits, en 34 s. Para desarrollar sin gastar: `scripts/fake-opencode.ts`.
 - **Hito 5, hecho (sin el dibujo del barco).** `packages/preview` (supervisor: vigila `main`, construye cada commit en su carpeta, cambia de versión solo cuando la nueva funciona) y `preview` en el sandbox. Publicado en `:8081` por Caddy tras una puerta del bridge: pase de un solo uso → cookie `HttpOnly` del origen del puerto. Estado en el mundo (`game:port`) y tarjeta del puerto en «Explorar». Probado en el sandbox con el proyecto real (la vitrina y el contador). Si la versión que dejó un edificio no arranca, sale una decisión en ese edificio para que su agente lo arregle (una mejora con el error y el log). Falta: el puerto y los barcos en el mapa.
 - **Hito 8, hecho.** El arquitecto es el modelo del agente por defecto (`modelArchitect`, por `harness.choose()`: salida JSON de OpenCode con todas las herramientas apagadas menos la que la devuelve). Base, emblema, segundo emblema para variedad y reloj, en una pregunta (~2 s). La obra ya no espera al arquitecto. El clasificador dedicado sigue como opción.
-- **Hito 3, en parte.** Hecho: «solo en mi máquina» (el repo desnudo) y el repo de origen opcional (GitHub, GitLab): un hook copia `main` en cada push, sin forzar, con un token de un solo repo; las tarjetas enlazan a sus commits. Falta: las comprobaciones al conectarlo (repo vacío, sin secretos, permisos del token) y «traer una copia» con el reconocimiento de módulos (va con los mundos, hito 7).
-- **Hito 6, en parte.** Emparejar por QR (`scripts/pair.ts`) y Tailscale como perfil del compose (sin probar: falta una auth key). Falta el aviso en el juego del nivel de acceso.
+- **Hito 3, en parte.** Hecho: «solo en mi máquina» (el repo desnudo) y el repo de origen opcional (GitHub, GitLab): un hook copia `main` en cada push, sin forzar, con un token de un solo repo; las tarjetas enlazan a sus commits. Falta: abrirlo desde el juego como el puerto de GitHub, con sus comprobaciones (repo vacío, sin secretos, permisos del token), y mover la copia al bridge (hoy el token está en el contenedor del agente). «Traer una copia» sale de MVP1.
+- **Hito 6, en parte.** Emparejar por QR (`scripts/pair.ts`), probado con un móvil. Falta el aviso en el juego del nivel de acceso. Tailscale sale de MVP1 (ver «Más adelante»); su perfil del compose se queda, sin probar.
 - **Hito 9, en parte.** `LICENSE` (MIT). Falta: cámara, README de instalación en inglés, vídeo.
-- **Pendiente:** hito 4 (CI en verde: necesita un repo en GitHub con CI), hito 7 (configuración, mundos, llegada del barco, inglés: casi todo interfaz, mejor con la pantalla delante), y el puerto y los barcos dibujados en el mapa.
+- **Pendiente, en este orden:** cerrar el puerto desde el juego y dibujarlo en el mapa (sin barcos aún); mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Objetivo
@@ -27,9 +27,9 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 - **Token en todas las rutas y comprobación de `Host`** (contra *DNS rebinding*). El token nunca va en una cookie: va en el almacenamiento del juego y en una cabecera, para que la vista previa (otro puerto) no lo reciba.
 - **Acceso al juego, de menos a más abierto:**
   1. **Esta máquina** (por defecto).
-  2. **Mi Wi-Fi**, con emparejamiento por QR. Aviso: HTTP sin cifrar; en una Wi-Fi compartida, cualquiera puede leer el token.
-  3. **Mi móvil desde cualquier sitio, con Tailscale**: un contenedor de Tailscale en el compose y `tailscale serve` dan `https://pac.<red>.ts.net` con certificado real. El jugador instala la app en el móvil y pega una *auth key* en la configuración. Aviso: cualquiera de su red de Tailscale con acceso a esa máquina llega al juego.
-  - Internet abierto: no.
+  2. **Mi Wi-Fi**, con emparejamiento por QR: lo normal para jugar con el móvil en casa. Aviso: HTTP sin cifrar; en una Wi-Fi compartida, cualquiera puede leer el token y lo que se juega.
+  - Internet abierto: no. Jugar fuera de casa (Tailscale), más adelante.
+- **Los secretos solo se escriben en el ordenador** (`localhost`): la clave del proveedor y el token de GitHub nunca viajan por la Wi-Fi. Desde el móvil, el juego dice «ábrelo en el ordenador». Motivo: en una IP de la Wi-Fi no hay certificado real posible sin un dominio (Tailscale, Plex y Synology lo resuelven con uno suyo), y el jugador ya está en el ordenador para instalar.
 - La vista previa es **exactamente tan abierta como el juego**, con el mismo emparejamiento.
 
 ### Harness y modelos
@@ -40,11 +40,11 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 - **La obra aparece al instante**, como andamio; el aspecto llega cuando contesta el arquitecto.
 
 ### Repos
-- **GitHub directo**, con un token *fine-grained* de un solo repo y solo permiso **Contents**. El agente no escribe workflows. **Forgejo se retira.**
-  - Solo repos **creados por el juego**: la configuración comprueba que el repo está vacío y se niega si tiene historia, otros colaboradores o secretos.
-- **Solo en mi máquina**: un repo git desnudo en un volumen, sin cuenta ni token.
-- **Traer un proyecto existente = traer una copia.** Se clona (URL de GitHub o carpeta) a un repo local, sin push de vuelta. El reconocimiento convierte sus módulos (carpetas o paquetes de primer nivel) en edificios. Llevar los cambios al original es un paso manual fuera del juego, a propósito.
-  - Motivo: que nadie conecte un repo importante creyendo que esto está listo para producción.
+- **Todo mundo nace local**: un repo git desnudo en un volumen, sin cuenta ni token. **Forgejo se retira.**
+- **El puerto de GitHub** (desde «Explorar», junto al puerto de pruebas): da al mundo un remoto. El juego guía al jugador para crear un repo **vacío** en GitHub y un token *fine-grained* de ese repo con solo **Contents**; los escribe en el ordenador. Desde entonces, cada commit nuevo en `main` se copia allí, sin forzar nunca. El agente no escribe workflows.
+  - El juego comprueba al abrirlo que el repo está vacío (o tiene la misma historia), sin otros colaboradores ni secretos, y que el token no puede más.
+  - **La copia la hace el bridge**, no el contenedor del agente: el token no está nunca donde corre código del agente.
+- **Ni conectar ni traer proyectos existentes en MVP1**: que nadie conecte un repo importante creyendo que esto está listo para producción.
 
 ### Terminado y vista previa
 - **Terminado** = CONSTRUIDO + commit nuevo en `main` + **CI en verde, si el repo tiene CI**. Si sale rojo, el log vuelve al dron.
@@ -57,7 +57,7 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
   - nombre: «Explorar» o «Abrir el puerto», no «Abrir al mundo», hasta que haya destinos públicos.
 
 ### Producto
-- **Mundos:** selector de mundos (crear repo en GitHub, solo en mi máquina, traer una copia); **un mundo activo a la vez**. Animación de llegada: el barco fundador atraca y se convierte en el puerto.
+- **Mundos:** al entrar, «Continuar» (el mundo de siempre) o «Nuevo mundo» (un repo local nuevo). **Uno activo a la vez**: cada mundo tiene su repo, el clon del agente, su historia de eventos y sus encargos; cambiar de mundo reinicia el agente apuntando al otro. Animación de llegada: el barco fundador atraca y se convierte en el puerto.
 - **Idiomas:** inglés y español, a elegir en la configuración.
 - **Instalación:** `git clone` + `docker compose up` + pantalla de configuración. Docker obligatorio. Probado en macOS y Linux; Windows solo con WSL, sin prometerlo.
 - **Cámara:** arreglar el aspecto plano. Naturaleza, más adelante.
@@ -68,11 +68,11 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 0. **Arreglos de seguridad ya** (valen para lo que hay hoy): bridge fuera de la red de agentes; token y comprobación de `Host`; volver a `PAC_BIND=127.0.0.1` cuando no se pruebe con el móvil.
 1. **Spike de OpenCode** (decide el resto): preguntas al jugador con opciones y texto libre, progreso por pasos (su lista de tareas), actividad de herramientas para la etiqueta del dron, contestar aprobaciones, login de Copilot/ChatGPT desde el contenedor, salida estructurada para el arquitecto.
 2. **Interfaz `Harness` + adaptador de OpenCode**; retirar OpenClaw.
-3. **Repos:** GitHub (con las comprobaciones), solo local, traer una copia + reconocimiento; retirar Forgejo. El bridge lee commits con git o con la API de GitHub.
-4. **CI en verde como condición de terminado**, con el log de vuelta al dron.
+3. **Repos:** solo local (hecho) y el puerto de GitHub, con sus comprobaciones y la copia desde el bridge; retirar Forgejo.
+4. **CI en verde como condición de terminado**, con el log de vuelta al dron: solo con el puerto de GitHub abierto; si no da tiempo, más adelante.
 5. **El puerto:** contenedor de vista previa, supervisor, «Visitar», barcos.
-6. **Acceso:** emparejamiento por QR (Wi-Fi) y contenedor de Tailscale, con sus avisos.
-7. **Configuración y mundos:** pantalla de configuración (claves, proveedor, acceso, repo), selector de mundos, llegada del barco, inglés.
+6. **Acceso:** emparejamiento por QR (Wi-Fi), con su aviso; secretos solo desde el ordenador.
+7. **Configuración y mundos:** pantalla de configuración (clave y proveedor, acceso), «Continuar» o «Nuevo mundo», llegada del barco, inglés.
 8. **Arquitecto:** misma clave con JSON limitado, andamio inmediato, clasificador opcional.
 9. **Acabado:** cámara, README de instalación, `LICENSE` (MIT), vídeo de demostración.
 
@@ -90,4 +90,5 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 - **Perfiles:** Rápido (un contenedor, sin aislar) y Estricto (ramas, PRs, protección de `main`, aprobaciones).
 - **Varios entornos** (staging y producción con «Publicar»), binarios, macOS (VM), Terraform con roles mínimos.
 - **Operación:** salud e incidentes en el mapa, soporte (visitantes con peticiones; las respuestas siempre las aprueba el jugador), ventas (Stripe, el dinero nunca lo toca el agente), costes como mantenimiento de la ciudad.
-- **Otros harnesses** (Claude Code, Codex), notificaciones push (con Tailscale/HTTPS), naturaleza, Windows.
+- **Jugar fuera de casa, con Tailscale:** HTTPS con certificado real (`ts.net`), y con él notificaciones push («el agente te pregunta algo» con el móvil bloqueado) y el juego instalable como app. Para que sea fácil: el contenedor arranca sin *auth key*, el bridge lee el enlace de inicio de sesión por el socket local de Tailscale y el juego lo muestra como un botón «Conectar con Tailscale». Al jugador le quedan tres pasos: pulsar «Conectar» en el ordenador, instalar la app en el móvil con la misma cuenta, y escanear el QR. Comprobar antes que el enlace sale así desde el contenedor.
+- **Otros harnesses** (Claude Code, Codex), naturaleza, Windows.

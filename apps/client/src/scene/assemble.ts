@@ -5,7 +5,8 @@ import { makeClock } from './clock.ts';
 import type { Tuning } from './tuning.ts';
 
 const FOOTPRINT = 1.4; // wider buildings shrink to this (in tiles); narrower keep their size
-const EMBLEM_SIZE = 0.42; // the emblem's largest side, in tiles
+const EMBLEM_SIZE = 0.42; // the emblem's size on the smallest roofs, in tiles
+const EMBLEM_SHARE = 0.4; // on wider roofs, this share of the building's width
 
 export interface Assembled {
   /** The building, its base at y = 0, centred on x/z = 0. */
@@ -45,15 +46,22 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
   if (bp.emblem) {
     const et = tuning?.emblems[bp.emblem] ?? {};
     const emblem = pieces.get(bp.emblem)!.clone(true);
-    const eb = new THREE.Box3().setFromObject(emblem).getSize(new THREE.Vector3());
-    const es = (EMBLEM_SIZE / Math.max(eb.x, eb.y, eb.z)) * (et.scale ?? 1);
+    const ebox = new THREE.Box3().setFromObject(emblem);
+    const eb = ebox.getSize(new THREE.Vector3());
+    // Sized by its two largest sides, not the largest: a flag or a catapult
+    // would otherwise be all pole or all beam, a speck next to a round emblem.
+    const [a = 1, b = 1] = [eb.x, eb.y, eb.z].sort((p, q) => q - p);
+    // And with the roof, so one tuning fits a house and a tower.
+    const target = Math.max(EMBLEM_SIZE, Math.max(size.x, size.z) * k * EMBLEM_SHARE);
+    const es = (target / Math.sqrt(a * b)) * (et.scale ?? 1);
     emblem.scale.setScalar(es);
     const e = tune.emblem ?? {};
-    emblem.position.set(centre.x + (e.dx ?? 0), bodyH - 0.02 + (e.dy ?? 0) + (et.dy ?? 0), centre.z + (e.dz ?? 0));
+    // Its lowest point on the roof, wherever the model has its origin.
+    emblem.position.set(centre.x + (e.dx ?? 0), bodyH - 0.02 - ebox.min.y * es + (e.dy ?? 0) + (et.dy ?? 0), centre.z + (e.dz ?? 0));
     emblem.rotation.y = 0.5 + (et.rot ?? 0);
     obj.add(emblem);
     out.emblem = emblem;
-    out.height = Math.max(bodyH, emblem.position.y + eb.y * es);
+    out.height = Math.max(bodyH, emblem.position.y + ebox.max.y * es);
   }
   if (bp.roofClock) {
     // A clock on a short post, facing the camera, where an emblem would stand.

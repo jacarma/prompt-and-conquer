@@ -14,7 +14,7 @@ import type { WorldOpts } from './worldgen.ts';
 const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
-const ZOOM_MIN = 2.2, ZOOM_MAX = 14;
+const ZOOM_MIN = 1.2, ZOOM_MAX = 14; // close enough to read an emblem on a phone
 const SHADOW_MAX_ZOOM = 9; // further out, shadows cost more than they add
 const SUN_OFFSET = new THREE.Vector3(-6, 12, 5);
 

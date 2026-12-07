@@ -110,8 +110,14 @@ export function createOverlay(
     const { harbor, pass } = layout.map;
     const harborUsed = discovered.some((t) => t.tile.x === harbor.x - layout.map.base.x && t.tile.z === harbor.z - layout.map.base.z);
     if (!harborUsed) {
-      const port = el('way:harbor', div('tag px fog'));
-      text(port, 'COSTA · SIN PUERTO');
+      const p = state.port;
+      const port = el('way:harbor', div('tag px'));
+      port.classList.toggle('fog', !p);
+      text(port, !p ? 'COSTA · SIN PUERTO'
+        : p.state === 'ready' ? 'PUERTO · ABIERTO'
+        : p.state === 'building' ? 'PUERTO · PREPARANDO'
+        : p.state === 'failed' ? 'PUERTO · AVERIADO'
+        : 'PUERTO · SIN NADA QUE MOSTRAR');
       at(port, project(layout.abs(harbor.x, harbor.z, 0.6)));
     }
     const gate = el('way:pass', div('tag px fog'));
