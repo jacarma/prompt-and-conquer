@@ -145,7 +145,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
       const port = opts.port ? { port: { ...(opts.port.publicUrl ? { url: opts.port.publicUrl } : { port: opts.port.publicPort ?? 8081 }) } } : {};
-      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port }));
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port, ...(opts.settings ? { lang: opts.settings.get().lang ?? 'es' } : {}) }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
     res.writeHead(405).end();

@@ -1,4 +1,5 @@
 import type { Backend, WorldList } from '../backend.ts';
+import { t } from '../i18n.ts';
 
 /**
  * The worlds' card: the one being played, the others, and a new one. Moving
@@ -34,18 +35,18 @@ export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: 
       li.append(b);
       if (w.id === l.current) {
         const here = document.createElement('small');
-        here.textContent = 'Aquí estás';
+        here.textContent = t('Aquí estás');
         li.append(here);
       } else {
         const go = document.createElement('button');
         go.type = 'button';
         go.className = 'ghost';
-        go.textContent = 'Viajar';
+        go.textContent = t('Viajar');
         go.addEventListener('click', async () => {
           go.disabled = true;
           const error = await worlds.enter(w.id);
           if (error) { go.disabled = false; return toast(error); }
-          void travel(`Viajando a «${w.name}»…`, l.current);
+          void travel(t('Viajando a «{name}»…', { name: w.name }), l.current);
         });
         li.append(go);
       }
@@ -55,7 +56,7 @@ export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: 
       make.disabled = true;
       const error = await worlds.create(name.value);
       if (error) { make.disabled = false; return toast(error); }
-      void travel('Fundando un mundo nuevo…', l.current);
+      void travel(t('Fundando un mundo nuevo…'), l.current);
     };
   }
 
@@ -64,7 +65,7 @@ export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: 
   return {
     async open() {
       const l = await worlds.list();
-      if (!l) return toast('No se pudo leer la lista de mundos.');
+      if (!l) return toast(t('No se pudo leer la lista de mundos.'));
       name.value = '';
       make.disabled = false;
       render(l);
@@ -74,7 +75,7 @@ export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: 
     /** The bridge moved to another world (from another device): this page follows. */
     followed() {
       $('load').style.display = '';
-      $('ltxt').textContent = 'El juego ha cambiado de mundo. Cargando…';
+      $('ltxt').textContent = t('El juego ha cambiado de mundo. Cargando…');
       setTimeout(() => location.reload(), 2500);
     },
   };

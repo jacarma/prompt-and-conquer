@@ -1,9 +1,10 @@
 import type { Decision, WorldState } from '@pac/protocol';
+import { t } from '../i18n.ts';
 
 const KIND_LABEL: Record<Decision['kind'], string> = {
-  build: 'CONSTRUCCIÓN',
-  defense: 'DEFENSA',
-  conquest: 'CONQUISTA',
+  build: t('CONSTRUCCIÓN'),
+  defense: t('DEFENSA'),
+  conquest: t('CONQUISTA'),
 };
 
 /** The decision card: one question, a few options, one button. */
@@ -31,7 +32,7 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
       label.textContent = o.label;
       if (o.detail) { const s = document.createElement('small'); s.textContent = o.detail; label.appendChild(s); }
       b.appendChild(label);
-      if (o.id === d.recommended) { const r = document.createElement('span'); r.className = 'rec px'; r.textContent = 'RECOMENDADO'; b.appendChild(r); }
+      if (o.id === d.recommended) { const r = document.createElement('span'); r.className = 'rec px'; r.textContent = t('RECOMENDADO'); b.appendChild(r); }
       b.addEventListener('click', () => {
         picked = o.id;
         render();

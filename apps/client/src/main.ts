@@ -10,15 +10,16 @@ import { createModuleCard } from './ui/module.ts';
 import { createPortCard } from './ui/port.ts';
 import { createWorldsCard } from './ui/worlds.ts';
 import { createSettingsCard } from './ui/settings.ts';
+import { setLang, t, translatePage } from './i18n.ts';
 import { readTuning } from './scene/tuning.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 
 const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live' | 'unpaired' | 'world-changed'>, string> = {
-  connected: 'Conectado con los agentes.',
-  disconnected: 'Sin conexión con el bridge. Reintentando…',
-  'answer-failed': 'La respuesta no llegó al bridge. Vuelve a intentarlo.',
+  connected: t('Conectado con los agentes.'),
+  disconnected: t('Sin conexión con el bridge. Reintentando…'),
+  'answer-failed': t('La respuesta no llegó al bridge. Vuelve a intentarlo.'),
 };
 
 function toast(msg: string) {
@@ -32,6 +33,8 @@ function toast(msg: string) {
 async function main() {
   // Opened with the pairing link: keep the token, wipe it from the address.
   pairing.adopt();
+  // In the language last used here; corrected below if the game's settings changed it.
+  translatePage();
   // The building studio is its own page in the same app: /estudio.
   if (/\/estudio\/?$/.test(location.pathname)) {
     document.body.classList.add('studio-on');
@@ -41,7 +44,7 @@ async function main() {
   }
   const models = await loadModels((done, total) => {
     $('lbar').style.width = `${(done / total) * 100}%`;
-    $('ltxt').textContent = `${done} / ${total} modelos`;
+    $('ltxt').textContent = t('{done} / {total} modelos', { done, total });
   });
 
   const params = new URLSearchParams(location.search);
@@ -50,6 +53,10 @@ async function main() {
   // what happens after that is news worth a toast, a buzz or a popup.
   let live = false;
   const kind = await chooseBackend(params.get('backend'), base);
+  if (kind === 'bridge') {
+    const info = (await fetch(new URL('backend.json', base), { cache: 'no-store' }).then((r) => r.json()).catch(() => null)) as { lang?: unknown } | null;
+    if ((info?.lang === 'en' || info?.lang === 'es') && setLang(info.lang)) return location.reload();
+  }
   // The world being played: its name, and its map.
   const worldList = kind === 'bridge' ? await fetchWorlds(base) : undefined;
   const here = worldList?.worlds.find((w) => w.id === worldList.current);
@@ -71,15 +78,15 @@ async function main() {
   const world = new World3D(models, here ? { seed: here.seed } : {});
   const card = createDecisionCard(store.get, (id, choice, text) => {
     store.decide(id, choice, text);
-    toast('Orden enviada.');
+    toast(t('Orden enviada.'));
   });
   // The order box: something new, or an improvement of a building (improving ≠ undefined).
   let improving: string | undefined;
   const openSheet = (moduleId?: string, name?: string) => {
     card.close();
     improving = moduleId;
-    $('orderQ').textContent = name ? `¿Qué mejoramos de «${name}»?` : '¿Qué construimos?';
-    orderGo.textContent = name ? 'Mejorar' : 'Encargar';
+    $('orderQ').textContent = name ? t('¿Qué mejoramos de «{name}»?', { name }) : t('¿Qué construimos?');
+    orderGo.textContent = name ? t('Mejorar') : t('Encargar');
     sheet.classList.add('on');
     orderText.focus();
   };
@@ -101,17 +108,17 @@ async function main() {
   world.onFrame = ({ fps, calls, idle }) => {
     $('fps').textContent = String(fps);
     $('calls').textContent = String(calls);
-    $('pstate').textContent = idle ? 'en reposo: GPU parada' : 'activo (30 fps máx.)';
+    $('pstate').textContent = idle ? t('en reposo: GPU parada') : t('activo (30 fps máx.)');
   };
 
   store.subscribe((state, prev) => {
     world.sync(state);
     card.sync(state);
     modCard.sync();
-    $('day').textContent = `Día ${state.day}`;
+    $('day').textContent = t('Día {n}', { n: state.day });
     $('budget').textContent = `${eur.format(state.budget.spentEur)} / ${eur.format(state.budget.limitEur)}`;
     const n = Object.keys(state.agents).length;
-    $('agents').textContent = `${n} ${n === 1 ? 'agente' : 'agentes'}`;
+    $('agents').textContent = n === 1 ? t('1 agente') : t('{n} agentes', { n });
     const badge = $('badge');
     badge.textContent = String(state.decisions.length);
     badge.classList.toggle('off', state.decisions.length === 0);
@@ -128,7 +135,7 @@ async function main() {
     modCard.close();
     portCard.close();
     if (card.isOpen()) card.close();
-    else if (!card.open()) toast('No hay decisiones pendientes.');
+    else if (!card.open()) toast(t('No hay decisiones pendientes.'));
   });
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
@@ -146,7 +153,7 @@ async function main() {
     if (error) return toast(error);
     orderText.value = '';
     closeSheet();
-    toast(improving ? 'Mejora encargada. El agente te preguntará lo que necesite.' : 'Encargo enviado. El agente te preguntará lo que necesite.');
+    toast(improving ? t('Mejora encargada. El agente te preguntará lo que necesite.') : t('Encargo enviado. El agente te preguntará lo que necesite.'));
   });
   // Ajustes: the gear. On a first start without any provider key, it opens by itself.
   const gear = $('bSettings');
@@ -160,7 +167,7 @@ async function main() {
     });
     void setCard.ready().then((ok) => {
       if (ok === false) {
-        toast('Falta la clave del modelo: sin ella, el agente no puede trabajar.');
+        toast(t('Falta la clave del modelo: sin ella, el agente no puede trabajar.'));
         void setCard.open();
       }
     });

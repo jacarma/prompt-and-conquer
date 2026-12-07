@@ -96,10 +96,15 @@
   <section class="card" id="ghCard" aria-label="Puerto de GitHub">
     <div class="k px">PUERTO DE GITHUB</div>
     <h2>Copia este mundo en tu GitHub</h2>
-    <ol class="ghsteps">
+    <ol class="ghsteps" data-lang="es">
       <li>Crea un repo <b>nuevo y vacío</b>, solo para esto: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>. Nunca uno que te importe.</li>
       <li>Crea un token <i>fine-grained</i>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">nuevo token</a>. En <b>Repository access</b>, «Only select repositories» y ese repo. En <b>Permissions</b>, solo <b>Contents: Read and write</b>. Caducidad corta.</li>
       <li>Pega aquí los dos.</li>
+    </ol>
+    <ol class="ghsteps" data-lang="en" hidden>
+      <li>Create a <b>new, empty</b> repo, just for this: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>. Never one you care about.</li>
+      <li>Create a <i>fine-grained</i> token: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">new token</a>. Under <b>Repository access</b>, «Only select repositories» and that repo. Under <b>Permissions</b>, only <b>Contents: Read and write</b>. A short expiration.</li>
+      <li>Paste both here.</li>
     </ol>
     <input class="txt" id="ghUrl" placeholder="https://github.com/tu-usuario/tu-repo" autocomplete="off" autocapitalize="off" spellcheck="false">
     <input class="txt" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -134,7 +139,8 @@
   <section class="card" id="pairCard" aria-label="Emparejar este dispositivo">
     <div class="k px">EMPAREJAR</div>
     <h2>Este dispositivo no está emparejado</h2>
-    <p class="risk">Ábrelo con el enlace de emparejamiento: el bridge lo escribe al arrancar. En el ordenador donde corre: <code>docker compose logs bridge | grep emparejar</code></p>
+    <p class="risk" data-lang="es">Ábrelo con el enlace de emparejamiento: el bridge lo escribe al arrancar. En el ordenador donde corre: <code>docker compose logs bridge | grep emparejar</code></p>
+    <p class="risk" data-lang="en" hidden>Open it with the pairing link: the bridge writes it when it starts. On the computer where it runs: <code>docker compose logs bridge | grep emparejar</code></p>
   </section>
   <div class="toast" id="toast" role="status"></div>
 

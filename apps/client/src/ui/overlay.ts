@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WorldState } from '@pac/protocol';
 import type { World3D } from '../scene/world3d.ts';
+import { t } from '../i18n.ts';
 
 type Project = (p: THREE.Vector3) => { x: number; y: number };
 
@@ -80,14 +81,14 @@ export function createOverlay(
     for (const a of Object.values(state.agents)) {
       const pos = world.dronePos(a.id);
       if (!pos) continue;
-      if (a.activity && a.activity !== 'En el campamento') {
+      if (a.activity && a.activity !== t('En el campamento')) {
         const tag = el(`act:${a.id}`, div('tag act'));
         text(tag, a.activity);
         at(tag, project(pos.clone().setY(pos.y - 0.35)));
       }
       const decision = state.decisions.find((d) => d.threadId === a.id);
       if (decision) {
-        const mk = marker(`mark:agent:${a.id}`, 'ask', 'El agente te pregunta algo', () => {
+        const mk = marker(`mark:agent:${a.id}`, 'ask', t('El agente te pregunta algo'), () => {
           onMarker(getState().decisions.find((d) => d.threadId === a.id)?.interruptId ?? null);
         });
         at(mk, project(pos.clone().setY(pos.y + 0.3)), true);
@@ -95,33 +96,33 @@ export function createOverlay(
     }
 
     const discovered = Object.values(state.territories);
-    for (const t of discovered) {
-      const tag = el(`ter:${t.id}`, div('tag px'));
-      text(tag, t.name.toUpperCase());
-      const pos = layout.rel(t.tile.x, t.tile.z, 1.0);
+    for (const ter of discovered) {
+      const tag = el(`ter:${ter.id}`, div('tag px'));
+      text(tag, ter.name.toUpperCase());
+      const pos = layout.rel(ter.tile.x, ter.tile.z, 1.0);
       at(tag, project(pos));
-      const decision = state.decisions.find((d) => d.territoryId === t.id);
+      const decision = state.decisions.find((d) => d.territoryId === ter.id);
       if (decision) {
-        const mk = marker(`mark:ter:${t.id}`, 'ask', `Decisión sobre ${t.name}`, () => onMarker(decision.interruptId));
+        const mk = marker(`mark:ter:${ter.id}`, 'ask', t('Decisión sobre {name}', { name: ter.name }), () => onMarker(decision.interruptId));
         at(mk, project(pos.clone().setY(1.6)), true);
       }
     }
     // The ways out of the peninsula, until something is built there.
     const { harbor, pass } = layout.map;
-    const harborUsed = discovered.some((t) => t.tile.x === harbor.x - layout.map.base.x && t.tile.z === harbor.z - layout.map.base.z);
+    const harborUsed = discovered.some((ter) => ter.tile.x === harbor.x - layout.map.base.x && ter.tile.z === harbor.z - layout.map.base.z);
     if (!harborUsed) {
       const p = state.port;
       const port = el('way:harbor', div('tag px'));
       port.classList.toggle('fog', !p);
-      text(port, !p ? 'COSTA · SIN PUERTO'
-        : p.state === 'ready' ? 'PUERTO · ABIERTO'
-        : p.state === 'building' ? 'PUERTO · PREPARANDO'
-        : p.state === 'failed' ? 'PUERTO · AVERIADO'
-        : 'PUERTO · SIN NADA QUE MOSTRAR');
+      text(port, !p ? t('COSTA · SIN PUERTO')
+        : p.state === 'ready' ? t('PUERTO · ABIERTO')
+        : p.state === 'building' ? t('PUERTO · PREPARANDO')
+        : p.state === 'failed' ? t('PUERTO · AVERIADO')
+        : t('PUERTO · SIN NADA QUE MOSTRAR'));
       at(port, project(layout.abs(harbor.x, harbor.z, p ? 1.5 : 0.6)));
     }
     const gate = el('way:pass', div('tag px fog'));
-    text(gate, 'PASO · SIN DEFENSAS');
+    text(gate, t('PASO · SIN DEFENSAS'));
     at(gate, project(layout.abs(pass.x, layout.map.rangeEnd, 0.6)));
 
     for (const [key, e] of els) if (!seen.has(key)) { e.remove(); els.delete(key); }
