@@ -26,6 +26,7 @@ expect_ok      "proxy -> api.deepseek.com"  "curl -sS -m 10 -o /dev/null -x $PRO
 expect_ok      "OpenCode responde (y pide contraseña)" "test \"\$(curl -sS -m 10 -o /dev/null -w '%{http_code}' http://opencode:4096/config)\" = 401"
 expect_blocked "salida directa a internet"  "curl -sS -m 5 -o /dev/null https://example.com/"
 expect_blocked "proxy -> dominio fuera de la lista" "curl -sS -m 10 -o /dev/null -x $PROXY https://example.com/"
+expect_blocked "proxy -> GitHub (solo el bridge)" "curl -sS -m 10 -o /dev/null -x $PROXY https://github.com/"
 expect_blocked "proxy -> HTTP sin cifrar"   "curl -fsS -m 10 -o /dev/null -x $PROXY http://api.anthropic.com/"
 expect_blocked "proxy -> IP privada $LAN_IP" "curl -sS -m 10 -o /dev/null -x $PROXY https://$LAN_IP/"
 expect_blocked "directo a la LAN $LAN_IP"   "curl -sS -m 5 -o /dev/null http://$LAN_IP/"

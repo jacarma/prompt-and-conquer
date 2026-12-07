@@ -1,17 +1,40 @@
 import type { Port, WorldState } from '@pac/protocol';
 import type { Backend } from '../backend.ts';
+import { onThisMachine, pairing } from '../backend.ts';
 
 /**
  * The port's card: whether it is open, the version it shows, and the way in.
  * The log and errors come from the build of agent-written code: textContent only.
  */
-export function createPortCard(getState: () => WorldState, port: NonNullable<Backend['port']> | undefined, toast: (msg: string) => void) {
+export function createPortCard(getState: () => WorldState, port: NonNullable<Backend['port']> | undefined, toast: (msg: string) => void, github?: Backend['github']) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('portCard'), title = $('portTitle'), text = $('portText'), log = $<HTMLPreElement>('portLog');
   const go = $<HTMLButtonElement>('portGo'), shut = $<HTMLButtonElement>('portShut');
   const short = (p: Port) => (p.sha ? ` (${p.sha.slice(0, 7)})` : '');
+  const gh = {
+    block: $('ghBlock'), text: $('ghText'), link: $<HTMLAnchorElement>('ghLink'), open: $<HTMLButtonElement>('ghOpen'), shut: $<HTMLButtonElement>('ghShut'),
+    card: $('ghCard'), url: $<HTMLInputElement>('ghUrl'), token: $<HTMLInputElement>('ghToken'), warn: $('ghWarn'), go: $<HTMLButtonElement>('ghGo'),
+  };
+
+  /** The GitHub port's lines in this card. Its url was checked by the bridge (github.com only). */
+  function renderGithub() {
+    gh.block.hidden = !github;
+    if (!github) return;
+    const r = getState().remote;
+    gh.open.hidden = !!r;
+    gh.shut.hidden = !r;
+    const web = r?.url?.startsWith('https://github.com/') ? r.url : undefined;
+    gh.link.hidden = !web;
+    if (web) gh.link.href = web;
+    const sha = r?.sha ? ` (${r.sha.slice(0, 7)})` : '';
+    gh.text.textContent = !r ? 'Cada versión nueva de este mundo, copiada también en un repo tuyo de GitHub. Opcional.'
+      : r.state === 'copying' ? `Copiando la versión nueva${sha}…`
+      : r.state === 'failed' ? `No se pudo copiar${sha}: ${r.error ?? 'error'} Se vuelve a intentar con el próximo cambio.`
+      : r.sha ? `Copiado en GitHub${sha}.` : 'Abierto: la próxima versión se copiará en GitHub.';
+  }
 
   function render() {
+    renderGithub();
     const p = getState().port;
     log.hidden = true;
     go.hidden = !port;
@@ -71,6 +94,38 @@ export function createPortCard(getState: () => WorldState, port: NonNullable<Bac
     }
     if (w) w.location.href = r.url;
     else location.href = r.url;
+  });
+  gh.open.addEventListener('click', () => {
+    card.classList.remove('on');
+    gh.url.value = '';
+    gh.token.value = '';
+    // Where the token goes, and how: said before it is typed.
+    const sealed = !!pairing.sealKey();
+    gh.go.disabled = !sealed && !onThisMachine();
+    gh.warn.textContent = onThisMachine()
+      ? 'El token se queda en este ordenador, con el juego. El agente nunca lo ve.'
+      : sealed
+        ? 'El token viaja cifrado: solo el juego, en tu ordenador, puede leerlo. Aun así, en una Wi-Fi que no es tuya, mejor escríbelo en el ordenador.'
+        : 'Este móvil se emparejó sin la clave para cifrar el token: vuelve a escanear el QR del juego, o hazlo en el ordenador.';
+    gh.card.classList.add('on');
+  });
+  gh.go.addEventListener('click', async () => {
+    if (!github) return;
+    gh.go.disabled = true;
+    const error = await github.open(gh.url.value, gh.token.value);
+    gh.go.disabled = false;
+    if (error) return toast(error);
+    gh.token.value = '';
+    gh.card.classList.remove('on');
+    toast('Puerto de GitHub abierto: cada versión nueva se copiará allí.');
+  });
+  $('ghClose').addEventListener('click', () => { gh.token.value = ''; gh.card.classList.remove('on'); });
+  gh.shut.addEventListener('click', async () => {
+    if (!github) return;
+    gh.shut.disabled = true;
+    const error = await github.close();
+    gh.shut.disabled = false;
+    toast(error ?? 'Puerto de GitHub cerrado: el juego olvida el token. El repo de GitHub se queda como está.');
   });
   shut.addEventListener('click', async () => {
     if (!port) return;

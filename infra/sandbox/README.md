@@ -123,18 +123,20 @@ Sabe ejecutar:
 
 Node y Python vienen en la imagen; otros lenguajes, todavía no. Con Tailscale, publica también el puerto (`tailscale serve --bg --https=8443 8081`) y pon su dirección en `PAC_PREVIEW_PUBLIC_URL`.
 
-### 8. El repo de origen (GitHub, GitLab…), opcional
+### 8. El puerto de GitHub, opcional
 
-Para que el código viva también en tu GitHub o GitLab. Recomendado: **un repo nuevo y vacío solo para esto**; nunca uno que importe (esto todavía no es para eso: ver `docs/mvp-plan.md`).
+Para que el código de un mundo viva también en tu GitHub. Se abre desde el juego: **Explorar → Abrir el puerto de GitHub**, y el juego te guía:
 
-1. Crea el repo y un **token *fine-grained* solo para ese repo**, con permiso **Contents: read and write** y nada más (sin *Workflows*: así el agente no puede tocar `.github/workflows/`), y con caducidad corta.
-2. En GitHub, si tu plan lo permite, una regla en `main`: sin *force push* ni borrado.
-3. En `.env`: `PAC_UPSTREAM_URL=https://github.com/<tú>/<repo>.git` y `PAC_UPSTREAM_TOKEN=<el token>`. Añade `github.com` (o `gitlab.com`) a `squid/allowlist.txt` y `docker compose restart proxy`.
-4. `docker compose up -d opencode bridge`.
+1. Crea un repo **nuevo y vacío** solo para esto (nunca uno que importe: esto todavía no es para eso, ver `docs/mvp-plan.md`).
+2. Crea un **token *fine-grained* solo para ese repo**, con permiso **Contents: read and write** y nada más (sin *Workflows*: así nada puede tocar `.github/workflows/`), y con caducidad corta.
+3. Pega en el juego la dirección del repo y el token.
 
-El agente sigue subiendo a `/repo` (lo que leen el juego y el puerto), y cada push a `main` se copia al de origen, **sin forzar nunca**: si allí ha cambiado algo, el agente ve el aviso en su `git push` y la copia del juego sigue por delante hasta que se resuelva. Si el proyecto aún estaba vacío, empieza con lo que haya en el de origen. Las tarjetas de los edificios enlazan a sus commits en GitHub o GitLab.
+El juego comprueba que el token llega al repo, que no es un token clásico y que no puede más (ni secretos ni administración), y que el repo está vacío o tiene una historia que el mundo ya contiene. Desde entonces, cada `main` nuevo del mundo se copia allí, **sin forzar nunca**: si en GitHub ha cambiado algo, sale un aviso y la copia del juego sigue por delante. Las tarjetas de los edificios enlazan a sus commits.
 
-El token lo tiene el agente: es el riesgo que se acepta para MVP1 (solo llega a ese repo, y sin *Workflows*).
+- **La copia la hace el bridge**: el token se guarda en sus datos (`/data/worlds/<mundo>/github.json`, modo 600) y nunca llega al contenedor del agente. Solo el bridge puede salir a GitHub (ver `squid/squid.conf`).
+- **Desde el móvil**, el token viaja cifrado con la clave pública del bridge, que el móvil recibió en el QR. Protege de quien escucha la Wi-Fi, no de quien la manipula: en una Wi-Fi que no es tuya, escríbelo en el ordenador (`http://localhost:8080`).
+- **Cerrar el puerto de GitHub** olvida el token y deja de copiar; el repo de GitHub se queda como está.
+- En GitHub, si tu plan lo permite, una regla en `main`: sin *force push* ni borrado.
 
 ### Ver el código que se ha construido
 

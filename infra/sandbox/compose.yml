@@ -50,10 +50,6 @@ services:
       HTTPS_PROXY: http://proxy:3128
       HTTP_PROXY: http://proxy:3128
       NO_PROXY: localhost,127.0.0.1
-      # Optional: the project's real home (GitHub, GitLab…), with a token for
-      # that one repo. main is copied there on every push (README.md, step 8).
-      PAC_UPSTREAM_URL: ${PAC_UPSTREAM_URL:-}
-      PAC_UPSTREAM_TOKEN: ${PAC_UPSTREAM_TOKEN:-}
       GIT_AUTHOR_NAME: agente
       GIT_AUTHOR_EMAIL: agente@pac.local
       GIT_COMMITTER_NAME: agente
@@ -117,8 +113,6 @@ services:
       PAC_REPO_URL: el directorio actual, con origin en /repo/w/<mundo>
       # Where the current world is written for the agent's container.
       PAC_CTL_DIR: /ctl
-      # Where people see the commits (links in the building's card), if it has a home.
-      PAC_UPSTREAM_URL: ${PAC_UPSTREAM_URL:-}
       # The port: its status (inside), and the port it is published on.
       PAC_PREVIEW_URL: http://preview:9000
       PAC_PREVIEW_PORT: "8081"
@@ -137,7 +131,7 @@ services:
       PAC_ARCHITECT_URL: ${PAC_ARCHITECT_URL:-}
       PAC_ARCHITECT_MODEL: ${PAC_ARCHITECT_MODEL:-}
       PAC_ARCHITECT_KEY: ${PAC_ARCHITECT_KEY:-}
-      # Only the architect goes out, through the proxy like the agent.
+      # The architect and the GitHub port go out, through the proxy (GitHub: only the bridge, see squid.conf).
       HTTPS_PROXY: http://proxy:3128
       NO_PROXY: localhost,127.0.0.1,opencode,preview
       NODE_USE_ENV_PROXY: "1"
@@ -147,7 +141,9 @@ services:
       - repo:/repo:ro
       - ctl:/ctl
     networks:
-      agents: {}
+      # A fixed address: the proxy lets this one, and only this one, reach GitHub.
+      agents:
+        ipv4_address: 172.30.0.250
       control:
         ipv4_address: 172.31.0.10
 

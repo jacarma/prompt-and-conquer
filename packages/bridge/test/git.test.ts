@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { localRepo, parseLog, webOf } from '../src/git.ts';
+import { localRepo, parseLog } from '../src/git.ts';
 
 test('git log is read into changes, with lines added plus removed', () => {
   const out = '\x1eabc1234567\x1fAñadir la lista\n\n10\t2\tindex.html\n-\t-\tlogo.png\n\x1edef7654321\x1fPrimer commit\n\n5\t0\tREADME.md\n';
@@ -34,11 +34,11 @@ test('a bare repo: its head on main, and what changed since a commit', async () 
   assert.equal(repo.url, '/repo');
 });
 
-test('the web page of the project\'s home, for links to its commits', () => {
-  assert.equal(webOf('https://github.com/javi/pomodoro.git'), 'https://github.com/javi/pomodoro');
-  assert.equal(webOf('https://x-access-token@gitlab.com/javi/pomodoro'), 'https://gitlab.com/javi/pomodoro', 'never the credentials');
-  assert.equal(webOf('https://evil.example/javi/pomodoro.git'), undefined);
-  assert.equal(webOf(undefined), undefined);
-  const repo = localRepo('/repo', '/repo', 'https://github.com/javi/pomodoro');
+test('links to the commits, once the project has a home (the GitHub port)', () => {
+  let web: string | undefined;
+  const repo = localRepo('/repo', '/repo', () => web);
+  assert.equal(repo.webUrl!('a1', 'b2'), undefined);
+  web = 'https://github.com/javi/pomodoro';
   assert.equal(repo.webUrl!('a1', 'b2'), 'https://github.com/javi/pomodoro/compare/a1...b2');
+  assert.equal(repo.webUrl!(undefined, 'b2'), 'https://github.com/javi/pomodoro/commit/b2');
 });

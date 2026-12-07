@@ -14,7 +14,8 @@ Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md`
 - **Hito 9, en parte.** `LICENSE` (MIT). Falta: cámara, README de instalación en inglés, vídeo.
 - **Puerto cerrable y en el mapa, hecho.** «Cerrar el puerto» en su tarjeta (el supervisor para el servidor y borra la versión; el mundo olvida el puerto). En el mapa: torre de vigía en la costa y su velero; tocarlo abre la tarjeta.
 - **Mundos, hecho.** Cada mundo con su repo (`/repo/w/<id>`), el clon del agente (`/workspace/<id>`), su historia, encargos y sesiones (`/data/worlds/<id>`) y su mapa (semilla propia). El bridge escribe el mundo actual en un volumen que el agente solo lee (`/ctl/world`); el contenedor del agente lo sigue y reinicia OpenCode allí; el puerto sirve `/repo/current`. Cambiar de mundo reinicia el bridge y el juego recarga (en todos los dispositivos). Lo de antes es «Mundo 1», con su historia y su mapa. Se entra tocando el nombre del proyecto, arriba.
-- **Pendiente, en este orden:** el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
+- **Puerto de GitHub, hecho (sin probar con un repo de verdad).** Se abre desde «Explorar»: el juego guía para crear un repo vacío y un token *fine-grained*; comprueba el token (llega al repo, no es clásico, no lee secretos ni administra) y que el repo esté vacío o con una historia que el mundo ya tiene. Copia cada `main` nuevo sin forzar, desde el bridge; el token, en `/data/worlds/<id>/github.json` (600). Solo el bridge sale a GitHub (IP fija y regla en squid); el agente no. El hook y las variables `PAC_UPSTREAM_*` se han ido. Los secretos desde el móvil viajan en una *sealed box* con la clave pública del QR (`seal.ts` en cliente y bridge); en claro, solo desde este ordenador.
+- **Pendiente, en este orden:** configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Preguntas abiertas (para hablar)
@@ -25,7 +26,9 @@ Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md`
 - **Mundos sin pantalla de inicio:** al abrir, el juego entra en el mundo actual; los mundos están tras el nombre del proyecto, arriba («Continuar» es no hacer nada). ¿Basta, o quieres una pantalla de inicio con «Continuar / Nuevo mundo»?
 - **El puerto es uno para todos los mundos:** si está abierto, al cambiar de mundo enseña el del mundo nuevo (o nada, si está vacío). ¿Bien, o cada mundo con su puerto abierto o cerrado?
 - **Cambiar de mundo con un encargo a medias:** el agente se para; al volver a ese mundo, el encargo sale como «no llegó» (reintentar o descartar). ¿Avisar antes de viajar si hay obras en marcha?
-- **El repo de origen de `.env`** (`PAC_UPSTREAM_URL`) solo se aplica a «Mundo 1» hasta que esté el puerto de GitHub, que será por mundo.
+- **Puerto de GitHub sin probar de verdad:** necesito que crees un repo vacío y un token (yo no los manejo). Probado contra repos locales y la API con un token falso.
+- **Colaboradores y secretos del repo:** con un token de solo «Contents» no se pueden leer, así que no se comprueban; se comprueba que el token no pueda más. Basta con pedir un repo nuevo.
+- **Hay que volver a escanear el QR** en el móvil para que reciba la clave de cifrado (sin ella, el token solo se puede escribir en el ordenador).
 - **Tu `.env` tiene `PAC_UNIT=agent:main:main`** (de OpenClaw): el dron se llama así. ¿Lo quito para que sea «agente»?
 - **Copia de seguridad** de los volumenes antes de migrar a mundos: `~/pac-backups/2026-12-07/` (repo, workspace, bridge-data). Borrarla cuando veas que todo está bien.
 

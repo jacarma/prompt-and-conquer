@@ -61,9 +61,32 @@
     <p class="risk" id="portText"></p>
     <pre class="log" id="portLog" hidden></pre>
     <button class="textlink" id="portShut" type="button" hidden>Cerrar el puerto</button>
+    <div id="ghBlock" hidden>
+      <p class="rh">GitHub</p>
+      <p class="risk" id="ghText"></p>
+      <a id="ghLink" target="_blank" rel="noopener noreferrer" hidden>Ver el repo en GitHub</a>
+      <button class="textlink" id="ghOpen" type="button">Abrir el puerto de GitHub</button>
+      <button class="textlink" id="ghShut" type="button" hidden>Cerrar el puerto de GitHub</button>
+    </div>
     <div class="row">
       <button class="ghost" id="portClose" type="button">Cerrar</button>
       <button class="go" id="portGo" type="button"></button>
+    </div>
+  </section>
+  <section class="card" id="ghCard" aria-label="Puerto de GitHub">
+    <div class="k px">PUERTO DE GITHUB</div>
+    <h2>Copia este mundo en tu GitHub</h2>
+    <ol class="ghsteps">
+      <li>Crea un repo <b>nuevo y vacío</b>, solo para esto: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>. Nunca uno que te importe.</li>
+      <li>Crea un token <i>fine-grained</i>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">nuevo token</a>. En <b>Repository access</b>, «Only select repositories» y ese repo. En <b>Permissions</b>, solo <b>Contents: Read and write</b>. Caducidad corta.</li>
+      <li>Pega aquí los dos.</li>
+    </ol>
+    <input class="txt" id="ghUrl" placeholder="https://github.com/tu-usuario/tu-repo" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <input class="txt" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="risk" id="ghWarn"></p>
+    <div class="row">
+      <button class="ghost" id="ghClose" type="button">Cancelar</button>
+      <button class="go" id="ghGo" type="button">Conectar</button>
     </div>
   </section>
   <section class="card" id="worldsCard" aria-label="Mundos">

@@ -11,7 +11,6 @@ RUN apt-get update \
 # volumes; created here so they start out owned by the agent's user.
 RUN mkdir -p /repo /workspace /ctl && chown node:node /repo /workspace /ctl
 COPY --chmod=755 start.sh /usr/local/bin/pac-start
-COPY --chmod=755 post-receive /usr/local/share/pac/post-receive
 USER node
 WORKDIR /workspace
 ENTRYPOINT ["pac-start"]

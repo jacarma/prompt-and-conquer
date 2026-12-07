@@ -10,6 +10,7 @@
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sealKey } from '../src/seal.ts';
 
 const qr = createRequire(import.meta.url)('qrcode-terminal') as { generate(text: string, opts: { small: boolean }, cb: (out: string) => void): void };
 const token = process.env['PAC_TOKEN'] || (() => {
@@ -21,7 +22,8 @@ if (!token) {
   process.exit(1);
 }
 const base = (process.argv[2] ?? process.env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
-const link = `${base}#pair=${token}`;
+// The bridge's public key goes along: secrets typed on the phone are sealed with it.
+const link = `${base}#pair=${token}&k=${sealKey(join(resolve(process.env['PAC_DATA_DIR'] ?? './data'), 'seal.json')).publicKey}`;
 qr.generate(link, { small: true }, (out) => {
   console.log(out);
   console.log(link);

@@ -1,5 +1,7 @@
 import type { AguiEvent, ResumeInput } from '@pac/protocol';
 import { Simulator, scenarios } from '@pac/simulator';
+import { seal } from './seal.ts';
+import type { Sealed } from './seal.ts';
 
 /**
  * Where events come from and where answers go: the simulator, or pac-bridge
@@ -20,6 +22,12 @@ export interface Backend {
     /** A one-use address into it for this device, at `path`. Or an error message. */
     enter(path?: string): Promise<{ url: string } | { error: string }>;
   };
+  /** The GitHub port, if this backend has it. */
+  github?: {
+    /** Checks and opens it. The token is sealed for the bridge (or plain, on this machine). An error message, or undefined. */
+    open(url: string, token: string): Promise<string | undefined>;
+    close(): Promise<string | undefined>;
+  };
   /** The worlds, if this backend has them. */
   worlds?: {
     list(): Promise<WorldList | undefined>;
@@ -32,6 +40,9 @@ export interface Backend {
 }
 
 export type BackendKind = 'sim' | 'bridge';
+
+/** Whether this page was opened on the bridge's own machine (nothing travels over the network). */
+export const onThisMachine = (host = location.hostname): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 
 export interface WorldInfo { id: string; name: string; seed: number; created: string }
 export interface WorldList { current: string; worlds: WorldInfo[] }
@@ -66,6 +77,7 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
 export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live' | 'unpaired' | 'world-changed';
 
 const TOKEN_KEY = 'pac.token';
+const SEAL_KEY = 'pac.seal';
 
 /**
  * The pairing token. It arrives once in the address (`#pair=…`), is kept in
@@ -73,22 +85,34 @@ const TOKEN_KEY = 'pac.token';
  * the preview (same host, another port) would also get.
  */
 export const pairing = {
-  /** Takes `#pair=…` from the address, keeps it, and wipes it from the address and history. */
+  /**
+   * Takes `#pair=…` from the address, keeps it, and wipes it from the address
+   * and history. `&k=…`: the bridge's public key, to seal secrets (seal.ts).
+   */
   adopt(loc: Location = location): void {
-    const m = /^#pair=([\w-]+)$/.exec(loc.hash);
+    const m = /^#pair=([\w-]+)(?:&k=([\w-]{43}))?$/.exec(loc.hash);
     if (!m) return;
-    try { localStorage.setItem(TOKEN_KEY, m[1]!); } catch { /* private mode: paired until reload */ memory = m[1]; }
+    try {
+      localStorage.setItem(TOKEN_KEY, m[1]!);
+      if (m[2]) localStorage.setItem(SEAL_KEY, m[2]);
+    } catch { /* private mode: paired until reload */ memory = m[1]; sealMemory = m[2]; }
     history.replaceState(null, '', loc.pathname + loc.search);
+  },
+  /** The bridge's public key for sealed secrets, if the pairing link had it. */
+  sealKey(): string | undefined {
+    try { return localStorage.getItem(SEAL_KEY) ?? sealMemory; } catch { return sealMemory; }
   },
   token(): string | undefined {
     try { return localStorage.getItem(TOKEN_KEY) ?? memory; } catch { return memory; }
   },
   forget(): void {
     memory = undefined;
-    try { localStorage.removeItem(TOKEN_KEY); } catch { /* nothing kept */ }
+    sealMemory = undefined;
+    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(SEAL_KEY); } catch { /* nothing kept */ }
   },
 };
 let memory: string | undefined;
+let sealMemory: string | undefined;
 
 /** Headers for the bridge's API: the token, if this device has one. */
 export function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
@@ -173,6 +197,33 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
           return { url: origin + way };
         } catch {
           return { error: 'No se pudo entrar en el puerto.' };
+        }
+      },
+    },
+    github: {
+      async open(url, token) {
+        const key = pairing.sealKey();
+        let secret: { sealed: Sealed } | { token: string };
+        if (key) secret = { sealed: seal(key, token) };
+        else if (onThisMachine()) secret = { token };
+        else return 'Este dispositivo se emparejó sin la clave para cifrar: vuelve a escanear el QR del juego.';
+        try {
+          const r = await fetch(new URL('github/open', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ url, ...secret }) });
+          if (r.status === 401) onStatus('unpaired');
+          if (r.ok) return undefined;
+          const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
+          return typeof b?.message === 'string' ? b.message : `El bridge contestó ${r.status}.`;
+        } catch {
+          return 'No se pudo hablar con el bridge.';
+        }
+      },
+      async close() {
+        try {
+          const r = await fetch(new URL('github/close', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: '{}' });
+          if (r.status === 401) onStatus('unpaired');
+          return r.ok ? undefined : 'No se pudo cerrar el puerto de GitHub.';
+        } catch {
+          return 'No se pudo cerrar el puerto de GitHub.';
         }
       },
     },

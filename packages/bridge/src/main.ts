@@ -6,14 +6,17 @@ import { createBridgeServer } from './server.ts';
 import { Translator, closeStaleRuns } from './translate.ts';
 import type { HarnessCall, HarnessStatus } from './harness.ts';
 import { openCodeHarness } from './opencode.ts';
-import { localRepo, webOf } from './git.ts';
+import { localRepo } from './git.ts';
+import { githubPort } from './github.ts';
+import type { GithubPort } from './github.ts';
+import { sealKey } from './seal.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect, modelArchitect } from './architect.ts';
 import { watchPort } from './port.ts';
 import { WORLD_ID, addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import { gameEvent, isGameEvent } from '@pac/protocol';
-import type { Port } from '@pac/protocol';
+import type { Port, Remote } from '@pac/protocol';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -61,7 +64,9 @@ const publish = (events: ReturnType<Translator['event']>) => { for (const e of e
 // The project repo: a bare repo the agent pushes to, read here (read-only). How a building is known to be built.
 // PAC_REPO_DIR holds one per world (w/<id>), made by the agent's container.
 const repoDir = env['PAC_REPO_DIR'] ? join(env['PAC_REPO_DIR'], 'w', world.id) : undefined;
-const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] || repoDir, webOf(env['PAC_UPSTREAM_URL'])) : undefined;
+let github: GithubPort | undefined;
+let githubWeb: string | undefined;
+const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] || repoDir, () => githubWeb) : undefined;
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
@@ -131,6 +136,27 @@ harness.start({
   status: onStatus,
 });
 
+// The GitHub port: the world's main copied to GitHub, by the bridge (the token never reaches the agent).
+const seal = sealKey(join(dataDir, 'seal.json'));
+if (repoDir && repo) {
+  const lastRemote = log.since().filter((e) => isGameEvent(e) && e.name === 'game:remote').at(-1) as { value: Remote } | undefined;
+  let lastRemoteJson = JSON.stringify(lastRemote?.value ?? null);
+  githubWeb = lastRemote?.value.url;
+  github = githubPort({
+    file: join(worldData, 'github.json'),
+    gitDir: repoDir,
+    head: () => repo.head(),
+    publish: (r) => {
+      githubWeb = r.state === 'closed' ? undefined : r.url;
+      const j = JSON.stringify(r);
+      if (j === lastRemoteJson) return;
+      lastRemoteJson = j;
+      const notice = r.state === 'failed' ? `GitHub: no se pudo copiar main: ${r.error ?? 'error'}` : r.state === 'closed' ? 'El puerto de GitHub, cerrado: ya no se copia nada.' : undefined;
+      publish([gameEvent('game:remote', r), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
+    },
+  });
+}
+
 // The port: the product's preview, rebuilt on every new commit (see packages/preview).
 const lastPort = log.since().filter((e) => isGameEvent(e) && e.name === 'game:port').at(-1) as { value: Port } | undefined;
 const preview = env['PAC_PREVIEW_URL']
@@ -168,6 +194,7 @@ const server = createBridgeServer({
     for (const c of calls) call(c);
     for (const a of local) applyLater(orders.answer(a));
   },
+  ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
   worlds: {
     current: world,
     list: () => worlds.worlds,
@@ -197,7 +224,7 @@ const host = env['HOST'] || undefined;
 server.listen(port, host, () => {
   console.log(`[bridge] escuchando en ${host ?? '*'}:${port}; agente: ${unit}; repo: ${repo?.url ?? '(ninguno)'}; datos en ${dataDir}`);
   const pub = (env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
-  console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}`);
+  console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}&k=${seal.publicKey}`);
 });
 
 /**
@@ -215,6 +242,7 @@ function enterWorld(id: string): void {
 const shutdown = () => {
   harness.stop();
   preview?.stop();
+  github?.stop();
   server.close();
   setTimeout(() => process.exit(0), 500).unref();
 };

@@ -160,7 +160,7 @@ async function main() {
     });
   }
   // Explorar: the port, where the product built so far can be seen.
-  const portCard = createPortCard(store.get, backend.port, toast);
+  const portCard = createPortCard(store.get, backend.port, toast, backend.github);
   store.subscribe(() => portCard.sync());
   $('bExplore').addEventListener('click', () => {
     closeSheet();

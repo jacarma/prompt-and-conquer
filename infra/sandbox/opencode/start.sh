@@ -26,29 +26,14 @@ if [ -d /workspace/.git ]; then
   git -C /workspace/mundo-1 remote set-url origin /repo/w/mundo-1
 fi
 
-# Optional: the project's real home (GitHub, GitLab…). The world's repo stays
-# the one the game reads; every push to its main is copied there, never forced.
-if [ -n "${PAC_UPSTREAM_URL:-}" ]; then
-  # The token is read from the environment when git asks: never written down.
-  git config --global credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${PAC_UPSTREAM_TOKEN}"; }; f'
-fi
-
 setup() {
   repo=/repo/w/$1
   if ! git --git-dir="$repo" rev-parse --git-dir >/dev/null 2>&1; then
     mkdir -p "$repo"
     git init -q --bare -b main "$repo"
   fi
-  if [ -n "${PAC_UPSTREAM_URL:-}" ] && [ "$1" = mundo-1 ]; then
-    git --git-dir="$repo" config remote.upstream.url "$PAC_UPSTREAM_URL"
-    # An empty project starts from what is there.
-    if ! git --git-dir="$repo" rev-parse --verify -q refs/heads/main >/dev/null; then
-      git --git-dir="$repo" fetch -q upstream main:main 2>/dev/null || echo "[pac] El repo de origen está vacío o no se puede leer: se empieza de cero."
-    fi
-    cp /usr/local/share/pac/post-receive "$repo/hooks/post-receive"
-  else
-    rm -f "$repo/hooks/post-receive"
-  fi
+  # Copying to GitHub is the bridge's job now (the GitHub port): no hook, no token here.
+  rm -f "$repo/hooks/post-receive"
   ws=/workspace/$1
   if [ ! -d "$ws/.git" ]; then
     git clone -q "$repo" "$ws" 2>/dev/null || { mkdir -p "$ws"; git -C "$ws" init -q -b main; }

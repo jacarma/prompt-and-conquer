@@ -48,6 +48,21 @@ export interface Port {
   error?: string;
   log?: string[];
 }
+/**
+ * The GitHub port: the world's repo copied to GitHub (main, never forced).
+ * Absent until it is opened; `closed` forgets it.
+ *   copying  a new main is on its way
+ *   ok       GitHub has `sha`
+ *   failed   it couldn't be copied (see `error`); it is tried again on the next commit
+ */
+export interface Remote {
+  state: 'copying' | 'ok' | 'failed' | 'closed';
+  /** The repo's page, e.g. https://github.com/ana/tienda. */
+  url?: string;
+  sha?: string;
+  error?: string;
+}
+
 export type Severity = 'warning' | 'critical';
 
 /**
@@ -73,6 +88,8 @@ export interface GameEventMap {
   'game:notice': { message: string };
   /** The port's latest state: replaces the last one. */
   'game:port': Port;
+  /** The GitHub port's latest state: replaces the last one. */
+  'game:remote': Remote;
 }
 
 export type GameEventName = keyof GameEventMap;

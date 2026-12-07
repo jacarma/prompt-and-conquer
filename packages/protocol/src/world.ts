@@ -7,6 +7,7 @@ import type {
   ModuleKind,
   ModuleReport,
   Port,
+  Remote,
   Severity,
   Tile,
 } from './game.ts';
@@ -76,6 +77,8 @@ export interface WorldState {
   log: string[];
   /** The port (the product's preview), once it is opened. */
   port?: Port;
+  /** The GitHub port, once it is opened. */
+  remote?: Remote;
 }
 
 export function initialWorld(opts: { limitEur?: number } = {}): WorldState {
@@ -176,6 +179,11 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, day: e.value.day };
     case 'game:notice':
       return withLog(state, e.value.message);
+    case 'game:remote': {
+      if (e.value.state !== 'closed') return { ...state, remote: e.value };
+      const { remote: _closed, ...rest } = state;
+      return rest;
+    }
     case 'game:port': {
       if (e.value.state !== 'closed') return { ...state, port: e.value };
       const { port: _closed, ...rest } = state;

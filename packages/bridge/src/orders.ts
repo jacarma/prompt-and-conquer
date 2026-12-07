@@ -71,7 +71,7 @@ export interface Repo {
   /** Commits on main after `since` (all recent ones without it), newest first. */
   changes?: (since: string | undefined) => Promise<Change[]>;
   /** Where a person can see the changes from `base` to `head`. */
-  webUrl?: (base: string | undefined, head: string) => string;
+  webUrl?: (base: string | undefined, head: string) => string | undefined;
 }
 
 /** A commit: short id, first line, and lines added plus removed (for the building's size). */
@@ -433,7 +433,8 @@ export class Orders {
     const before = this.orders.filter((x) => x !== o && mod(x) === mod(o) && x.phase === 'done' && this.orders.indexOf(x) < this.orders.indexOf(o));
     const all = [o, ...before.reverse()].flatMap((x) => x.changes ?? []);
     if (all.length) r.changes = all.slice(0, 30).map((c) => ({ id: c.id, message: c.message }));
-    if (o.headSha && this.repo?.webUrl) r.url = this.repo.webUrl(o.baseSha, o.headSha);
+    const url = o.headSha ? this.repo?.webUrl?.(o.baseSha, o.headSha) : undefined;
+    if (url) r.url = url;
     return [gameEvent('game:module_report', r)];
   }
 
