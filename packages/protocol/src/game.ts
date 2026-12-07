@@ -36,9 +36,10 @@ export type AgentRole = 'builder' | 'scout' | 'watcher';
  *   ready        the last version is up (the boat is back with a flag)
  *   failed       it didn't build or start; the previous one, if any, stays up
  *   unsupported  nothing it knows how to run (see `error`)
+ *   closed       closed again by the player: the world forgets the port
  */
 export interface Port {
-  state: 'building' | 'ready' | 'failed' | 'unsupported';
+  state: 'building' | 'ready' | 'failed' | 'unsupported' | 'closed';
   /** The commit being built, or shown. */
   sha?: string;
   /** How it runs: static files, or a server it starts. */

@@ -15,6 +15,8 @@ export interface Backend {
   port?: {
     /** Opens it: from then on every new version is built there. An error message, or undefined. */
     open(): Promise<string | undefined>;
+    /** Closes it: nothing is served or built until it is opened again. An error message, or undefined. */
+    close(): Promise<string | undefined>;
     /** A one-use address into it for this device, at `path`. Or an error message. */
     enter(path?: string): Promise<{ url: string } | { error: string }>;
   };
@@ -102,6 +104,15 @@ export function splitSSE(buffer: string): { messages: { event?: string; id?: str
  * token goes in a header.
  */
 export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void = () => {}): Backend {
+  async function portCall(path: string, failed: string): Promise<string | undefined> {
+    try {
+      const r = await fetch(new URL(path, base), { method: 'POST', headers: authHeaders() });
+      if (r.status === 401) onStatus('unpaired');
+      return r.ok ? undefined : 'El puerto no contesta. Vuelve a intentarlo.';
+    } catch {
+      return failed;
+    }
+  }
   const listeners = new Set<(e: AguiEvent) => void>();
   let connected: boolean | undefined;
   const status = (up: boolean) => {
@@ -122,15 +133,8 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
         .catch(() => onStatus('answer-failed'));
     },
     port: {
-      async open() {
-        try {
-          const r = await fetch(new URL('port/open', base), { method: 'POST', headers: authHeaders() });
-          if (r.status === 401) onStatus('unpaired');
-          return r.ok ? undefined : 'El puerto no contesta. Vuelve a intentarlo.';
-        } catch {
-          return 'No se pudo abrir el puerto.';
-        }
-      },
+      open: () => portCall('port/open', 'No se pudo abrir el puerto.'),
+      close: () => portCall('port/close', 'No se pudo cerrar el puerto.'),
       async enter(path = '/') {
         try {
           const [info, r] = await Promise.all([

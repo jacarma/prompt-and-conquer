@@ -30,7 +30,7 @@ export interface ServerOptions {
    * The port (the product's preview), if there is one: how to open it, and
    * where the PWA finds it (its own port on this host, or a full URL).
    */
-  port?: { open: () => Promise<void>; publicPort?: number; publicUrl?: string };
+  port?: { open: () => Promise<void>; close: () => Promise<void>; publicPort?: number; publicUrl?: string };
 }
 
 const MAX_BODY = 64 * 1024;
@@ -83,7 +83,7 @@ export function rightToken(header: string | undefined, token: string): boolean {
  * - `POST /order`: `{ "text": "…", "moduleId"?: "…" }`, something to build,
  *   or an improvement of a building. 202, or 404/409/503 with `{ "message" }`.
  * - `GET`/`PUT /buildings.json`: the studio's building tuning; the map reads it.
- * - `POST /port/open`: opens the port (starts building previews).
+ * - `POST /port/open`, `POST /port/close`: opens the port (starts building previews), or closes it.
  * - `POST /port/ticket`: `{ "path"?: "/…" }` → `{ "path": "/__pac/enter?t=…" }`, the
  *   way in to the port for this device (see port.ts).
  * - `GET /preview/enter?t=…`, `GET /preview/check`: the port's door, asked by
@@ -99,7 +99,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/ticket'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -227,6 +227,14 @@ async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, op
       if (req.method !== 'POST') return void res.writeHead(405).end();
       try {
         await port.open();
+        return void res.writeHead(202).end();
+      } catch {
+        return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"El puerto no contesta."}');
+      }
+    case '/port/close':
+      if (req.method !== 'POST') return void res.writeHead(405).end();
+      try {
+        await port.close();
         return void res.writeHead(202).end();
       } catch {
         return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"El puerto no contesta."}');

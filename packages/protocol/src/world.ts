@@ -176,8 +176,11 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, day: e.value.day };
     case 'game:notice':
       return withLog(state, e.value.message);
-    case 'game:port':
-      return { ...state, port: e.value };
+    case 'game:port': {
+      if (e.value.state !== 'closed') return { ...state, port: e.value };
+      const { port: _closed, ...rest } = state;
+      return rest;
+    }
   }
 }
 

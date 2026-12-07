@@ -12,8 +12,14 @@ Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md`
 - **Hito 3, en parte.** Hecho: «solo en mi máquina» (el repo desnudo) y el repo de origen opcional (GitHub, GitLab): un hook copia `main` en cada push, sin forzar, con un token de un solo repo; las tarjetas enlazan a sus commits. Falta: abrirlo desde el juego como el puerto de GitHub, con sus comprobaciones (repo vacío, sin secretos, permisos del token), y mover la copia al bridge (hoy el token está en el contenedor del agente). «Traer una copia» sale de MVP1.
 - **Hito 6, en parte.** Emparejar por QR (`scripts/pair.ts`), probado con un móvil. Falta el aviso en el juego del nivel de acceso. Tailscale sale de MVP1 (ver «Más adelante»); su perfil del compose se queda, sin probar.
 - **Hito 9, en parte.** `LICENSE` (MIT). Falta: cámara, README de instalación en inglés, vídeo.
-- **Pendiente, en este orden:** cerrar el puerto desde el juego y dibujarlo en el mapa (sin barcos aún); mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
+- **Puerto cerrable y en el mapa, hecho.** «Cerrar el puerto» en su tarjeta (el supervisor para el servidor y borra la versión; el mundo olvida el puerto). En el mapa: torre de vigía en la costa y su velero; tocarlo abre la tarjeta.
+- **Pendiente, en este orden:** mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
+
+## Preguntas abiertas (para hablar)
+
+- **El puerto en el mapa, sin ver:** torre de vigía en la casilla de la costa y un velero (en el muelle con la versión lista, mar adentro mientras se construye, escorado si falla). Tamaños y posiciones a ojo; si la casilla de la costa es colina o bosque, la torre puede quedar hundida o tapada.
+- **Pases del puerto:** cerrar y volver a abrir el puerto no invalida las cookies de los móviles que ya entraron (se derivan del token de emparejamiento). ¿Bien así, o cerrar debe echar a todos?
 
 ## Objetivo
 

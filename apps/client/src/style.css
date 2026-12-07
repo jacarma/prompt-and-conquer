@@ -46,6 +46,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .changes { margin: 0; padding: 0; list-style: none; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
 .changes code { color: #ffcf7a; margin-right: 6px; }
 .card a { color: var(--sel); font-size: 13px; }
+.textlink { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--sel); font: 13px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
 .card .scroll { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; touch-action: pan-y; }
 
 .mark { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border: 0; background: transparent; padding: 0; cursor: pointer; pointer-events: auto; display: flex; align-items: center; justify-content: center; }

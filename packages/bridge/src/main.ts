@@ -131,6 +131,7 @@ const preview = env['PAC_PREVIEW_URL']
         p.state === 'ready' ? `El puerto: versión nueva lista${short}`
         : p.state === 'failed' ? `El puerto: la versión${short} no arranca: ${p.error ?? 'error'}`
         : p.state === 'unsupported' && was?.state !== 'unsupported' ? `El puerto no sabe qué enseñar: ${p.error ?? ''}`
+        : p.state === 'closed' ? 'El puerto, cerrado'
         : undefined;
       publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
       // A building whose version doesn't run isn't really standing: its agent can fix it.
@@ -146,6 +147,7 @@ const server = createBridgeServer({
   hosts,
   ...(preview ? { port: {
     open: preview.open,
+    close: preview.close,
     ...(env['PAC_PREVIEW_PUBLIC_URL'] ? { publicUrl: env['PAC_PREVIEW_PUBLIC_URL'] } : { publicPort: Number(env['PAC_PREVIEW_PORT'] ?? 8081) }),
   } } : {}),
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),

@@ -43,10 +43,11 @@ export function redeem(secret: string, t: string, now = Date.now()): string | un
   return typeof v.p === 'string' && v.p.startsWith('/') && !v.p.startsWith('//') ? v.p : '/';
 }
 
-/** The supervisor's status → the port as the game knows it. `undefined` while closed. */
+/** The supervisor's status → the port as the game knows it (`off` is `closed`). `undefined` if it isn't a status. */
 export function readPort(v: unknown): Port | undefined {
   const s = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
   const state = s['state'];
+  if (state === 'off') return { state: 'closed' };
   if (state !== 'building' && state !== 'ready' && state !== 'failed' && state !== 'unsupported') return undefined;
   const p: Port = { state };
   if (typeof s['sha'] === 'string') p.sha = s['sha'];
@@ -56,10 +57,10 @@ export function readPort(v: unknown): Port | undefined {
   return p;
 }
 
-/** Polls the supervisor; `on` gets the port whenever it changes (and whether it was just opened). */
-export function watchPort(url: string, on: (p: Port) => void, opts: { every?: number; fetch?: typeof fetch; last?: Port } = {}): { open(): Promise<void>; stop(): void } {
+/** Polls the supervisor; `on` gets the port whenever it changes. A port never opened counts as closed. */
+export function watchPort(url: string, on: (p: Port) => void, opts: { every?: number; fetch?: typeof fetch; last?: Port } = {}): { open(): Promise<void>; close(): Promise<void>; stop(): void } {
   const get = opts.fetch ?? fetch;
-  let last = opts.last ? JSON.stringify(opts.last) : '';
+  let last = JSON.stringify(opts.last ?? { state: 'closed' });
   let stopped = false;
   const tick = async () => {
     try {
@@ -79,6 +80,10 @@ export function watchPort(url: string, on: (p: Port) => void, opts: { every?: nu
   return {
     async open() {
       const r = await get(`${url}/enable`, { method: 'POST', signal: AbortSignal.timeout(5_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    },
+    async close() {
+      const r = await get(`${url}/disable`, { method: 'POST', signal: AbortSignal.timeout(5_000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     },
     stop() { stopped = true; },

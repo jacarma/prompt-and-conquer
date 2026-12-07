@@ -148,6 +148,12 @@ async function main() {
     if (card.isOpen()) card.close();
     portCard.toggle();
   });
+  world.onPickPort = () => {
+    closeSheet();
+    modCard.close();
+    if (card.isOpen()) card.close();
+    if (!portCard.isOpen()) portCard.toggle();
+  };
 
   $('load').style.display = 'none';
   world.sync(store.get());

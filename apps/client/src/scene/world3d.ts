@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Agent, Module, WorldState } from '@pac/protocol';
+import type { Agent, Module, Port, WorldState } from '@pac/protocol';
 import type { ModelName, Models } from './models.ts';
 import { loadedPieces, preloadPieces } from './models.ts';
 import { blueprint, modelsOf, seedOf } from './buildings.ts';
@@ -35,6 +35,20 @@ function moduleStack(m: Module): ModelName[] {
   }
 }
 const FLOOR_H = 0.5;
+const PORT_MODELS = ['pirate/tower-watch', 'watercraft/boat-sail-a'];
+const WATER_Y = 0.06;
+
+/** Scales a piece so its largest side is `size`, its base at y = 0. */
+function fit(o: THREE.Object3D, size: number): THREE.Object3D {
+  const box = new THREE.Box3().setFromObject(o);
+  const v = box.getSize(new THREE.Vector3());
+  const k = size / Math.max(v.x, v.y, v.z);
+  o.scale.setScalar(k);
+  const g = new THREE.Group();
+  o.position.y = -box.min.y * k;
+  g.add(o);
+  return g;
+}
 
 /**
  * A unit. At a building site it works: it hops between points around the
@@ -83,6 +97,9 @@ export class World3D {
   onFrame: (info: FrameInfo) => void = () => {};
   /** Called when the player taps a building. */
   onPick: (moduleId: string) => void = () => {};
+  /** The port was tapped. */
+  onPickPort: () => void = () => {};
+  private port: { sig: string; obj: THREE.Object3D } | undefined;
   private raycaster = new THREE.Raycaster();
   /** Called after each render, to place HTML overlays. */
   onProject: (project: (p: THREE.Vector3) => { x: number; y: number }) => void = () => {};
@@ -168,6 +185,7 @@ export class World3D {
       const work = site && !asking ? this.layout.rel(site.tile.x, site.tile.z, (GROUND_Y + top!) / 2) : undefined;
       this.syncAgent(a, work, top);
     }
+    this.syncPort(state.port);
     this.wake();
   }
 
@@ -199,6 +217,40 @@ export class World3D {
     this.tuning = t;
     this.tuningSig = String(seedOf(JSON.stringify(t)));
     if (this.lastState) this.sync(this.lastState);
+  }
+
+  /**
+   * The port on the coast, once it is open: a watchtower, and its boat. The
+   * boat waits at the quay with the version that is up, sails out while a new
+   * one is built, and lists to one side when the last one didn't run.
+   */
+  private syncPort(p: Port | undefined): void {
+    const sig = p?.state ?? '';
+    if (this.port?.sig === sig) return;
+    const pieces = p ? loadedPieces(PORT_MODELS) : undefined;
+    if (p && !pieces) return this.load(PORT_MODELS);
+    if (this.port) {
+      this.scene.remove(this.port.obj);
+      this.port = undefined;
+      this.shadowsDirty = true;
+    }
+    if (!p || !pieces) return;
+    const { harbor } = this.layout.map;
+    const obj = new THREE.Group();
+    obj.userData['port'] = true;
+    const tower = fit(pieces.get(PORT_MODELS[0]!)!.clone(true), 1.1);
+    tower.position.copy(this.layout.abs(harbor.x, harbor.z, GROUND_Y));
+    obj.add(tower);
+    if (p.state !== 'unsupported') {
+      const boat = fit(pieces.get(PORT_MODELS[1]!)!.clone(true), 0.8);
+      boat.position.copy(this.layout.abs(harbor.x + (p.state === 'building' ? 3.5 : 1.2), harbor.z + 0.3, WATER_Y - 0.02));
+      boat.rotation.y = p.state === 'building' ? -Math.PI / 2 : Math.PI / 2;
+      if (p.state === 'failed') boat.rotation.z = 0.35;
+      obj.add(boat);
+    }
+    this.scene.add(obj);
+    this.port = { sig, obj };
+    this.shadowsDirty = true;
   }
 
   /** Loads a building's pieces, then redraws: buildings are worth waiting for, the map isn't. */
@@ -332,10 +384,11 @@ export class World3D {
   /** Which building is under a screen point, if any. */
   private pick(x: number, y: number): void {
     this.raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
-    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj), true)[0];
+    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj).concat(this.port ? [this.port.obj] : []), true)[0];
     let o: THREE.Object3D | null = hit?.object ?? null;
-    while (o && o.userData['moduleId'] === undefined) o = o.parent;
-    if (o) this.onPick(o.userData['moduleId'] as string);
+    while (o && o.userData['moduleId'] === undefined && !o.userData['port']) o = o.parent;
+    if (o?.userData['port']) this.onPickPort();
+    else if (o) this.onPick(o.userData['moduleId'] as string);
   }
 
   private bindControls(): void {

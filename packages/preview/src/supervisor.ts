@@ -15,7 +15,7 @@ import type { Plan } from './detect.ts';
  * it in: the last good version keeps serving until the new one works.
  *
  *   :3000  the product (what the player visits, through Caddy)
- *   :9000  GET /status (for the bridge), POST /enable (open the port)
+ *   :9000  GET /status (for the bridge), POST /enable and /disable (open and close the port)
  *
  * It runs agent-written code (install scripts, builds, servers): only ever
  * inside its sandbox container, with no secrets and egress through the proxy.
@@ -50,6 +50,8 @@ const note = (line: string) => {
   log.splice(0, Math.max(0, log.length - 200));
 };
 const setStatus = (s: Omit<Status, 'log' | 'shownSha'>) => {
+  // Closed while a build was running: it doesn't reopen the port.
+  if (!enabled && s.state !== 'off') return;
   status = { ...s, log: log.slice(-30), ...(live ? { shownSha: live.sha } : {}) };
   console.log(`[preview] ${s.state}${s.sha ? ` ${s.sha.slice(0, 7)}` : ''}${s.error ? `: ${s.error}` : ''}`);
 };
@@ -194,6 +196,7 @@ async function serveStatic(root: string, req: IncomingMessage, res: ServerRespon
 
 const app = createServer((req, res) => {
   const l = live;
+  if (!enabled) return page(res, 503, 'El puerto está cerrado', 'Ábrelo desde el juego, en «Explorar».');
   if (!l) {
     const why = status.state === 'building' ? 'Se está construyendo la primera versión: vuelve en un momento.' : status.error ?? 'Todavía no hay nada que enseñar.';
     return page(res, 503, 'El puerto aún está vacío', why);
@@ -234,6 +237,21 @@ createServer((req, res) => {
       writeFileSync(enabledFile, new Date().toISOString());
       setStatus({ state: 'building' });
       void poll();
+    }
+    return void res.writeHead(204).end();
+  }
+  if (req.url === '/disable' && req.method === 'POST') {
+    if (enabled) {
+      enabled = false;
+      rmSync(enabledFile, { force: true });
+      // A build in flight sees it was overtaken, and stops its server.
+      target = undefined;
+      const old = live;
+      live = undefined;
+      if (old?.child?.pid) try { process.kill(-old.child.pid, 'SIGTERM'); } catch { /* already gone */ }
+      if (old) rmSync(old.dir, { recursive: true, force: true });
+      log.length = 0;
+      setStatus({ state: 'off' });
     }
     return void res.writeHead(204).end();
   }

@@ -150,3 +150,10 @@ test('the port: absent until opened, then its latest state', () => {
   w = reduce(w, gameEvent('game:port', { state: 'ready', sha: 'abc', kind: 'static' }));
   assert.deepEqual(w.port, { state: 'ready', sha: 'abc', kind: 'static' });
 });
+
+test('closing the port forgets it', () => {
+  let s = play([gameEvent('game:port', { state: 'ready', sha: 'abc' })]);
+  assert.equal(s.port?.state, 'ready');
+  s = play([gameEvent('game:port', { state: 'closed' })], s);
+  assert.equal(s.port, undefined);
+});

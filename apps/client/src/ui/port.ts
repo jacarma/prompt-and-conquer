@@ -8,13 +8,14 @@ import type { Backend } from '../backend.ts';
 export function createPortCard(getState: () => WorldState, port: NonNullable<Backend['port']> | undefined, toast: (msg: string) => void) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('portCard'), title = $('portTitle'), text = $('portText'), log = $<HTMLPreElement>('portLog');
-  const go = $<HTMLButtonElement>('portGo');
+  const go = $<HTMLButtonElement>('portGo'), shut = $<HTMLButtonElement>('portShut');
   const short = (p: Port) => (p.sha ? ` (${p.sha.slice(0, 7)})` : '');
 
   function render() {
     const p = getState().port;
     log.hidden = true;
     go.hidden = !port;
+    shut.hidden = !port || !p;
     if (!port) {
       title.textContent = 'Aquí no hay puerto';
       text.textContent = 'La vista previa solo existe con agentes de verdad (el juego servido por el bridge).';
@@ -70,6 +71,13 @@ export function createPortCard(getState: () => WorldState, port: NonNullable<Bac
     }
     if (w) w.location.href = r.url;
     else location.href = r.url;
+  });
+  shut.addEventListener('click', async () => {
+    if (!port) return;
+    shut.disabled = true;
+    const error = await port.close();
+    shut.disabled = false;
+    toast(error ?? 'Puerto cerrado: ya no se construye ni se sirve nada. Puedes volver a abrirlo cuando quieras.');
   });
   $('portClose').addEventListener('click', () => card.classList.remove('on'));
 

@@ -118,7 +118,7 @@ export function createOverlay(
         : p.state === 'building' ? 'PUERTO · PREPARANDO'
         : p.state === 'failed' ? 'PUERTO · AVERIADO'
         : 'PUERTO · SIN NADA QUE MOSTRAR');
-      at(port, project(layout.abs(harbor.x, harbor.z, 0.6)));
+      at(port, project(layout.abs(harbor.x, harbor.z, p ? 1.5 : 0.6)));
     }
     const gate = el('way:pass', div('tag px fog'));
     text(gate, 'PASO · SIN DEFENSAS');

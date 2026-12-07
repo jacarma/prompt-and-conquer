@@ -22,7 +22,7 @@ test('a ticket lets in once, for a minute, only where it says', () => {
 });
 
 test('the supervisor\'s status, as the game knows the port', () => {
-  assert.equal(readPort({ state: 'off', log: [] }), undefined, 'closed: no port');
+  assert.deepEqual(readPort({ state: 'off', log: [] }), { state: 'closed' });
   assert.deepEqual(readPort({ state: 'ready', sha: 'abc', kind: 'static', log: ['x'] }), { state: 'ready', sha: 'abc', kind: 'static' });
   assert.deepEqual(readPort({ state: 'failed', sha: 'abc', error: 'no arranca', log: ['a', 'b'] }), { state: 'failed', sha: 'abc', error: 'no arranca', log: ['a', 'b'] });
   assert.equal(readPort(null), undefined);
@@ -30,8 +30,8 @@ test('the supervisor\'s status, as the game knows the port', () => {
 
 test('the port\'s door: paired devices get a ticket, the ticket a cookie, the cookie in', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pac-port-'));
-  let opened = 0;
-  const server = createBridgeServer({ log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, token: 'secreto', port: { open: async () => { opened++; }, publicPort: 8081 } });
+  let opened = 0, closed = 0;
+  const server = createBridgeServer({ log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, token: 'secreto', port: { open: async () => { opened++; }, close: async () => { closed++; }, publicPort: 8081 } });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const auth = { authorization: 'Bearer secreto', 'content-type': 'application/json' };
@@ -40,6 +40,9 @@ test('the port\'s door: paired devices get a ticket, the ticket a cookie, the co
     assert.equal((await fetch(`${base}/port/open`, { method: 'POST' })).status, 401);
     assert.equal((await fetch(`${base}/port/open`, { method: 'POST', headers: auth })).status, 202);
     assert.equal(opened, 1);
+    assert.equal((await fetch(`${base}/port/close`, { method: 'POST' })).status, 401);
+    assert.equal((await fetch(`${base}/port/close`, { method: 'POST', headers: auth })).status, 202);
+    assert.equal(closed, 1);
     assert.equal((await fetch(`${base}/port/ticket`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })).status, 401);
     const { path } = (await (await fetch(`${base}/port/ticket`, { method: 'POST', headers: auth, body: JSON.stringify({ path: '/contador/' }) })).json()) as { path: string };
     assert.match(path, /^\/__pac\/enter\?t=/);
