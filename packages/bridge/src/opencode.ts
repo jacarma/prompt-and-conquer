@@ -274,7 +274,10 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
       let quiet: ReturnType<typeof setTimeout> | undefined;
       const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => abort?.abort(), 90_000); };
       try {
-        const r = await get(`${base}/event`, { headers: { ...auth, accept: 'text/event-stream' }, signal: abort.signal });
+        // A request sent while OpenCode is still starting can hang without an answer: try again.
+        const ac = abort;
+        const noAnswer = setTimeout(() => ac.abort(), 20_000);
+        const r = await get(`${base}/event`, { headers: { ...auth, accept: 'text/event-stream' }, signal: abort.signal }).finally(() => clearTimeout(noAnswer));
         if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
         status({ state: 'connected' });
         wait = 1000;
