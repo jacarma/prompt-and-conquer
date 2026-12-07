@@ -1,5 +1,7 @@
 # Prompt & Conquer
 
+*English: how to install and play is in [INSTALL.md](INSTALL.md).*
+
 Una interfaz tipo RTS (estrategia en tiempo real), pensada para el móvil, para dirigir agentes de IA que trabajan en tus proyectos reales.
 
 Cada proyecto es una partida. Empieza como tierra virgen: montañas, bosques, un río. Cada módulo que construyen los agentes (landing, auth, API…) aparece como un edificio que va creciendo. Cuando un agente necesita una decisión, sale un marcador sobre el mapa y eliges entre unas pocas opciones en segundos. Los incidentes de producción son fuegos que hay que apagar, y lo comercial es territorio por conquistar al otro lado del río.
