@@ -12,7 +12,7 @@ Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md`
 - **Hito 3, en parte.** Hecho: «solo en mi máquina» (el repo desnudo) y el repo de origen opcional (GitHub, GitLab): un hook copia `main` en cada push, sin forzar, con un token de un solo repo; las tarjetas enlazan a sus commits. Falta: abrirlo desde el juego como el puerto de GitHub, con sus comprobaciones (repo vacío, sin secretos, permisos del token), y mover la copia al bridge (hoy el token está en el contenedor del agente). «Traer una copia» sale de MVP1.
 - **Hito 6, en parte.** Emparejar por QR (`scripts/pair.ts`), probado con un móvil. Falta el aviso en el juego del nivel de acceso. Tailscale sale de MVP1 (ver «Más adelante»); su perfil del compose se queda, sin probar.
 - **Hito 9, en parte.** `LICENSE` (MIT). Falta: cámara, README de instalación en inglés, vídeo.
-- **Pendiente, en este orden:** cerrar el puerto desde el juego y dibujarlo en el mapa (sin barcos aún); mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
+- **Pendiente, en este orden:** cerrar el puerto desde el juego y dibujarlo en el mapa (sin barcos aún); mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Objetivo
@@ -29,7 +29,12 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
   1. **Esta máquina** (por defecto).
   2. **Mi Wi-Fi**, con emparejamiento por QR: lo normal para jugar con el móvil en casa. Aviso: HTTP sin cifrar; en una Wi-Fi compartida, cualquiera puede leer el token y lo que se juega.
   - Internet abierto: no. Jugar fuera de casa (Tailscale), más adelante.
-- **Los secretos solo se escriben en el ordenador** (`localhost`): la clave del proveedor y el token de GitHub nunca viajan por la Wi-Fi. Desde el móvil, el juego dice «ábrelo en el ordenador». Motivo: en una IP de la Wi-Fi no hay certificado real posible sin un dominio (Tailscale, Plex y Synology lo resuelven con uno suyo), y el jugador ya está en el ordenador para instalar.
+- **Los secretos nunca viajan en claro.** En una IP de la Wi-Fi no hay certificado real posible sin un dominio (Tailscale, Plex y Synology lo resuelven con uno suyo), así que se cifran en el navegador:
+  - al instalar, el bridge genera un par de claves X25519; la privada no sale de su volumen;
+  - **la pública va en el QR** (tras `#`, junto al token de emparejamiento): llega al móvil por la pantalla, no por la red, así que nadie en la Wi-Fi puede cambiarla;
+  - el móvil cifra cada secreto (clave del proveedor, token de GitHub) en una *sealed box* antes de mandarlo; solo el bridge la abre, y el móvil no guarda nada con que leer lo enviado;
+  - en HTTP el navegador no da `crypto.subtle`: `@noble/curves` y `@noble/ciphers` (pequeñas, auditadas, sin dependencias);
+  - protege de quien escucha la Wi-Fi, no de quien la manipula (podría servir otra página que copie el secreto antes de cifrarlo; eso solo lo arregla HTTPS). Aviso al escribir un secreto en el móvil: «en una Wi-Fi que no es tuya, mejor escríbelo en el ordenador». En el ordenador (`localhost`) no hace falta nada de esto.
 - La vista previa es **exactamente tan abierta como el juego**, con el mismo emparejamiento.
 
 ### Harness y modelos
@@ -41,7 +46,7 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 
 ### Repos
 - **Todo mundo nace local**: un repo git desnudo en un volumen, sin cuenta ni token. **Forgejo se retira.**
-- **El puerto de GitHub** (desde «Explorar», junto al puerto de pruebas): da al mundo un remoto. El juego guía al jugador para crear un repo **vacío** en GitHub y un token *fine-grained* de ese repo con solo **Contents**; los escribe en el ordenador. Desde entonces, cada commit nuevo en `main` se copia allí, sin forzar nunca. El agente no escribe workflows.
+- **El puerto de GitHub** (desde «Explorar», junto al puerto de pruebas): da al mundo un remoto. El juego guía al jugador para crear un repo **vacío** en GitHub y un token *fine-grained* de ese repo con solo **Contents**; los escribe en el móvil (cifrados, ver «Seguridad y acceso») o en el ordenador. Desde entonces, cada commit nuevo en `main` se copia allí, sin forzar nunca. El agente no escribe workflows.
   - El juego comprueba al abrirlo que el repo está vacío (o tiene la misma historia), sin otros colaboradores ni secretos, y que el token no puede más.
   - **La copia la hace el bridge**, no el contenedor del agente: el token no está nunca donde corre código del agente.
 - **Ni conectar ni traer proyectos existentes en MVP1**: que nadie conecte un repo importante creyendo que esto está listo para producción.
@@ -71,7 +76,7 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 3. **Repos:** solo local (hecho) y el puerto de GitHub, con sus comprobaciones y la copia desde el bridge; retirar Forgejo.
 4. **CI en verde como condición de terminado**, con el log de vuelta al dron: solo con el puerto de GitHub abierto; si no da tiempo, más adelante.
 5. **El puerto:** contenedor de vista previa, supervisor, «Visitar», barcos.
-6. **Acceso:** emparejamiento por QR (Wi-Fi), con su aviso; secretos solo desde el ordenador.
+6. **Acceso:** emparejamiento por QR (Wi-Fi), con su aviso; la clave pública del bridge en el QR.
 7. **Configuración y mundos:** pantalla de configuración (clave y proveedor, acceso), «Continuar» o «Nuevo mundo», llegada del barco, inglés.
 8. **Arquitecto:** misma clave con JSON limitado, andamio inmediato, clasificador opcional.
 9. **Acabado:** cámara, README de instalación, `LICENSE` (MIT), vídeo de demostración.
