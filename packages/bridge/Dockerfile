@@ -24,7 +24,7 @@ ENV NODE_ENV=production \
     PORT=8080 \
     PAC_DATA_DIR=/data \
     PAC_STATIC_DIR=/app/public
-RUN mkdir /data && chown node:node /data
+RUN mkdir /data /ctl && chown node:node /data /ctl
 VOLUME /data
 USER node
 EXPOSE 8080

@@ -65,6 +65,8 @@ services:
       - opencode-home:/home/node
       - workspace:/workspace
       - repo:/repo
+      # Which world is being played: written by the bridge, read here.
+      - ctl:/ctl:ro
     cap_drop: [NET_RAW, NET_ADMIN]
     security_opt: [no-new-privileges:true]
     networks:
@@ -83,6 +85,8 @@ services:
       HTTP_PROXY: http://proxy:3128
       NO_PROXY: localhost,127.0.0.1
       TZ: ${PAC_TZ:-Europe/Madrid}
+      # The current world's repo (a link the agent's container keeps up to date).
+      PREVIEW_REPO: /repo/current
     volumes:
       - repo:/repo:ro
       - preview-cache:/cache
@@ -108,9 +112,11 @@ services:
       # The drone on the map, and how the agent calls the player.
       PAC_UNIT: ${PAC_UNIT:-agente}
       PAC_PLAYER: ${PAC_PLAYER:-el jugador}
-      # The project: read here, pushed to by the agent from its clone.
+      # The worlds' projects (/repo/w/<world>): read here, pushed to by the agent from its clone.
       PAC_REPO_DIR: /repo
-      PAC_REPO_URL: /workspace, con origin en /repo
+      PAC_REPO_URL: el directorio actual, con origin en /repo/w/<mundo>
+      # Where the current world is written for the agent's container.
+      PAC_CTL_DIR: /ctl
       # Where people see the commits (links in the building's card), if it has a home.
       PAC_UPSTREAM_URL: ${PAC_UPSTREAM_URL:-}
       # The port: its status (inside), and the port it is published on.
@@ -139,6 +145,7 @@ services:
       # Event log, orders, sessions, pairing token, studio tuning.
       - bridge-data:/data
       - repo:/repo:ro
+      - ctl:/ctl
     networks:
       agents: {}
       control:
@@ -202,6 +209,7 @@ networks:
     internal: true
 
 volumes:
+  ctl:
   bridge-data:
   opencode-home:
   workspace:

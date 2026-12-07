@@ -1,5 +1,5 @@
 import './style.css';
-import { authHeaders, bridgeBackend, chooseBackend, pairing, simulatorBackend } from './backend.ts';
+import { authHeaders, bridgeBackend, chooseBackend, fetchWorlds, pairing, simulatorBackend } from './backend.ts';
 import type { BridgeStatus } from './backend.ts';
 import { createStore } from './store.ts';
 import { loadModels } from './scene/models.ts';
@@ -8,12 +8,13 @@ import { createOverlay } from './ui/overlay.ts';
 import { createDecisionCard } from './ui/decisions.ts';
 import { createModuleCard } from './ui/module.ts';
 import { createPortCard } from './ui/port.ts';
+import { createWorldsCard } from './ui/worlds.ts';
 import { readTuning } from './scene/tuning.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 
-const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live' | 'unpaired'>, string> = {
+const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live' | 'unpaired' | 'world-changed'>, string> = {
   connected: 'Conectado con los agentes.',
   disconnected: 'Sin conexión con el bridge. Reintentando…',
   'answer-failed': 'La respuesta no llegó al bridge. Vuelve a intentarlo.',
@@ -47,19 +48,26 @@ async function main() {
   // On load the bridge replays its whole history (old errors included): only
   // what happens after that is news worth a toast, a buzz or a popup.
   let live = false;
-  const backend = (await chooseBackend(params.get('backend'), base)) === 'bridge'
+  const kind = await chooseBackend(params.get('backend'), base);
+  // The world being played: its name, and its map.
+  const worldList = kind === 'bridge' ? await fetchWorlds(base) : undefined;
+  const here = worldList?.worlds.find((w) => w.id === worldList.current);
+  if (here) $('project').textContent = `[${here.name.toUpperCase()}]`;
+  let followWorld = () => location.reload();
+  const backend = kind === 'bridge'
     ? bridgeBackend(base, (s) => {
       if (s === 'live') live = true;
       else if (s === 'unpaired') { pairing.forget(); $('pairCard').classList.add('on'); }
+      else if (s === 'world-changed') followWorld();
       else toast(BRIDGE_STATUS[s]);
-    })
+    }, here ? { world: here.id } : {})
     // ?speed=4 plays the simulated scenario four times faster.
     : (live = true, simulatorBackend({ speed: Number(params.get('speed')) || 1 }));
   const store = createStore(backend);
   // Construir: say what you want; the agent takes it from there.
   const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
   const closeSheet = () => sheet.classList.remove('on');
-  const world = new World3D(models);
+  const world = new World3D(models, here ? { seed: here.seed } : {});
   const card = createDecisionCard(store.get, (id, choice, text) => {
     store.decide(id, choice, text);
     toast('Orden enviada.');
@@ -139,6 +147,18 @@ async function main() {
     closeSheet();
     toast(improving ? 'Mejora encargada. El agente te preguntará lo que necesite.' : 'Encargo enviado. El agente te preguntará lo que necesite.');
   });
+  // Mundos: tap the project's name.
+  if (backend.worlds) {
+    const worldsCard = createWorldsCard(backend.worlds, toast);
+    followWorld = () => worldsCard.followed();
+    $('project').addEventListener('click', () => {
+      closeSheet();
+      modCard.close();
+      if (card.isOpen()) card.close();
+      portCard.close();
+      void worldsCard.open();
+    });
+  }
   // Explorar: the port, where the product built so far can be seen.
   const portCard = createPortCard(store.get, backend.port, toast);
   store.subscribe(() => portCard.sync());

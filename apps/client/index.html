@@ -16,7 +16,7 @@
   </div>
 
   <header class="hud">
-    <div><b class="px" id="project">[NUEVO PROYECTO]</b><small id="day">Día 1</small></div>
+    <div><button class="px project" id="project" type="button" aria-label="Mundos">[NUEVO PROYECTO]</button><small id="day">Día 1</small></div>
     <div class="res">
       <span><i class="dot gold"></i><span id="budget">0,00 €</span></span>
       <span><i class="dot blue"></i><span id="agents">0 agentes</span></span>
@@ -64,6 +64,18 @@
     <div class="row">
       <button class="ghost" id="portClose" type="button">Cerrar</button>
       <button class="go" id="portGo" type="button"></button>
+    </div>
+  </section>
+  <section class="card" id="worldsCard" aria-label="Mundos">
+    <div class="k px">MUNDOS</div>
+    <h2>Tus mundos</h2>
+    <ul class="worlds" id="worldsList"></ul>
+    <p class="rh">Un mundo nuevo</p>
+    <input class="txt" id="worldName" maxlength="40" placeholder="Nombre (si quieres)" autocomplete="off">
+    <p class="risk">Empieza vacío: un proyecto nuevo, con su repo, su agente y su mapa. Los demás mundos se quedan como están, para volver cuando quieras.</p>
+    <div class="row">
+      <button class="ghost" id="worldsClose" type="button">Cerrar</button>
+      <button class="go" id="worldNew" type="button">Fundarlo y viajar</button>
     </div>
   </section>
   <section class="card" id="orderSheet" aria-label="Encargo nuevo">

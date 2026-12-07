@@ -148,10 +148,20 @@ async function build(sha: string): Promise<void> {
   }
 }
 
+/** Stops serving the version that is up, and forgets it. */
+function dropLive(): void {
+  const old = live;
+  live = undefined;
+  if (old?.child?.pid) try { process.kill(-old.child.pid, 'SIGTERM'); } catch { /* already gone */ }
+  if (old) rmSync(old.dir, { recursive: true, force: true });
+}
+
 async function poll(): Promise<void> {
   if (!enabled) return;
   const sha = await git(['rev-parse', '--verify', '--quiet', 'refs/heads/main']).catch(() => '');
   if (!sha) {
+    // Another world, still empty: what was up belonged to the one before.
+    if (live) { target = undefined; dropLive(); }
     if (status.state !== 'unsupported') setStatus({ state: 'unsupported', error: 'El proyecto todavía no tiene nada en main' });
     return;
   }
@@ -246,10 +256,7 @@ createServer((req, res) => {
       rmSync(enabledFile, { force: true });
       // A build in flight sees it was overtaken, and stops its server.
       target = undefined;
-      const old = live;
-      live = undefined;
-      if (old?.child?.pid) try { process.kill(-old.child.pid, 'SIGTERM'); } catch { /* already gone */ }
-      if (old) rmSync(old.dir, { recursive: true, force: true });
+      dropLive();
       log.length = 0;
       setStatus({ state: 'off' });
     }

@@ -11,6 +11,7 @@ import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect, modelArchitect } from './architect.ts';
 import { watchPort } from './port.ts';
+import { WORLD_ID, addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import { gameEvent, isGameEvent } from '@pac/protocol';
 import type { Port } from '@pac/protocol';
 
@@ -26,7 +27,15 @@ const port = Number(env['PORT'] ?? 8080);
 // The drone on the map. One for now: orders go to it, one at a time.
 const unit = env['PAC_UNIT'] || 'agente';
 
-const log = new EventLog(join(dataDir, 'events.jsonl'));
+// The world being played: its history, orders and sessions live in its own folder.
+const ctlDir = env['PAC_CTL_DIR'] || undefined;
+const worlds = openWorlds(dataDir);
+saveWorlds(dataDir, worlds, ctlDir);
+const world = worlds.worlds.find((w) => w.id === worlds.current)!;
+const worldData = worldDir(dataDir, world.id);
+console.log(`[bridge] mundo: ${world.name} (${world.id})`);
+
+const log = new EventLog(join(worldData, 'events.jsonl'));
 
 /**
  * The pairing token: PAC_TOKEN, or one made on first start and kept with the
@@ -50,12 +59,14 @@ const translator = new Translator();
 const publish = (events: ReturnType<Translator['event']>) => { for (const e of events) log.append(e); };
 
 // The project repo: a bare repo the agent pushes to, read here (read-only). How a building is known to be built.
-const repo: Repo | undefined = env['PAC_REPO_DIR'] ? localRepo(env['PAC_REPO_DIR'], env['PAC_REPO_URL'] || env['PAC_REPO_DIR'], webOf(env['PAC_UPSTREAM_URL'])) : undefined;
+// PAC_REPO_DIR holds one per world (w/<id>), made by the agent's container.
+const repoDir = env['PAC_REPO_DIR'] ? join(env['PAC_REPO_DIR'], 'w', world.id) : undefined;
+const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] || repoDir, webOf(env['PAC_UPSTREAM_URL'])) : undefined;
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
   ...(env['PAC_MODEL'] ? { model: env['PAC_MODEL'] } : {}),
-  file: join(dataDir, 'opencode.json'),
+  file: join(worldData, 'opencode.json'),
   defaultUnit: unit,
 });
 
@@ -68,7 +79,7 @@ const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
     : keywordArchitect;
 console.log(`[bridge] arquitecto: ${architect.name}`);
 const orders = new Orders({
-  translator, architect, file: join(dataDir, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
+  translator, architect, file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
   // The architect answers after the building has started: its looks arrive then.
   later: (step) => apply(step),
 });
@@ -157,6 +168,20 @@ const server = createBridgeServer({
     for (const c of calls) call(c);
     for (const a of local) applyLater(orders.answer(a));
   },
+  worlds: {
+    current: world,
+    list: () => worlds.worlds,
+    create: (name) => {
+      const w = addWorld(worlds, name);
+      enterWorld(w.id);
+      return w;
+    },
+    enter: (id) => {
+      if (!WORLD_ID.test(id) || !worlds.worlds.some((w) => w.id === id)) return false;
+      enterWorld(id);
+      return true;
+    },
+  },
   onOrder: (text, moduleId) => {
     if (!connected) return { ok: false, status: 503, message: `Sin conexión con ${harness.name}.` };
     const r = orders.create(unit, text, moduleId);
@@ -174,6 +199,18 @@ server.listen(port, host, () => {
   const pub = (env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
   console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}`);
 });
+
+/**
+ * Moves to another world: saved, the agent's container told (it restarts its
+ * agent there), and this bridge exits for Docker to start it again in it.
+ * The wait gives the agent time to leave the old world first.
+ */
+function enterWorld(id: string): void {
+  worlds.current = id;
+  saveWorlds(dataDir, worlds, ctlDir);
+  console.log(`[bridge] cambio de mundo: ${id}; reiniciando`);
+  setTimeout(shutdown, 3_000);
+}
 
 const shutdown = () => {
   harness.stop();

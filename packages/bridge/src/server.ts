@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import type { ResumeInput } from '@pac/protocol';
 import type { EventLog } from './log.ts';
 import { isPass, pass, redeem, ticket } from './port.ts';
+import type { World } from './worlds.ts';
 
 export interface ServerOptions {
   log: EventLog;
@@ -31,6 +32,16 @@ export interface ServerOptions {
    * where the PWA finds it (its own port on this host, or a full URL).
    */
   port?: { open: () => Promise<void>; close: () => Promise<void>; publicPort?: number; publicUrl?: string };
+  /**
+   * The worlds: the current one, the others, and how to create one or move
+   * to another (the bridge restarts into it). Without it, `/worlds` is 404.
+   */
+  worlds?: {
+    current: World;
+    list: () => World[];
+    create: (name: string) => World;
+    enter: (id: string) => boolean;
+  };
 }
 
 const MAX_BODY = 64 * 1024;
@@ -99,7 +110,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -107,6 +118,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
+    if (url.pathname.startsWith('/worlds') && opts.worlds) return void worldsRoute(req, res, url, opts.worlds);
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
@@ -119,6 +131,11 @@ export function createBridgeServer(opts: ServerOptions): Server {
 }
 
 function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, url: URL): void {
+  // A client still showing another world: its copy is of another log. It reloads.
+  const seen = url.searchParams.get('world');
+  if (seen && opts.worlds && seen !== opts.worlds.current.id) {
+    return void res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ world: opts.worlds.current.id }));
+  }
   // Last-Event-ID or ?since=: where the client's copy ends.
   const last = Number(req.headers['last-event-id'] ?? url.searchParams.get('since'));
   const from = Number.isInteger(last) && last > 0 ? last : 0;
@@ -147,6 +164,32 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
  * the POST. The token and the Host check do the rest. Answers the error
  * itself and returns undefined on failure.
  */
+/**
+ * - `GET /worlds` → `{ current, worlds: [{ id, name, seed, created }] }`.
+ * - `POST /worlds` `{ "name"?: "…" }`: a new world, entered at once.
+ * - `POST /worlds/enter` `{ "id": "mundo-2" }`: moves to that world.
+ * Entering answers 202 and then the bridge restarts into the world.
+ */
+async function worldsRoute(req: IncomingMessage, res: ServerResponse, url: URL, w: NonNullable<ServerOptions['worlds']>): Promise<void> {
+  const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+  if (url.pathname === '/worlds' && req.method === 'GET') return void json(200, { current: w.current.id, worlds: w.list() });
+  if (url.pathname === '/worlds') {
+    const body = await jsonBody(req, res);
+    if (body === undefined) return;
+    const name = (body as { name?: unknown } | null)?.name;
+    const world = w.create(typeof name === 'string' ? name : '');
+    return void json(202, { world });
+  }
+  if (url.pathname === '/worlds/enter') {
+    const body = await jsonBody(req, res);
+    if (body === undefined) return;
+    const id = (body as { id?: unknown } | null)?.id;
+    if (typeof id !== 'string' || !w.enter(id)) return void json(404, { message: 'Ese mundo no existe.' });
+    return void json(202, { id });
+  }
+  res.writeHead(404).end();
+}
+
 async function jsonBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   if (req.method !== 'POST') return void res.writeHead(405).end();
   if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return void res.writeHead(415).end();

@@ -9,7 +9,7 @@ RUN apt-get update \
  && npm cache clean --force
 # The repo (bare, what the bridge reads) and the agent's clone of it are
 # volumes; created here so they start out owned by the agent's user.
-RUN mkdir -p /repo /workspace && chown node:node /repo /workspace
+RUN mkdir -p /repo /workspace /ctl && chown node:node /repo /workspace /ctl
 COPY --chmod=755 start.sh /usr/local/bin/pac-start
 COPY --chmod=755 post-receive /usr/local/share/pac/post-receive
 USER node

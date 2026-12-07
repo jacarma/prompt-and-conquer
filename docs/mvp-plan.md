@@ -13,13 +13,21 @@ Estado a 7 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md`
 - **Hito 6, en parte.** Emparejar por QR (`scripts/pair.ts`), probado con un móvil. Falta el aviso en el juego del nivel de acceso. Tailscale sale de MVP1 (ver «Más adelante»); su perfil del compose se queda, sin probar.
 - **Hito 9, en parte.** `LICENSE` (MIT). Falta: cámara, README de instalación en inglés, vídeo.
 - **Puerto cerrable y en el mapa, hecho.** «Cerrar el puerto» en su tarjeta (el supervisor para el servidor y borra la versión; el mundo olvida el puerto). En el mapa: torre de vigía en la costa y su velero; tocarlo abre la tarjeta.
-- **Pendiente, en este orden:** mundos («Continuar» o «Nuevo mundo»); el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
+- **Mundos, hecho.** Cada mundo con su repo (`/repo/w/<id>`), el clon del agente (`/workspace/<id>`), su historia, encargos y sesiones (`/data/worlds/<id>`) y su mapa (semilla propia). El bridge escribe el mundo actual en un volumen que el agente solo lee (`/ctl/world`); el contenedor del agente lo sigue y reinicia OpenCode allí; el puerto sirve `/repo/current`. Cambiar de mundo reinicia el bridge y el juego recarga (en todos los dispositivos). Lo de antes es «Mundo 1», con su historia y su mapa. Se entra tocando el nombre del proyecto, arriba.
+- **Pendiente, en este orden:** el puerto de GitHub, con la copia desde el bridge y los secretos cifrados en el navegador; configuración e inglés; acabado. El hito 4 (CI), si da tiempo.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Preguntas abiertas (para hablar)
 
 - **El puerto en el mapa, sin ver:** torre de vigía en la casilla de la costa y un velero (en el muelle con la versión lista, mar adentro mientras se construye, escorado si falla). Tamaños y posiciones a ojo; si la casilla de la costa es colina o bosque, la torre puede quedar hundida o tapada.
 - **Pases del puerto:** cerrar y volver a abrir el puerto no invalida las cookies de los móviles que ya entraron (se derivan del token de emparejamiento). ¿Bien así, o cerrar debe echar a todos?
+
+- **Mundos sin pantalla de inicio:** al abrir, el juego entra en el mundo actual; los mundos están tras el nombre del proyecto, arriba («Continuar» es no hacer nada). ¿Basta, o quieres una pantalla de inicio con «Continuar / Nuevo mundo»?
+- **El puerto es uno para todos los mundos:** si está abierto, al cambiar de mundo enseña el del mundo nuevo (o nada, si está vacío). ¿Bien, o cada mundo con su puerto abierto o cerrado?
+- **Cambiar de mundo con un encargo a medias:** el agente se para; al volver a ese mundo, el encargo sale como «no llegó» (reintentar o descartar). ¿Avisar antes de viajar si hay obras en marcha?
+- **El repo de origen de `.env`** (`PAC_UPSTREAM_URL`) solo se aplica a «Mundo 1» hasta que esté el puerto de GitHub, que será por mundo.
+- **Tu `.env` tiene `PAC_UNIT=agent:main:main`** (de OpenClaw): el dron se llama así. ¿Lo quito para que sea «agente»?
+- **Copia de seguridad** de los volumenes antes de migrar a mundos: `~/pac-backups/2026-12-07/` (repo, workspace, bridge-data). Borrarla cuando veas que todo está bien.
 
 ## Objetivo
 

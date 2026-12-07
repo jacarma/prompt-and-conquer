@@ -33,7 +33,7 @@ El jugador pide algo; aparece la obra y el dron va a ella. El agente pregunta ha
 
 ## Estado y reinicios
 
-`EventLog` guarda cada evento publicado en `$PAC_DATA_DIR/events.jsonl`. Un cliente que se conecta recibe el registro entero y reconstruye el mismo mundo con `reduce()`. Si se reconecta, `?since=` le manda solo lo que le falta.
+`EventLog` guarda cada evento publicado en `$PAC_DATA_DIR/worlds/<mundo>/events.jsonl` (cada mundo, su historia: ver `worlds.ts`). Un cliente que se conecta recibe el registro entero y reconstruye el mismo mundo con `reduce()`. Si se reconecta, `?since=` le manda solo lo que le falta.
 
 Tras un reinicio, el traductor empieza vacío: `closeStaleRuns()` cierra las decisiones que quedaron abiertas en el registro, y la lista de pendientes de OpenCode levanta otra vez las que siguen abiertas. Qué sesión es de qué dron, y qué turnos se esperaban, se guarda en `opencode.json`.
 
@@ -46,9 +46,10 @@ Tras un reinicio, el traductor empieza vacío: `closeStaleRuns()` cierra las dec
 | `PAC_MODEL` | el del servidor | `proveedor/modelo`, p. ej. `deepseek/deepseek-flash` |
 | `PAC_UNIT` | `agente` | El dron del mapa |
 | `PAC_PLAYER` | `el jugador` | Cómo llama el agente al jugador en sus mensajes |
-| `PAC_REPO_DIR` | | El repo del proyecto (desnudo), para saber que algo se ha construido |
+| `PAC_REPO_DIR` | | Los repos de los mundos (desnudos, `w/<mundo>`), para saber que algo se ha construido |
 | `PAC_REPO_URL` | `PAC_REPO_DIR` | Cómo lo ve el agente, para sus mensajes |
-| `PAC_DATA_DIR` | `./data` | Registro de eventos, encargos, sesiones, token |
+| `PAC_DATA_DIR` | `./data` | Mundos (cada uno con su registro de eventos, encargos y sesiones), token, ajuste del estudio |
+| `PAC_CTL_DIR` | | Dónde dejar el mundo actual para el contenedor del agente (`world`) |
 | `PAC_STATIC_DIR` | | La PWA compilada; sin ella solo se sirve la API |
 | `PORT` | `8080` | |
 | `HOST` | todas | Dirección en la que escucha la API (en el sandbox, la de `pac-control`) |
