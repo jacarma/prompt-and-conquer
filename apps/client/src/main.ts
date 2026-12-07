@@ -9,6 +9,7 @@ import { createDecisionCard } from './ui/decisions.ts';
 import { createModuleCard } from './ui/module.ts';
 import { createPortCard } from './ui/port.ts';
 import { createWorldsCard } from './ui/worlds.ts';
+import { createSettingsCard } from './ui/settings.ts';
 import { readTuning } from './scene/tuning.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -147,6 +148,23 @@ async function main() {
     closeSheet();
     toast(improving ? 'Mejora encargada. El agente te preguntará lo que necesite.' : 'Encargo enviado. El agente te preguntará lo que necesite.');
   });
+  // Ajustes: the gear. On a first start without any provider key, it opens by itself.
+  const gear = $('bSettings');
+  if (backend.settings) {
+    const setCard = createSettingsCard(backend.settings, toast);
+    gear.addEventListener('click', () => {
+      closeSheet();
+      modCard.close();
+      if (card.isOpen()) card.close();
+      void setCard.open();
+    });
+    void setCard.ready().then((ok) => {
+      if (ok === false) {
+        toast('Falta la clave del modelo: sin ella, el agente no puede trabajar.');
+        void setCard.open();
+      }
+    });
+  } else gear.hidden = true;
   // Mundos: tap the project's name.
   if (backend.worlds) {
     const worldsCard = createWorldsCard(backend.worlds, toast);

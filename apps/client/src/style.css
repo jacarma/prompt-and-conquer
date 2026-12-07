@@ -17,6 +17,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .hud { position: fixed; left: 12px; right: 12px; top: var(--top); padding: 9px 12px; background: var(--panel); border-radius: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; z-index: 5; }
 .hud b { font-size: 13px; }
 .hud .project { display: block; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; }
+.gear { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
+#setCard select.txt, #setCard .txt { margin-bottom: 6px; }
+#setCard { max-height: 80vh; overflow-y: auto; }
 .ghsteps { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
 .ghsteps li { margin-bottom: 6px; }
 #ghCard .txt { margin-bottom: 8px; }

@@ -10,6 +10,7 @@ import { localRepo } from './git.ts';
 import { githubPort } from './github.ts';
 import type { GithubPort } from './github.ts';
 import { sealKey } from './seal.ts';
+import { readSettings, saveSettings } from './settings.ts';
 import { Orders } from './orders.ts';
 import type { Repo, Step } from './orders.ts';
 import { classifierArchitect, keywordArchitect, modelArchitect } from './architect.ts';
@@ -67,10 +68,13 @@ const repoDir = env['PAC_REPO_DIR'] ? join(env['PAC_REPO_DIR'], 'w', world.id) :
 let github: GithubPort | undefined;
 let githubWeb: string | undefined;
 const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] || repoDir, () => githubWeb) : undefined;
+// The setup card's choices (model, language): the game's, not a world's.
+const settingsFile = join(dataDir, 'settings.json');
+let settings = readSettings(settingsFile);
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
-  ...(env['PAC_MODEL'] ? { model: env['PAC_MODEL'] } : {}),
+  model: () => settings.model ?? (env['PAC_MODEL'] || undefined),
   file: join(worldData, 'opencode.json'),
   defaultUnit: unit,
 });
@@ -195,6 +199,13 @@ const server = createBridgeServer({
     for (const a of local) applyLater(orders.answer(a));
   },
   ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
+  ...(harness.providers && harness.setKey ? { settings: {
+    get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es' }),
+    providers: () => harness.providers!(),
+    set: (s) => { settings = { ...settings, ...s }; saveSettings(settingsFile, settings); },
+    setKey: (provider, key) => harness.setKey!(provider, key),
+    seal,
+  } } : {}),
   worlds: {
     current: world,
     list: () => worlds.worlds,

@@ -17,8 +17,10 @@ export interface OpenCodeOptions {
   /** OPENCODE_SERVER_PASSWORD, if the server has one (HTTP basic auth). */
   password?: string;
   username?: string;
-  /** `provider/model`, e.g. deepseek/deepseek-flash. Without it, the server's default. */
-  model?: string;
+  /** `provider/model`, e.g. deepseek/deepseek-flash, or where to read it each time. Without it, the server's default. */
+  model?: string | (() => string | undefined);
+  /** The providers offered to the player (their API domains must be in the proxy's allowlist). */
+  offered?: readonly string[];
   /** JSON file for the unit → session map. */
   file?: string;
   /** Where questions and approvals of unknown sessions land. */
@@ -95,8 +97,12 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
   const auth: Record<string, string> = o.password
     ? { authorization: `Basic ${Buffer.from(`${o.username ?? 'opencode'}:${o.password}`).toString('base64')}` }
     : {};
-  const slash = o.model?.indexOf('/') ?? -1;
-  const model = o.model && slash > 0 ? { providerID: o.model.slice(0, slash), modelID: o.model.slice(slash + 1) } : undefined;
+  /** The model to use now, as OpenCode wants it. */
+  const modelNow = (): { providerID: string; modelID: string } | undefined => {
+    const m = typeof o.model === 'function' ? o.model() : o.model;
+    const slash = m?.indexOf('/') ?? -1;
+    return m && slash > 0 ? { providerID: m.slice(0, slash), modelID: m.slice(slash + 1) } : undefined;
+  };
   const defaultUnit = o.defaultUnit ?? 'agente';
 
   // unit → its current session; session → unit (its own and its subagents').
@@ -338,6 +344,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           awaiting.add(c.unit);
           sentAt.set(c.unit, Date.now());
           save();
+          const model = modelNow();
           await api('POST', `/session/${session}/prompt_async`, { ...(model ? { model } : {}), parts: [{ type: 'text', text: c.text }] }, 120_000).catch((e: unknown) => {
             awaiting.delete(c.unit);
             save();
@@ -363,6 +370,27 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           return;
       }
     },
+    async providers() {
+      const p = obj(await api('GET', '/provider'));
+      const connected = new Set((Array.isArray(p?.['connected']) ? p['connected'] : []).filter((x): x is string => typeof x === 'string'));
+      const defaults = obj(p?.['default']) ?? {};
+      const all = (Array.isArray(p?.['all']) ? p['all'] : []).map(obj).filter((x): x is Json => !!x);
+      return (o.offered ?? ['deepseek', 'anthropic', 'openai', 'openrouter']).flatMap((id) => {
+        const x = all.find((a) => a['id'] === id);
+        if (!x) return [];
+        const models = Object.values(obj(x['models']) ?? {}).map(obj).filter((m): m is Json => !!m)
+          .filter((m) => obj(m['capabilities'])?.['toolcall'] === true && m['status'] !== 'deprecated')
+          .map((m) => ({ id: `${id}/${str(m['id']) ?? ''}`, name: str(m['name']) ?? str(m['id']) ?? '', date: str(m['release_date']) ?? '' }))
+          // Newest first; a long catalog (OpenRouter) is cut to what fits a list on a phone.
+          .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60)
+          .map(({ id: mid, name }) => ({ id: mid, name }));
+        const suggested = str(defaults[id]);
+        return [{ id, name: str(x['name']) ?? id, connected: connected.has(id), models, ...(suggested ? { suggested: `${id}/${suggested}` } : {}) }];
+      });
+    },
+    async setKey(provider, key) {
+      await api('PUT', `/auth/${encodeURIComponent(provider)}`, { type: 'api', key });
+    },
     async choose(prompt, schema) {
       // Every tool off but the one that returns the JSON: structured output is a tool in OpenCode.
       const ids = await api('GET', '/experimental/tool/ids').catch(() => []);
@@ -371,6 +399,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
       const id = str(s?.['id']);
       if (!id) throw new Error('OpenCode no devolvió la sesión');
       try {
+        const model = modelNow();
         const r = obj(await api('POST', `/session/${id}/message`, {
           ...(model ? { model } : {}),
           tools,

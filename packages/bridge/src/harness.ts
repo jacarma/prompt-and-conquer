@@ -77,5 +77,20 @@ export interface Harness {
    * `schema` (no tools, no project): how the architect picks a building's looks.
    */
   choose?(prompt: string, schema: object): Promise<unknown>;
+  /** The model providers it can use (the ones the game offers), with their models and whether they have a key. */
+  providers?(): Promise<ProviderInfo[]>;
+  /** Gives it the key for a provider. */
+  setKey?(provider: string, key: string): Promise<void>;
   stop(): void;
+}
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  /** It has a key (or a login). */
+  connected: boolean;
+  /** Models that can use tools (an agent needs them), `provider/model` ids. */
+  models: { id: string; name: string }[];
+  /** The provider's suggested model, if it has one. */
+  suggested?: string;
 }

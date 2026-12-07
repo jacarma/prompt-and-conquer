@@ -17,6 +17,7 @@
 
   <header class="hud">
     <div><button class="px project" id="project" type="button" aria-label="Mundos">[NUEVO PROYECTO]</button><small id="day">Día 1</small></div>
+    <button class="gear" id="bSettings" type="button" aria-label="Ajustes">⚙</button>
     <div class="res">
       <span><i class="dot gold"></i><span id="budget">0,00 €</span></span>
       <span><i class="dot blue"></i><span id="agents">0 agentes</span></span>
@@ -71,6 +72,25 @@
     <div class="row">
       <button class="ghost" id="portClose" type="button">Cerrar</button>
       <button class="go" id="portGo" type="button"></button>
+    </div>
+  </section>
+  <section class="card" id="setCard" aria-label="Ajustes">
+    <div class="k px">AJUSTES</div>
+    <h2>El juego</h2>
+    <p class="rh">Idioma</p>
+    <select class="txt" id="setLang"><option value="es">Español</option><option value="en">English</option></select>
+    <p class="rh">Proveedor del modelo</p>
+    <select class="txt" id="setProvider"></select>
+    <p class="risk" id="setProviderState"></p>
+    <input class="txt" id="setKey" type="password" placeholder="Clave de API (si quieres cambiarla)" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="risk" id="setKeyNote"></p>
+    <p class="rh">Modelo</p>
+    <select class="txt" id="setModel"></select>
+    <p class="rh">Acceso</p>
+    <p class="risk" id="setAccess"></p>
+    <div class="row">
+      <button class="ghost" id="setClose" type="button">Cerrar</button>
+      <button class="go" id="setGo" type="button">Guardar</button>
     </div>
   </section>
   <section class="card" id="ghCard" aria-label="Puerto de GitHub">

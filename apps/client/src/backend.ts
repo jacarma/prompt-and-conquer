@@ -28,6 +28,12 @@ export interface Backend {
     open(url: string, token: string): Promise<string | undefined>;
     close(): Promise<string | undefined>;
   };
+  /** The setup card's data, if this backend has it. */
+  settings?: {
+    get(): Promise<SettingsInfo | { error: string }>;
+    /** Saves the model and language; a key, sealed for the bridge (or plain, on this machine). An error message, or undefined. */
+    save(s: { model?: string; lang?: 'es' | 'en'; key?: { provider: string; key: string } }): Promise<string | undefined>;
+  };
   /** The worlds, if this backend has them. */
   worlds?: {
     list(): Promise<WorldList | undefined>;
@@ -43,6 +49,9 @@ export type BackendKind = 'sim' | 'bridge';
 
 /** Whether this page was opened on the bridge's own machine (nothing travels over the network). */
 export const onThisMachine = (host = location.hostname): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+
+export interface ProviderInfo { id: string; name: string; connected: boolean; models: { id: string; name: string }[]; suggested?: string }
+export interface SettingsInfo { model?: string; lang?: 'es' | 'en'; providers: ProviderInfo[] }
 
 export interface WorldInfo { id: string; name: string; seed: number; created: string }
 export interface WorldList { current: string; worlds: WorldInfo[] }
@@ -197,6 +206,36 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
           return { url: origin + way };
         } catch {
           return { error: 'No se pudo entrar en el puerto.' };
+        }
+      },
+    },
+    settings: {
+      async get() {
+        try {
+          const r = await fetch(new URL('settings', base), { headers: authHeaders(), cache: 'no-store' });
+          if (r.status === 401) onStatus('unpaired');
+          const b = (await r.json().catch(() => null)) as (SettingsInfo & { message?: string }) | null;
+          return r.ok && b ? b : { error: b?.message ?? 'No se pudieron leer los ajustes.' };
+        } catch {
+          return { error: 'No se pudo hablar con el bridge.' };
+        }
+      },
+      async save({ key, ...rest }) {
+        let body: Record<string, unknown> = rest;
+        if (key) {
+          const sealKey = pairing.sealKey();
+          if (sealKey) body = { ...rest, key: { provider: key.provider, sealed: seal(sealKey, key.key) } };
+          else if (onThisMachine()) body = { ...rest, key: { provider: key.provider, token: key.key } };
+          else return 'Este dispositivo se emparejó sin la clave para cifrar: vuelve a escanear el QR del juego.';
+        }
+        try {
+          const r = await fetch(new URL('settings', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+          if (r.status === 401) onStatus('unpaired');
+          if (r.ok) return undefined;
+          const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
+          return typeof b?.message === 'string' ? b.message : `El bridge contestó ${r.status}.`;
+        } catch {
+          return 'No se pudo hablar con el bridge.';
         }
       },
     },

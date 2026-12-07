@@ -8,6 +8,9 @@ import type { EventLog } from './log.ts';
 import { isPass, pass, redeem, ticket } from './port.ts';
 import type { World } from './worlds.ts';
 import type { SealKey } from './seal.ts';
+import type { ProviderInfo } from './harness.ts';
+import type { Lang } from './settings.ts';
+import { isLang } from './settings.ts';
 
 export interface ServerOptions {
   log: EventLog;
@@ -42,6 +45,17 @@ export interface ServerOptions {
    * plain from this machine only), or close it. Without it, `/github/*` is 404.
    */
   github?: { open: (url: string, token: string) => Promise<string | undefined>; close: () => void; seal: SealKey };
+  /**
+   * The setup card: model, language and provider keys (sealed with `seal`, or
+   * plain from this machine only). Without it, `/settings` is 404.
+   */
+  settings?: {
+    get: () => { model?: string; lang?: Lang };
+    providers: () => Promise<ProviderInfo[]>;
+    set: (s: { model?: string; lang?: Lang }) => void;
+    setKey: (provider: string, key: string) => Promise<void>;
+    seal: SealKey;
+  };
   worlds?: {
     current: World;
     list: () => World[];
@@ -116,7 +130,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter', '/github/open', '/github/close'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter', '/github/open', '/github/close', '/settings'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -124,6 +138,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname === '/resume') return void resume(req, res, opts);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
+    if (url.pathname === '/settings' && opts.settings) return void settingsRoute(req, res, opts.settings);
     if (url.pathname.startsWith('/github/') && opts.github) return void githubRoute(req, res, url, opts.github);
     if (url.pathname.startsWith('/worlds') && opts.worlds) return void worldsRoute(req, res, url, opts.worlds);
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
@@ -175,6 +190,43 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
 export function fromThisMachine(host: string | undefined): boolean {
   const h = (host ?? '').replace(/:\d+$/, '').toLowerCase();
   return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+}
+
+/**
+ * - `GET /settings` → `{ model, lang, providers: [{ id, name, connected, models, suggested }] }`.
+ * - `POST /settings` `{ "model"?, "lang"?, "key"?: { "provider", "sealed" | "token" } }`:
+ *   the key is checked to be for an offered provider, the model to be one of theirs.
+ */
+async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonNullable<ServerOptions['settings']>): Promise<void> {
+  const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+  if (req.method === 'GET') {
+    const providers = await st.providers().catch(() => undefined);
+    if (!providers) return void json(503, { message: 'El agente no contesta: espera a que arranque.' });
+    return void json(200, { ...st.get(), providers });
+  }
+  const body = await jsonBody(req, res);
+  if (body === undefined) return;
+  const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown; key?: unknown };
+  if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: 'Idioma desconocido.' });
+  const providers = b.model !== undefined || b.key !== undefined ? await st.providers().catch(() => undefined) : [];
+  if (!providers) return void json(503, { message: 'El agente no contesta: espera a que arranque.' });
+  if (b.model !== undefined && !(typeof b.model === 'string' && providers.some((p) => p.models.some((m) => m.id === b.model)))) {
+    return void json(400, { message: 'Ese modelo no está entre los que se ofrecen.' });
+  }
+  if (b.key !== undefined) {
+    const k = (typeof b.key === 'object' && b.key !== null ? b.key : {}) as { provider?: unknown; sealed?: unknown; token?: unknown };
+    if (typeof k.provider !== 'string' || !providers.some((p) => p.id === k.provider)) return void json(400, { message: 'Proveedor desconocido.' });
+    const key = k.sealed !== undefined ? st.seal.open(k.sealed) : fromThisMachine(req.headers.host) && typeof k.token === 'string' ? k.token : undefined;
+    if (key === undefined) return void json(400, { message: k.sealed !== undefined ? 'No se pudo abrir la clave cifrada: vuelve a emparejar este dispositivo con el QR.' : 'Desde otro dispositivo, la clave tiene que ir cifrada: vuelve a emparejarlo con el QR.' });
+    if (!/^[\x21-\x7e]{8,400}$/.test(key.trim())) return void json(400, { message: 'Eso no parece una clave de API.' });
+    try {
+      await st.setKey(k.provider, key.trim());
+    } catch {
+      return void json(502, { message: 'El agente no aceptó la clave.' });
+    }
+  }
+  st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}) });
+  return void json(200, st.get());
 }
 
 /**
