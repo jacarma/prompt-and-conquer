@@ -216,6 +216,8 @@ if (repoDir) {
 const lastPort = log.since().filter((e) => isGameEvent(e) && e.name === 'game:port').at(-1) as { value: Port } | undefined;
 const preview = env['PAC_PREVIEW_URL']
   ? watchPort(env['PAC_PREVIEW_URL'], (p) => {
+      // The preview serves whichever world is current: until the player opens the port here, what it says isn't this world's.
+      if (!portOwned) return;
       const was = lastPortState;
       lastPortState = p;
       const short = p.sha ? ` (${p.sha.slice(0, 7)})` : '';
@@ -231,6 +233,8 @@ const preview = env['PAC_PREVIEW_URL']
     }, lastPort ? { last: lastPort.value } : {})
   : undefined;
 let lastPortState: Port | undefined = lastPort?.value;
+/** Whether this world has a port: it was opened here at some point, or the player opens it now. */
+let portOwned = log.since().some((e) => isGameEvent(e) && e.name === 'game:port' && (e.value as Port).state !== 'closed');
 // Each world has its own port: open only if this world left it open (the
 // preview container serves whichever world is current, and remembers nothing per world).
 if (preview) {
@@ -260,7 +264,7 @@ const server = createBridgeServer({
   token,
   hosts,
   ...(preview ? { port: {
-    open: preview.open,
+    open: () => { portOwned = true; return preview.open(); },
     close: preview.close,
     ...(env['PAC_PREVIEW_PUBLIC_URL'] ? { publicUrl: env['PAC_PREVIEW_PUBLIC_URL'] } : { publicPort: Number(env['PAC_PREVIEW_PORT'] ?? 8081) }),
   } } : {}),
