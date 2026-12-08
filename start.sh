@@ -64,7 +64,7 @@ check() {
     say "  ✗ $1: no tiene modelos." "  ✗ $1: no models."
     return 1
   fi
-  say "  Probando $model…" "  Trying $model…"
+  say "  Probando ${model}…" "  Trying ${model}…"
   out=$(docker compose run --rm -T -e 'OPENCODE_CONFIG_CONTENT={"tools":{"*":false}}' --entrypoint sh signin \
     -c "timeout 60 opencode run -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
