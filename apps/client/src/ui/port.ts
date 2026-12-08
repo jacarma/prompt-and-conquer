@@ -72,7 +72,8 @@ export function createPortCard(
   }
 
   /** One port's card. */
-  function portCard(kind: PortKind, name: string, info: Info, actions: HTMLElement[]): HTMLElement {
+  /** `built`: it has been opened at some point, so it stands on the map (⌖ goes there). */
+  function portCard(kind: PortKind, name: string, info: Info, actions: HTMLElement[], built: boolean): HTMLElement {
     const c = node('div', `pcard${info.open ? '' : ' shut'}`);
     const head = node('div', 'phead');
     const names = node('div', 'pname');
@@ -84,7 +85,8 @@ export function createPortCard(
     const goThere = button('icon', '⌖', () => { close(); onAction(kind, false); });
     goThere.setAttribute('aria-label', t('Ir al puerto'));
     goThere.disabled = false;
-    head.append(names, goThere);
+    head.append(names);
+    if (built) head.append(goThere);
     c.append(head, node('h2', '', info.title), node('p', 'risk', info.text));
     if (info.log) c.append(node('pre', 'log', info.log.join('\n')));
     if (actions.length) {
@@ -117,7 +119,7 @@ export function createPortCard(
     const cards: HTMLElement[] = [];
     if (!only || only === 'preview') {
       if (!port) {
-        cards.push(portCard('preview', t('Puerto preview'), { open: false, tone: 'off', badge: '', title: t('Aquí no hay puerto'), text: t('La vista previa solo existe con agentes de verdad (el juego servido por el bridge).') }, []));
+        cards.push(portCard('preview', t('Puerto preview'), { open: false, tone: 'off', badge: '', title: t('Aquí no hay puerto'), text: t('La vista previa solo existe con agentes de verdad (el juego servido por el bridge).') }, [], false));
       } else {
         const info = previewInfo(s.port);
         const actions = !info.open
@@ -134,7 +136,7 @@ export function createPortCard(
             ...closing('preview', t('Cerrar el puerto'), () => port.close(), t('Puerto cerrado: ya no se construye ni se sirve nada. Puedes volver a abrirlo cuando quieras.')),
             ...(confirming === 'preview' || s.port?.state === 'unsupported' ? [] : [button('go', t('Visitar'), () => void visit())]),
           ];
-        cards.push(portCard('preview', t('Puerto preview'), info, actions));
+        cards.push(portCard('preview', t('Puerto preview'), info, actions, !!s.port));
       }
     }
     if (github && (!only || only === 'github')) {
@@ -143,7 +145,7 @@ export function createPortCard(
       const actions: HTMLElement[] = !info.open
         ? [button('go', t('Abrir el puerto de GitHub'), openGithub)]
         : closing('github', t('Cerrar el puerto de GitHub'), () => github.close(), t('Puerto de GitHub cerrado: el juego olvida el token. El repo de GitHub se queda como está.'));
-      const c = portCard('github', t('Puerto GitHub'), info, actions);
+      const c = portCard('github', t('Puerto GitHub'), info, actions, !!s.remote);
       if (web && info.open) {
         const a = node('a', '', t('Ver el repo en GitHub'));
         a.href = web;
