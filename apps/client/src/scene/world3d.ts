@@ -12,6 +12,8 @@ import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
 const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
+/** Vertical field of view: narrow, so the perspective adds depth without bending the map much. */
+const FOV = 30;
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
 const ZOOM_MIN = 1.2, ZOOM_MAX = 14; // close enough to read an emblem on a phone
@@ -154,12 +156,14 @@ const TAP_PX = 8; // a pointer that moved less than this is a tap, not a drag
 export class World3D {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  private cam = new THREE.PerspectiveCamera(FOV, 1, 0.5, 400);
   private target: THREE.Vector3;
   private sun: THREE.DirectionalLight;
   readonly layout: Layout;
+  /** Half the width of the map seen at the target, in world units: what pinching changes. */
   private zoom = 4.6;
-  private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)).multiplyScalar(30);
+  /** From the target towards the camera (unit length; the distance follows the zoom). */
+  private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT));
   private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
   private lastState: WorldState | null = null;
   private tuning: Tuning = emptyTuning();
@@ -567,8 +571,11 @@ export class World3D {
   private resize(): void {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
-    Object.assign(this.cam, { left: -this.zoom, right: this.zoom, top: this.zoom * h / w, bottom: -this.zoom * h / w });
-    this.cam.position.copy(this.target).add(this.offset);
+    // As far as it takes to see `zoom` to each side of the target.
+    const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const dist = this.zoom / (tan * (w / h));
+    Object.assign(this.cam, { aspect: w / h, near: Math.max(0.5, dist - 60), far: dist + 120 });
+    this.cam.position.copy(this.target).addScaledVector(this.offset, dist);
     this.cam.lookAt(this.target);
     this.cam.updateProjectionMatrix();
     this.followSun(w, h);
@@ -581,7 +588,8 @@ export class World3D {
     sun.position.copy(this.target).add(SUN_OFFSET);
     sun.target.position.copy(this.target);
     sun.target.updateMatrixWorld();
-    const ext = Math.max(this.zoom, (this.zoom * h / w) / Math.sin(TILT)) + 3;
+    // In perspective the top of the screen reaches further than the target's row: a larger box.
+    const ext = Math.max(this.zoom, (this.zoom * h / w) / Math.sin(TILT)) * 1.6 + 3;
     Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 60 });
     sun.shadow.camera.updateProjectionMatrix();
     this.shadowsDirty = true;

@@ -37,8 +37,6 @@ Estado a 8 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-
 - **Puerto de GitHub sin probar de verdad:** necesito que crees un repo vacío y un token (yo no los manejo). Probado contra repos locales y la API con un token falso.
 - **Colaboradores y secretos del repo:** con un token de solo «Contents» no se pueden leer, así que no se comprueban; se comprueba que el token no pueda más. Basta con pedir un repo nuevo.
 - **Hay que volver a escanear el QR** en el móvil para que reciba la clave de cifrado (sin ella, el token solo se puede escribir en el ordenador).
-- **Tu `.env` tiene `PAC_UNIT=agent:main:main`** (de OpenClaw): el dron se llama así. ¿Lo quito para que sea «agente»?
-- **Copia de seguridad** de los volumenes antes de migrar a mundos: `~/pac-backups/2026-12-07/` (repo, workspace, bridge-data). Borrarla cuando veas que todo está bien.
 
 ## Objetivo
 
