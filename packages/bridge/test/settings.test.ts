@@ -7,23 +7,17 @@ import type { AddressInfo } from 'node:net';
 import { request } from 'node:http';
 import { EventLog } from '../src/log.ts';
 import { createBridgeServer } from '../src/server.ts';
-import { sealKey } from '../src/seal.ts';
 import { readSettings, saveSettings } from '../src/settings.ts';
-import { seal } from '../../../apps/client/src/seal.ts';
 
-test('the setup card: model among the offered, keys sealed from other devices', async () => {
+test('the settings card: the model among the offered providers\' and the language', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pac-settings-'));
-  const key = sealKey(join(dir, 'seal.json'));
   let s: { model?: string; lang?: 'es' | 'en' } = {};
-  const keys: [string, string][] = [];
   const server = createBridgeServer({
     log: new EventLog(join(dir, 'e.jsonl')), onResume: () => {}, token: 't',
     settings: {
       get: () => s,
       providers: async () => [{ id: 'deepseek', name: 'DeepSeek', connected: false, models: [{ id: 'deepseek/deepseek-flash', name: 'Flash' }] }],
       set: (x) => { s = { ...s, ...x }; },
-      setKey: async (p, k) => { keys.push([p, k]); },
-      seal: key,
     },
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -42,12 +36,9 @@ test('the setup card: model among the offered, keys sealed from other devices', 
     assert.equal((await post({ lang: 'fr' })).status, 400);
     assert.equal((await post({ model: 'deepseek/deepseek-flash', lang: 'en' })).status, 200);
     assert.deepEqual(s, { model: 'deepseek/deepseek-flash', lang: 'en' });
-    // From the phone (its Wi-Fi address): plain keys are refused, sealed ones go through.
-    assert.equal((await post({ key: { provider: 'deepseek', token: 'sk-1234567890' } }, '192.168.0.9:8080')).status, 400);
-    assert.equal((await post({ key: { provider: 'deepseek', sealed: seal(key.publicKey, 'sk-sellada-123') } }, '192.168.0.9:8080')).status, 200);
-    assert.equal((await post({ key: { provider: 'otro', token: 'sk-1234567890' } })).status, 400);
+    // Keys aren't given here any more: start.sh signs providers in.
     assert.equal((await post({ key: { provider: 'deepseek', token: 'sk-1234567890' } })).status, 200);
-    assert.deepEqual(keys, [['deepseek', 'sk-sellada-123'], ['deepseek', 'sk-1234567890']]);
+    assert.deepEqual(s, { model: 'deepseek/deepseek-flash', lang: 'en' }, 'a key in the body changes nothing');
   } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));

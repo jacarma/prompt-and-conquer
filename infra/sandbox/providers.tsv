@@ -1,0 +1,17 @@
+# The model providers start.sh offers, and the domains each one needs while
+# the agent works (its API, and where a subscription renews its session).
+# Signing in goes straight to the internet (the `signin` service), so its
+# domains don't need to be here. Tab-separated:
+# id (OpenCode's)	sign-in method (empty: OpenCode asks)	label (es)	label (en)	domains
+opencode		OpenCode Zen (clave, pago por uso)	OpenCode Zen (key, pay as you go)	opencode.ai
+opencode-go		OpenCode Go (suscripción de OpenCode)	OpenCode Go (OpenCode's subscription)	opencode.ai
+openai	ChatGPT Pro/Plus (headless)	ChatGPT Plus/Pro (suscripción)	ChatGPT Plus/Pro (subscription)	chatgpt.com auth.openai.com api.openai.com
+github-copilot		GitHub Copilot (suscripción; el agente podrá llegar a GitHub)	GitHub Copilot (subscription; the agent will be able to reach GitHub)	api.githubcopilot.com api.github.com github.com
+deepseek		DeepSeek (clave)	DeepSeek (key)	api.deepseek.com
+anthropic		Anthropic (clave de API; nunca Pro/Max)	Anthropic (API key; never Pro/Max)	api.anthropic.com
+openai	Manually enter API Key	OpenAI (clave)	OpenAI (key)	api.openai.com
+openrouter		OpenRouter (clave; da acceso a muchos modelos)	OpenRouter (key; many models behind it)	openrouter.ai
+moonshotai		Kimi / Moonshot (clave)	Kimi / Moonshot (key)	api.moonshot.ai
+zai-coding-plan		GLM / Z.AI Coding Plan (suscripción)	GLM / Z.AI Coding Plan (subscription)	api.z.ai
+alibaba-coding-plan		Qwen / Alibaba Coding Plan (suscripción)	Qwen / Alibaba Coding Plan (subscription)	coding-intl.dashscope.aliyuncs.com
+minimax-coding-plan		MiniMax Token Plan (suscripción)	MiniMax Token Plan (subscription)	api.minimax.io

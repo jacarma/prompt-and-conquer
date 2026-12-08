@@ -27,6 +27,8 @@ services:
     volumes:
       - ./squid/squid.conf:/etc/squid/squid.conf:ro
       - ./squid/allowlist.txt:/etc/squid/allowlist.txt:ro
+      # The signed-in providers' domains, written by start.sh (not in git).
+      - ./squid/allowlist.active.txt:/etc/squid/allowlist.active.txt:ro
       - squid-logs:/var/log/squid
     networks:
       agents: {}
@@ -66,6 +68,21 @@ services:
     networks:
       agents: {}
 
+  # Signing in to a model provider (start.sh --provider): OpenCode's own
+  # sign-in, keys or subscriptions, straight to the internet. Only while the
+  # agent is stopped; it sees nothing but OpenCode's settings (no project).
+  signin:
+    build: ./opencode
+    profiles: [signin]
+    entrypoint: ["opencode"]
+    command: ["auth", "login"]
+    volumes:
+      - opencode-home:/home/node
+    cap_drop: [NET_RAW, NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    networks:
+      egress: {}
+
   # The port: builds and serves the project's latest main. Agent-written
   # code: as boxed in as the agent, with no secrets.
   preview:
@@ -101,8 +118,10 @@ services:
       HOST: 172.31.0.10
       OPENCODE_URL: http://opencode:4096
       OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD:-}
-      # provider/model, as OpenCode names them.
-      PAC_MODEL: ${PAC_MODEL:-deepseek/deepseek-flash}
+      # provider/model, as OpenCode names them (the game's ⚙ can change it).
+      PAC_MODEL: ${PAC_MODEL:-}
+      # The providers signed in with start.sh: the only ones the game offers.
+      PAC_PROVIDERS: ${PAC_PROVIDERS:-}
       # The drone on the map, and how the agent calls the player.
       PAC_UNIT: ${PAC_UNIT:-agente}
       PAC_PLAYER: ${PAC_PLAYER:-el jugador}

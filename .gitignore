@@ -6,3 +6,4 @@ dist/
 .env
 .env.*
 !.env.example
+infra/sandbox/squid/allowlist.active.txt

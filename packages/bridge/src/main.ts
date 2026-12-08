@@ -79,6 +79,8 @@ const harness = openCodeHarness({
   model: () => settings.model ?? (env['PAC_MODEL'] || undefined),
   file: join(worldData, 'opencode.json'),
   defaultUnit: unit,
+  // The providers signed in with start.sh --provider: the game offers only these.
+  offered: (env['PAC_PROVIDERS'] ?? '').split(/[\s,]+/).filter(Boolean),
 });
 
 // How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one), the
@@ -118,6 +120,14 @@ let connected = false;
 const onStatus = (s: HarnessStatus) => {
   const line = s.state === 'connected' ? tr('Conectado con {harness}', { harness: harness.name }) : tr('Sin conexión con {harness}', { harness: harness.name });
   connected = s.state === 'connected';
+  // No model chosen yet: the first signed-in provider's suggestion (⚙ changes it).
+  if (connected && !settings.model && !env['PAC_MODEL'] && harness.providers) {
+    void harness.providers().then((ps) => {
+      const p = ps.find((x) => x.connected && x.models.length);
+      const m = p?.suggested && p.models.some((x) => x.id === p.suggested) ? p.suggested : p?.models[0]?.id;
+      if (m && !settings.model) { settings = { ...settings, model: m }; saveSettings(settingsFile, settings); console.log(`[bridge] modelo: ${m}`); }
+    }).catch(() => {});
+  }
   console.log(`[bridge] ${line}${s.state === 'disconnected' ? ` (${s.reason})` : ''}`);
   // Only transitions reach the game log, not every reconnect attempt.
   if (line === lastStatus) return;
@@ -134,6 +144,10 @@ harness.start({
       setTimeout(() => {
         if (harness.idle(unit) && orders.active(unit) && !orders.active(unit)!.decision) apply(orders.undelivered(unit));
       }, 10_000);
+    }
+    // A subscription whose session couldn't be renewed, or a key that stopped working: the player signs in again.
+    if (e.type === 'turn_end' && e.error && /\b401\b|unauthori[sz]ed|invalid[ _-]?(api[ _-]?)?(key|token)|expired|authentication/i.test(e.error)) {
+      publish([gameEvent('game:notice', { message: tr('El proveedor del modelo no acepta la sesión o la clave: en el ordenador, vuelve a iniciarla con ./start.sh --provider') })]);
     }
     if (e.type === 'turn_end') {
       applyLater(orders.turnEnded({ unit: e.unit, state: e.state, ...(e.text !== undefined ? { text: e.text } : {}), ...(e.error ? { error: e.error } : {}) }));
@@ -209,12 +223,10 @@ const server = createBridgeServer({
     for (const a of local) applyLater(orders.answer(a));
   },
   ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
-  ...(harness.providers && harness.setKey ? { settings: {
+  ...(harness.providers ? { settings: {
     get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es' }),
     providers: () => harness.providers!(),
     set: (s) => { settings = { ...settings, ...s }; saveSettings(settingsFile, settings); setBridgeLang(settings.lang ?? 'es'); },
-    setKey: (provider, key) => harness.setKey!(provider, key),
-    seal,
   } } : {}),
   worlds: {
     current: world,

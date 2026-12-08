@@ -47,15 +47,13 @@ export interface ServerOptions {
    */
   github?: { open: (url: string, token: string) => Promise<string | undefined>; close: () => void; seal: SealKey };
   /**
-   * The setup card: model, language and provider keys (sealed with `seal`, or
-   * plain from this machine only). Without it, `/settings` is 404.
+   * The settings card: the model (among the signed-in providers') and the
+   * language. Providers are signed in with start.sh, not here. Without it, `/settings` is 404.
    */
   settings?: {
     get: () => { model?: string; lang?: Lang };
     providers: () => Promise<ProviderInfo[]>;
     set: (s: { model?: string; lang?: Lang }) => void;
-    setKey: (provider: string, key: string) => Promise<void>;
-    seal: SealKey;
   };
   worlds?: {
     current: World;
@@ -195,8 +193,7 @@ export function fromThisMachine(host: string | undefined): boolean {
 
 /**
  * - `GET /settings` → `{ model, lang, providers: [{ id, name, connected, models, suggested }] }`.
- * - `POST /settings` `{ "model"?, "lang"?, "key"?: { "provider", "sealed" | "token" } }`:
- *   the key is checked to be for an offered provider, the model to be one of theirs.
+ * - `POST /settings` `{ "model"?, "lang"? }`: the model must be one of the offered providers'.
  */
 async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonNullable<ServerOptions['settings']>): Promise<void> {
   const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
@@ -207,24 +204,12 @@ async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonN
   }
   const body = await jsonBody(req, res);
   if (body === undefined) return;
-  const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown; key?: unknown };
+  const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown };
   if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: tr('Idioma desconocido.') });
-  const providers = b.model !== undefined || b.key !== undefined ? await st.providers().catch(() => undefined) : [];
+  const providers = b.model !== undefined ? await st.providers().catch(() => undefined) : [];
   if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
   if (b.model !== undefined && !(typeof b.model === 'string' && providers.some((p) => p.models.some((m) => m.id === b.model)))) {
     return void json(400, { message: tr('Ese modelo no está entre los que se ofrecen.') });
-  }
-  if (b.key !== undefined) {
-    const k = (typeof b.key === 'object' && b.key !== null ? b.key : {}) as { provider?: unknown; sealed?: unknown; token?: unknown };
-    if (typeof k.provider !== 'string' || !providers.some((p) => p.id === k.provider)) return void json(400, { message: tr('Proveedor desconocido.') });
-    const key = k.sealed !== undefined ? st.seal.open(k.sealed) : fromThisMachine(req.headers.host) && typeof k.token === 'string' ? k.token : undefined;
-    if (key === undefined) return void json(400, { message: k.sealed !== undefined ? tr('No se pudo abrir la clave cifrada: vuelve a emparejar este dispositivo con el QR.') : tr('Desde otro dispositivo, la clave tiene que ir cifrada: vuelve a emparejarlo con el QR.') });
-    if (!/^[\x21-\x7e]{8,400}$/.test(key.trim())) return void json(400, { message: tr('Eso no parece una clave de API.') });
-    try {
-      await st.setKey(k.provider, key.trim());
-    } catch {
-      return void json(502, { message: tr('El agente no aceptó la clave.') });
-    }
   }
   st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}) });
   return void json(200, st.get());

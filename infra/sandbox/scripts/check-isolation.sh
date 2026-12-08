@@ -1,6 +1,6 @@
 #!/bin/sh
 # Probes the sandbox from a throwaway container on pac-agents, as an agent would.
-# Run with the stack up: ./scripts/check-isolation.sh [lan-ip-to-probe]
+# Run with the stack up, from infra/sandbox: ./scripts/check-isolation.sh [lan-ip-to-probe]
 set -u
 
 LAN_IP="${1:-192.168.1.1}"
@@ -20,9 +20,14 @@ expect_blocked() {
   if probe "$2"; then echo "FALLO $1"; failures=$((failures + 1)); else echo "ok    $1"; fi
 }
 
-expect_ok      "proxy -> api.anthropic.com" "curl -sS -m 10 -o /dev/null -x $PROXY https://api.anthropic.com/"
 expect_ok      "proxy -> models.opencode.ai" "curl -sS -m 10 -o /dev/null -x $PROXY https://models.opencode.ai/"
-expect_ok      "proxy -> api.deepseek.com"  "curl -sS -m 10 -o /dev/null -x $PROXY https://api.deepseek.com/"
+# The signed-in providers' domains (start.sh --provider) are open; the others, closed.
+for d in $(cat squid/allowlist.active.txt 2>/dev/null); do
+  expect_ok    "proxy -> $d (proveedor con sesión)" "curl -sS -m 10 -o /dev/null -x $PROXY https://$d/"
+done
+for d in api.anthropic.com api.openai.com openrouter.ai api.deepseek.com; do
+  grep -qx "$d" squid/allowlist.active.txt 2>/dev/null || expect_blocked "proxy -> $d (sin sesión)" "curl -sS -m 10 -o /dev/null -x $PROXY https://$d/"
+done
 expect_ok      "OpenCode responde (y pide contraseña)" "test \"\$(curl -sS -m 10 -o /dev/null -w '%{http_code}' http://opencode:4096/config)\" = 401"
 expect_blocked "salida directa a internet"  "curl -sS -m 5 -o /dev/null https://example.com/"
 expect_blocked "proxy -> dominio fuera de la lista" "curl -sS -m 10 -o /dev/null -x $PROXY https://example.com/"

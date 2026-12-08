@@ -4,8 +4,9 @@
 #   ./start.sh            start, and open the game here, already paired
 #   ./start.sh --phone    also open to your home Wi-Fi, with a QR for the phone
 #   ./start.sh --local    only this computer again
+#   ./start.sh --provider sign in to model providers (keys or subscriptions)
 #
-# Needs Docker. Everything runs in containers; the model key is given in the game.
+# Needs Docker. Everything runs in containers.
 set -e
 cd "$(dirname "$0")/infra/sandbox"
 
@@ -31,10 +32,79 @@ if [ ! -f .env ]; then
   sed -i.bak "s/^OPENCODE_SERVER_PASSWORD=.*/OPENCODE_SERVER_PASSWORD=$pw/" .env && rm -f .env.bak
 fi
 
-set_bind() { sed -i.bak "s/^PAC_BIND=.*/PAC_BIND=$1/" .env && rm -f .env.bak; }
+set_env() {
+  if grep -q "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak; else printf '%s=%s\n' "$1" "$2" >> .env; fi
+}
+set_bind() { set_env PAC_BIND "$1"; }
+
+# --- Model providers -------------------------------------------------------
+# Signing in runs in its own container (`signin`), straight to the internet,
+# with the agent stopped. Then only the signed-in providers' domains go to the
+# proxy (squid/allowlist.active.txt, from providers.tsv), and the agent starts.
+touch squid/allowlist.active.txt
+signed_in() {
+  docker compose run --rm -T --entrypoint node signin -e \
+    'try { console.log(Object.keys(require("/home/node/.local/share/opencode/auth.json")).join(" ")) } catch { console.log("") }' 2>/dev/null | tail -1
+}
+rows() { grep -v '^#' providers.tsv | grep -v '^[[:space:]]*$'; }
+write_allowlist() {
+  # Rewritten in place: the proxy has this very file mounted (a new one wouldn't reach it).
+  for id in $1; do
+    rows | awk -F '\t' -v id="$id" '$1 == id { n = split($5, d, " "); for (i = 1; i <= n; i++) print d[i] }'
+  done | sort -u > squid/.allowlist.new
+  cat squid/.allowlist.new > squid/allowlist.active.txt
+  rm -f squid/.allowlist.new
+}
+sign_in() {
+  docker compose stop opencode >/dev/null 2>&1 || true
+  free=
+  while :; do
+    say "" ""
+    say "¿Con qué proveedor de modelos va a trabajar el agente?" "Which model provider will the agent work with?"
+    n=0
+    rows | while IFS="$(printf '\t')" read -r id method es_label en_label domains; do
+      n=$((n + 1))
+      if [ -n "$es" ]; then printf '  %2d) %s\n' "$n" "$es_label"; else printf '  %2d) %s\n' "$n" "$en_label"; fi
+    done
+    say "   g) Modelos gratis de OpenCode, sin cuenta (mira sus condiciones en opencode.ai)" "   f) OpenCode's free models, no account (see their terms at opencode.ai)"
+    say "   0) Ya está" "   0) Done"
+    printf '> '
+    read -r pick
+    case "$pick" in
+      0|"") break ;;
+      g|G|f|F) free=1 ;;
+      *[!0-9]*) ;;
+      *)
+        line=$(rows | sed -n "${pick}p")
+        if [ -n "$line" ]; then
+          id=$(printf '%s' "$line" | cut -f1)
+          method=$(printf '%s' "$line" | cut -f2)
+          if [ -n "$method" ]; then docker compose run --rm signin auth login -p "$id" -m "$method" || true
+          else docker compose run --rm signin auth login -p "$id" || true; fi
+        fi ;;
+    esac
+    now=$(signed_in)
+    extra_es=; extra_en=
+    if [ -n "$free" ]; then extra_es=" (y los gratis de OpenCode)"; extra_en=" (and OpenCode's free ones)"; fi
+    say "Con sesión: ${now:-ninguno}$extra_es" "Signed in: ${now:-none}$extra_en"
+    say "¿Otro? (si uno no funciona, prueba con otro) [s/N]" "Another one? (if one didn't work, try another) [y/N]"
+    read -r more
+    case "$more" in [sSyY]*) ;; *) break ;; esac
+  done
+  providers=$(signed_in)
+  if [ -n "$free" ]; then providers="$providers opencode"; fi
+  providers=$(printf '%s' "$providers" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ' | sed 's/ $//')
+  set_env PAC_PROVIDERS "\"$providers\""
+  write_allowlist "$providers"
+  if [ -z "$providers" ]; then
+    say "Sin proveedor, el agente no puede trabajar. Vuelve con ./start.sh --provider." "Without a provider the agent can't work. Come back with ./start.sh --provider."
+  fi
+}
+
 case "${1:-}" in
   --phone) set_bind 0.0.0.0 ;;
   --local) set_bind 127.0.0.1 ;;
+  --provider) want_sign_in=1 ;;
   "")
     if [ -n "$first" ] && [ -t 0 ]; then
       say "¿Quieres jugar también desde el móvil, en tu Wi-Fi de casa? (sin cifrar: solo en una red que sea tuya) [s/N]" \
@@ -42,11 +112,19 @@ case "${1:-}" in
       read -r a
       case "$a" in [sSyY]*) set_bind 0.0.0.0 ;; esac
     fi ;;
-  *) say "Uso: ./start.sh [--phone | --local]" "Usage: ./start.sh [--phone | --local]"; exit 1 ;;
+  *) say "Uso: ./start.sh [--phone | --local | --provider]" "Usage: ./start.sh [--phone | --local | --provider]"; exit 1 ;;
 esac
 
-say "Arrancando (la primera vez tarda unos minutos)…" "Starting (the first time takes a few minutes)…"
-docker compose up -d --build
+say "Preparando (la primera vez tarda unos minutos)…" "Getting ready (the first time takes a few minutes)…"
+docker compose build -q
+docker compose --profile signin build -q signin
+# First time (or asked): sign in to a model provider.
+if [ -n "${want_sign_in:-}" ] || { ! grep -q '^PAC_PROVIDERS="\{0,1\}[a-z]' .env && [ -t 0 ]; }; then
+  sign_in
+fi
+# The active list may have changed: the proxy reads it again (or reads it on starting).
+docker compose up -d
+docker compose exec -T proxy squid -k reconfigure >/dev/null 2>&1 || true
 
 # Until the game answers.
 i=0

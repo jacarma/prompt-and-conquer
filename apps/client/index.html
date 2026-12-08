@@ -66,14 +66,12 @@
   <section class="card" id="setCard" aria-label="Ajustes">
     <div class="k px">AJUSTES</div>
     <h2 id="setTitle">El juego</h2>
-    <p class="risk" id="setFirst" hidden>Antes de empezar, conecta el agente a un modelo: elige el proveedor y pega su clave de API (mejor una solo para esto, con límite de gasto).</p>
+    <p class="risk" id="setFirst" hidden>No hay ningún proveedor de modelos conectado. En el ordenador donde está el juego, ejecuta <code>./start.sh --provider</code> e inicia sesión (con una clave o con tu suscripción).</p>
     <p class="rh">Idioma</p>
     <select class="txt" id="setLang"><option value="es">Español</option><option value="en">English</option></select>
-    <p class="rh">Proveedor del modelo</p>
+    <p class="rh" id="setProviderH">Proveedor del modelo</p>
     <select class="txt" id="setProvider"></select>
     <p class="risk" id="setProviderState"></p>
-    <input class="txt" id="setKey" type="password" placeholder="Clave de API (si quieres cambiarla)" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <p class="risk" id="setKeyNote"></p>
     <p class="rh">Modelo</p>
     <select class="txt" id="setModel"></select>
     <p class="rh">Acceso</p>

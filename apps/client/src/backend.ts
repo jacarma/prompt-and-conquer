@@ -32,8 +32,8 @@ export interface Backend {
   /** The setup card's data, if this backend has it. */
   settings?: {
     get(): Promise<SettingsInfo | { error: string }>;
-    /** Saves the model and language; a key, sealed for the bridge (or plain, on this machine). An error message, or undefined. */
-    save(s: { model?: string; lang?: 'es' | 'en'; key?: { provider: string; key: string } }): Promise<string | undefined>;
+    /** Saves the model and language. An error message, or undefined. */
+    save(s: { model?: string; lang?: 'es' | 'en' }): Promise<string | undefined>;
   };
   /** The worlds, if this backend has them. */
   worlds?: {
@@ -221,14 +221,7 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
           return { error: t('No se pudo hablar con el bridge.') };
         }
       },
-      async save({ key, ...rest }) {
-        let body: Record<string, unknown> = rest;
-        if (key) {
-          const sealKey = pairing.sealKey();
-          if (sealKey) body = { ...rest, key: { provider: key.provider, sealed: seal(sealKey, key.key) } };
-          else if (onThisMachine()) body = { ...rest, key: { provider: key.provider, token: key.key } };
-          else return t('Este dispositivo se emparejó sin la clave para cifrar: vuelve a escanear el QR del juego.');
-        }
+      async save(body) {
         try {
           const r = await fetch(new URL('settings', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
           if (r.status === 401) onStatus('unpaired');

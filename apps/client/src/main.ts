@@ -166,7 +166,8 @@ async function main() {
       if (card.isOpen()) card.close();
       void setCard.open();
     });
-    void setCard.ready().then((ok) => { if (ok === false) void setCard.openRequired(); });
+    // Nobody signed in to a model provider: the card says how (start.sh, on the computer).
+    void setCard.ready().then((ok) => { if (ok === false) void setCard.open(); });
   } else gear.hidden = true;
   // Mundos: tap the project's name.
   if (backend.worlds) {

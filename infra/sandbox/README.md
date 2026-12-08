@@ -26,7 +26,7 @@ Montaje del MacBook dedicado: el agente (OpenCode) en una red sin salida, con un
                                                   api.deepseek.com, models.opencode.ai, registry.npmjs.org…
 ```
 
-- **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt`, y rechaza cualquier destino que resuelva a una IP privada.
+- **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt` (npm, el catálogo de OpenCode) y de `squid/allowlist.active.txt` (los proveedores con sesión, paso 3), y rechaza cualquier destino que resuelva a una IP privada.
 - **`edge`** es la única entrada. Docker no publica puertos de contenedores que solo están en una red interna, así que Caddy publica un destino fijo y nada más.
 - **`opencode`** es el agente: `opencode serve`, con contraseña (`OPENCODE_SERVER_PASSWORD`), sin carpetas del Mac ni socket de Docker. Trabaja en `/workspace`, un clon del proyecto, y sube a `/repo`.
 - **El proyecto** es un repo git desnudo en el volumen `repo`. El bridge lo lee en solo lectura: un edificio solo se termina cuando hay un commit nuevo en `main`.
@@ -60,9 +60,15 @@ Opcional: el Mac en la **Wi-Fi de invitados** con aislamiento de clientes, para 
 
 Desde la raíz del repo: `./start.sh`. La primera vez crea `.env` (con la contraseña entre el bridge y OpenCode), pregunta si quieres jugar también desde el móvil, levanta la pila y abre el juego ya emparejado; con el móvil, imprime además el QR. Los días siguientes, lo mismo. `--phone` y `--local` cambian el acceso (paso 4).
 
-### 3. El modelo: una clave con límite de gasto
+### 3. El modelo: un proveedor, con clave o suscripción
 
-Una API key solo para esto, con poco saldo o un límite mensual. **Se da en el juego**: la primera vez, los ajustes salen como paso obligatorio («Antes de empezar»); después, en ⚙. El bridge se la pasa a OpenCode por su API y OpenCode la guarda en su volumen: no va en `.env` ni en el compose (con `${VAR}`, Compose cogería también una clave exportada en la terminal). El dominio del proveedor tiene que estar en `squid/allowlist.txt`.
+`./start.sh` lo pregunta la primera vez, y `./start.sh --provider` cuando quieras cambiarlo o añadir otro:
+
+1. Para el agente y abre el inicio de sesión de OpenCode (`opencode auth login`) en un contenedor aparte, `signin`: solo con la configuración de OpenCode (sin el proyecto) y saliendo directo a internet, para que funcione cualquier suscripción. Clave de API (mejor una solo para esto, con límite de gasto) o suscripción (ChatGPT Plus/Pro, Copilot, OpenCode Go, planes de GLM, Kimi, Qwen, MiniMax…). Si uno falla, se prueba otro. Nunca Claude Pro/Max.
+2. Lee con qué proveedores hay sesión y escribe sus dominios (`providers.tsv`: su API y donde renuevan la sesión las suscripciones) en `squid/allowlist.active.txt`; el proxy lo vuelve a leer sin reiniciarse. Solo esos dominios, más npm y el catálogo de OpenCode (`squid/allowlist.txt`).
+3. Arranca el agente. En el juego, ⚙ elige el modelo (de esos proveedores) y el idioma.
+
+Con Copilot, el agente puede volver a llegar a GitHub (lo necesita para renovar la sesión). Si una sesión caduca, el juego avisa de que hay que volver a iniciarla.
 
 Para comprobar el aislamiento: `./scripts/check-isolation.sh`. Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos. Prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra.
 

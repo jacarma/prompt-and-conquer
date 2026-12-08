@@ -337,4 +337,9 @@ export const EN: Record<string, string> = {
   'Antes de empezar, conecta el agente a un modelo: elige el proveedor y pega su clave de API (mejor una solo para esto, con límite de gasto).':
     'Before you start, connect the agent to a model: pick the provider and paste its API key (better one just for this, with a spending limit).',
   'Falta la clave de API de {name}.': 'The API key for {name} is missing.',
+  'No hay ningún proveedor de modelos conectado. En el ordenador donde está el juego, ejecuta': 'No model provider is connected. On the computer where the game runs, run',
+  'e inicia sesión (con una clave o con tu suscripción).': 'and sign in (with a key or with your subscription).',
+  '{name} no tiene sesión: en el ordenador, ./start.sh --provider.': '{name} is not signed in: on the computer, ./start.sh --provider.',
+  'El proveedor del modelo no acepta la sesión o la clave: en el ordenador, vuelve a iniciarla con ./start.sh --provider': "The model provider doesn't accept the session or the key: on the computer, sign in again with ./start.sh --provider",
+  './start.sh --provider': './start.sh --provider',
 };
