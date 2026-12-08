@@ -782,10 +782,11 @@ function talkMessage(player: string, text: string, repo: string | undefined, bui
 
 /** How to split a plan into parts, each on its own building and with its own agent, at the same time. */
 const PARTS_HELP = [
-  '3. Si el encargo son varias cosas que pueden hacerse a la vez por separado (cada una en su propio módulo o carpeta), o toca edificios que ya existen, añade al final del plan una sección «PARTES:», una línea por parte:',
+  '3. Debajo del plan, siempre, una sección «PARTES:» con las obras en que se divide, una línea por obra:',
   '   - [nuevo] Nombre corto: lo que incluye (un edificio nuevo)',
-  '   - [obra-…] Nombre del edificio: lo que cambia en él (uno que ya existe, con su id)',
-  '   Cada parte la construirá un agente distinto, a la vez, en su propio clon. Que no se pisen: cada una en sus ficheros. Si es una sola cosa, sin «PARTES:».',
+  '   - [obra-…] Nombre del edificio: lo que cambia en él (uno que ya existe, con su id de la lista de abajo)',
+  '   Cómo dividir: una parte por cada componente o módulo que pida el encargo (por ejemplo «un lienzo» y «una barra de herramientas» son dos), y una parte por cada edificio que ya existe y haya que tocar. Mejor varias obras pequeñas que una grande. Solo si de verdad es una sola cosa, una sola línea.',
+  '   Cada parte la construirá un agente distinto, a la vez, en su propio clon: que cada una toque sus propios ficheros, y que digan cómo se conectan entre ellas (eventos, funciones, nombres de fichero).',
 ].join('\n');
 
 /** What a part's drone needs to know: its part, and what the other drones are doing meanwhile. */
