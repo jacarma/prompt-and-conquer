@@ -73,10 +73,8 @@ export function decorate(map: WorldMap): Placement[] {
       }
     }
   }
-  // The agents' camp, just south of the base centre.
+  // Just south of the base centre stands the townhall ship (world3d.ts); a woodpile by it.
   const b = map.base;
-  put('tent_detailedOpen', b.x - 1, b.z + 1, { y: GROUND_Y, s: 0.6, rot: 0.3 });
-  put('campfire_logs', b.x, b.z + 1, { y: GROUND_Y, s: 0.9 });
   put('log_stack', b.x + 3, b.z + 3, { y: GROUND_Y, s: 0.5, rot: 1.2 });
   return out;
 }

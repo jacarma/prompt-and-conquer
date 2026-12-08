@@ -342,4 +342,5 @@ export const EN: Record<string, string> = {
   '{name} no tiene sesión: en el ordenador, ./start.sh --provider.': '{name} is not signed in: on the computer, ./start.sh --provider.',
   'El proveedor del modelo no acepta la sesión o la clave: en el ordenador, vuelve a iniciarla con ./start.sh --provider': "The model provider doesn't accept the session or the key: on the computer, sign in again with ./start.sh --provider",
   './start.sh --provider': './start.sh --provider',
+  'NAVE': 'SHIP',
 };

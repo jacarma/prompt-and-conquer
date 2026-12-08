@@ -44,6 +44,46 @@ const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
 const WOOD = mat(0x8a5a32), WHITE = mat(0xf1ede4), LAMP = mat(0xffe08a, { emissive: 0xffc23d, emissiveIntensity: 0.9 });
 
 /**
+ * The townhall ship: the mothership the colony landed in, where drones
+ * rest and from which they set out. From simple shapes: a disc on three legs,
+ * a dome, a ring of lights, a ramp down towards the camera. Base at y = 0.
+ */
+function makeShip(): { obj: THREE.Group; top: number } {
+  const obj = new THREE.Group();
+  const hull = mat(0xc9ccd1, { metalness: 0.35, roughness: 0.5 });
+  const band = mat(0x3c7bd9, { metalness: 0.2 });
+  const glass = mat(0x9fd6ff, { roughness: 0.15, metalness: 0.1, emissive: 0x2a6fa8, emissiveIntensity: 0.35 });
+  const light = mat(0xfff1b8, { emissive: 0x7fe3ff, emissiveIntensity: 1 });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    obj.add(mesh);
+    return mesh;
+  };
+  add(new THREE.CylinderGeometry(0.95, 0.62, 0.14, 28), hull, 0, 0.34, 0);
+  add(new THREE.CylinderGeometry(0.97, 0.97, 0.06, 28), band, 0, 0.44, 0);
+  add(new THREE.CylinderGeometry(0.55, 0.95, 0.18, 28), hull, 0, 0.56, 0);
+  add(new THREE.SphereGeometry(0.4, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), glass, 0, 0.64, 0);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    add(new THREE.SphereGeometry(0.035, 8, 6), light, Math.cos(a) * 0.96, 0.44, Math.sin(a) * 0.96);
+  }
+  // Three legs, splayed, with feet.
+  for (let i = 0; i < 3; i++) {
+    const a = Math.PI / 6 + (i / 3) * Math.PI * 2;
+    const leg = add(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 8), hull, Math.cos(a) * 0.72, 0.17, Math.sin(a) * 0.72);
+    leg.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
+    add(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 10), band, Math.cos(a) * 0.8, 0.015, Math.sin(a) * 0.8);
+  }
+  // The ramp, down to the ground on the camera's side.
+  const ramp = add(new THREE.BoxGeometry(0.34, 0.03, 0.62), band, 0, 0.15, 0.8);
+  ramp.rotation.x = 0.46;
+  return { obj, top: 1.04 };
+}
+
+/**
  * A port, from simple shapes (no kit has one): a striped lighthouse on the
  * shore and a wooden pier into the sea. Its base at y = 0, the shore at x = 0.
  */
@@ -102,6 +142,8 @@ interface Drone {
   /** Current point around the building, and when to move on. */
   spot: THREE.Vector3;
   nextSpot: number;
+  /** A crew drone: it lives in the townhall ship and is hidden there. */
+  home?: boolean;
 }
 const TAP_PX = 8; // a pointer that moved less than this is a tap, not a drag
 
@@ -137,6 +179,8 @@ export class World3D {
   /** A port was tapped. */
   onPickPort: (kind: PortKind) => void = () => {};
   private ports = new Map<PortKind, { sig: string; obj: THREE.Object3D }>();
+  /** Where the townhall ship stands (its top: where drones leave from and come back to). */
+  private shipTop!: THREE.Vector3;
   /** A camera move under way (zoom out, then in to a spot). */
   private fly: { t0: number; from: THREE.Vector3; to: THREE.Vector3; zoom0: number; zoomTo: number } | undefined;
   private raycaster = new THREE.Raycaster();
@@ -167,6 +211,12 @@ export class World3D {
 
     this.scene.add(waterPlane(this.layout));
     this.scene.add(buildChunks(models, decorate(this.layout.map), this.layout));
+    // The townhall ship, on the camp: where the agents' drones rest.
+    const ship = makeShip();
+    ship.obj.position.copy(this.layout.rel(0, 1.4, GROUND_Y));
+    ship.obj.rotation.y = 0.2;
+    this.scene.add(ship.obj);
+    this.shipTop = this.layout.rel(0, 1.4, GROUND_Y + ship.top);
     this.resize();
     this.bindControls();
     addEventListener('resize', () => { this.resize(); this.wake(); });
@@ -263,6 +313,11 @@ export class World3D {
     if (this.lastState) this.sync(this.lastState);
   }
 
+  /** Over the townhall ship, for its label. */
+  shipLabelSpot(): THREE.Vector3 {
+    return this.shipTop.clone().setY(this.shipTop.y + 0.25);
+  }
+
   /** Where each port stands: the harbor, and the next stretch of coast for GitHub's. */
   portTile(kind: PortKind): { x: number; z: number } {
     const m = this.layout.map;
@@ -347,15 +402,18 @@ export class World3D {
       obj.scale.setScalar(0.18);
       const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 });
       obj.traverse((o) => { o.castShadow = false; if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = yellow; });
-      obj.position.copy(centre).setY(2);
+      // It comes out of the townhall ship.
+      obj.position.copy(this.shipTop);
       const spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }));
       spark.visible = false;
       const light = new THREE.PointLight(0xffb84d, 0, 1.4, 2);
       this.scene.add(obj, spark, light);
-      d = { obj, target: centre.clone().setY(2), phase: kind === 'github' ? 4.1 : 3.1, spark, light, spot: centre.clone(), nextSpot: 0 };
+      d = { obj, target: this.shipTop.clone(), phase: kind === 'github' ? 4.1 : 3.1, spark, light, spot: this.shipTop.clone(), nextSpot: 0, home: true };
       this.drones.set(id, d);
     }
-    d.obj.visible = working;
+    // Working: out to the port. Done: back into the ship, where it disappears.
+    if (working) d.obj.visible = true;
+    d.target.copy(working ? centre : this.shipTop);
     d.work = working ? centre : undefined;
     if (!working) { d.spark.visible = false; d.light.intensity = 0; }
   }
@@ -420,7 +478,7 @@ export class World3D {
 
   private loop = (now: number): void => {
     const drones = [...this.drones.values()];
-    const moving = drones.some((d) => d.obj.position.distanceToSquared(d.target) > 0.0004);
+    const moving = drones.some((d) => d.obj.visible && d.obj.position.distanceToSquared(d.target) > 0.0004);
     // Working drones keep the scene alive; nothing else animates without input.
     const working = drones.some((d) => d.work);
     const animating = moving || working || !!this.fly || now - this.lastInteract < IDLE_MS;
@@ -435,6 +493,7 @@ export class World3D {
           d.obj.position.y = d.target.y + Math.sin(t * 2.2 + d.phase) * 0.06;
           d.obj.rotation.y = t * 0.8 + d.phase;
           d.obj.rotation.z *= 0.9;
+          if (d.home && d.obj.position.distanceToSquared(d.target) < 0.01) d.obj.visible = false;
         }
       }
       this.dirty = true;
