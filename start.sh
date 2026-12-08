@@ -55,6 +55,33 @@ write_allowlist() {
   cat squid/.allowlist.new > squid/allowlist.active.txt
   rm -f squid/.allowlist.new
 }
+# Does the provider answer? A one-line question with every tool off, through
+# OpenCode itself (keys and subscriptions alike). If not, it is signed out, so
+# it doesn't count as signed in.
+check() {
+  model=$(docker compose run --rm -T signin models "$1" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | tr -d '\r' | grep "^$1/" | head -1)
+  if [ -z "$model" ]; then
+    say "  ✗ $1: no tiene modelos." "  ✗ $1: no models."
+    return 1
+  fi
+  say "  Probando $model…" "  Trying $model…"
+  out=$(docker compose run --rm -T -e 'OPENCODE_CONFIG_CONTENT={"tools":{"*":false}}' --entrypoint sh signin \
+    -c "timeout 60 opencode run -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+  code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
+  if [ "$code" = 0 ]; then
+    say "  ✓ $1 funciona." "  ✓ $1 works."
+    return 0
+  fi
+  if [ "$code" = 124 ]; then
+    say "  ✗ $1 no contestó en un minuto." "  ✗ $1 didn't answer within a minute."
+  else
+    why=$(printf '%s\n' "$out" | grep -i 'error' | head -1 | cut -c1-200)
+    say "  ✗ $1 no funciona: ${why:-error}" "  ✗ $1 doesn't work: ${why:-error}"
+  fi
+  docker compose run --rm -T signin auth logout "$1" >/dev/null 2>&1 || true
+  return 1
+}
+
 sign_in() {
   docker compose stop opencode >/dev/null 2>&1 || true
   free=
@@ -81,13 +108,17 @@ sign_in() {
           method=$(printf '%s' "$line" | cut -f2)
           if [ -n "$method" ]; then docker compose run --rm signin auth login -p "$id" -m "$method" || true
           else docker compose run --rm signin auth login -p "$id" || true; fi
+          case " $(signed_in) " in
+            *" $id "*) check "$id" || say "  Vuelve a probar (quizá la clave estaba mal copiada) o elige otro." "  Try again (maybe the key was copied wrong) or pick another." ;;
+            *) say "  No se inició la sesión." "  The sign-in didn't complete." ;;
+          esac
         fi ;;
-    esac
+      esac
     now=$(signed_in)
     extra_es=; extra_en=
     if [ -n "$free" ]; then extra_es=" (y los gratis de OpenCode)"; extra_en=" (and OpenCode's free ones)"; fi
     say "Con sesión: ${now:-ninguno}$extra_es" "Signed in: ${now:-none}$extra_en"
-    say "¿Otro? (si uno no funciona, prueba con otro) [s/N]" "Another one? (if one didn't work, try another) [y/N]"
+    say "¿Otro proveedor, o volver a probar? [s/N]" "Another provider, or try again? [y/N]"
     read -r more
     case "$more" in [sSyY]*) ;; *) break ;; esac
   done
