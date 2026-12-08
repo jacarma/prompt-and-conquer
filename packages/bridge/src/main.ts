@@ -139,9 +139,11 @@ let connected = false;
 const onStatus = (s: HarnessStatus) => {
   const line = s.state === 'connected' ? tr('Conectado con {harness}', { harness: harness.name }) : tr('Sin conexión con {harness}', { harness: harness.name });
   connected = s.state === 'connected';
+  // The settings card's provider catalog, ready before anyone opens it.
+  if (connected) void catalog().catch(() => {});
   // No model chosen yet: the first signed-in provider's suggestion (⚙ changes it).
   if (connected && !settings.model && !env['PAC_MODEL'] && harness.providers) {
-    void harness.providers().then((ps) => {
+    void catalog().then((ps) => {
       const p = ps.find((x) => x.connected && x.models.length);
       const m = p?.suggested && p.models.some((x) => x.id === p.suggested) ? p.suggested : p?.models[0]?.id;
       if (m && !settings.model) { settings = { ...settings, model: m }; saveSettings(settingsFile, settings); console.log(`[bridge] modelo: ${m}`); }
@@ -238,6 +240,20 @@ if (preview) {
   });
 }
 
+// OpenCode's provider catalog takes a second or two: kept, and renewed in the background once old.
+let kept: { at: number; p: ReturnType<NonNullable<typeof harness.providers>> } | undefined;
+const catalog = () => {
+  if (!harness.providers) return Promise.resolve([]);
+  const fresh = () => {
+    const p = harness.providers!();
+    p.then(() => { kept = { at: Date.now(), p }; }, () => { if (kept?.p === p) kept = undefined; });
+    return p;
+  };
+  if (!kept) { const p = fresh(); kept = { at: Date.now(), p }; return p; }
+  if (Date.now() - kept.at > 5 * 60_000) { const old = kept.p; kept.at = Date.now(); void fresh().catch(() => {}); return old; }
+  return kept.p;
+};
+
 const server = createBridgeServer({
   log,
   tuningFile: join(dataDir, 'buildings.json'),
@@ -277,7 +293,7 @@ const server = createBridgeServer({
   ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
   ...(harness.providers ? { settings: {
     get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es', drones: drones() }),
-    providers: () => harness.providers!(),
+    providers: () => catalog(),
     set: (s) => {
       settings = { ...settings, ...s };
       saveSettings(settingsFile, settings);

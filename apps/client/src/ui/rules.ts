@@ -60,10 +60,11 @@ export function createRulesCard(rules: NonNullable<Backend['rules']>, toast: (ms
 
   return {
     async open() {
+      card.classList.add('on', 'busy');
       const i = await rules.get();
-      if ('error' in i) return toast(i.error);
+      card.classList.remove('busy');
+      if ('error' in i) { card.classList.remove('on'); return toast(i.error); }
       render(i);
-      card.classList.add('on');
     },
     close: () => card.classList.remove('on'),
   };

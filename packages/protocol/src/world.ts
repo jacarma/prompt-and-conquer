@@ -197,6 +197,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
     case 'game:queue':
       return { ...state, queue: e.value.waiting };
     case 'game:port':
+      // Closed without ever having been opened: there is no port at all (a new world starts so).
+      if (e.value.state === 'closed' && !state.port) return state;
       return { ...state, port: e.value };
   }
 }

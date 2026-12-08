@@ -64,12 +64,13 @@ export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: 
 
   return {
     async open() {
+      card.classList.add('on', 'busy');
       const l = await worlds.list();
-      if (!l) return toast(t('No se pudo leer la lista de mundos.'));
+      card.classList.remove('busy');
+      if (!l) { card.classList.remove('on'); return toast(t('No se pudo leer la lista de mundos.')); }
       name.value = '';
       make.disabled = false;
       render(l);
-      card.classList.add('on');
     },
     close: () => card.classList.remove('on'),
     /** The bridge moved to another world (from another device): this page follows. */

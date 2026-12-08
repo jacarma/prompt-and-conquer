@@ -67,10 +67,12 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
 
   return {
     async open() {
+      // Open at once; the provider catalog can take a moment.
+      card.classList.add('on', 'busy');
       const i = await settings.get();
-      if ('error' in i) return toast(i.error);
+      card.classList.remove('busy');
+      if ('error' in i) { card.classList.remove('on'); return toast(i.error); }
       render(i);
-      card.classList.add('on');
     },
     close: () => card.classList.remove('on'),
     /** Whether the agent can work: some offered provider is signed in. Undefined if unknown. */

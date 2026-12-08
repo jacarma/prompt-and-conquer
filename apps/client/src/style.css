@@ -99,6 +99,14 @@ button:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
 
 .card { position: fixed; left: 12px; right: 12px; bottom: calc(var(--bottom) + 76px); padding: 14px; background: rgba(22, 24, 20, 0.96); border: 2px solid var(--gold); border-radius: 14px; display: none; flex-direction: column; gap: 10px; z-index: 6; max-width: 480px; margin: 0 auto; }
 .card.on { display: flex; }
+/* Opened, its data on the way: dimmed and still, with a spinner; closing still works. */
+.card.busy > :not(.dhead):not(.k):not(h2) { opacity: 0.25; pointer-events: none; }
+.card.busy > .row .ghost { pointer-events: auto; }
+.card.busy > .row { opacity: 1; pointer-events: none; }
+.card.busy > .row .go { opacity: 0.4; }
+.card.busy::after { content: ''; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid #3a3d36; border-top-color: var(--gold); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .card.busy::after { animation-duration: 2.4s; } }
 .card.next { animation: next-q 0.32s ease-out; }
 @keyframes next-q { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .card.defense { border-color: var(--alert); }

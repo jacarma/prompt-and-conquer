@@ -157,3 +157,8 @@ test('a closed port stays, marked closed', () => {
   s = play([gameEvent('game:port', { state: 'closed' })], s);
   assert.deepEqual(s.port, { state: 'closed' });
 });
+
+test('a port closed before it was ever opened is no port (a new world)', () => {
+  const s = play([gameEvent('game:port', { state: 'closed' })]);
+  assert.equal(s.port, undefined);
+});
