@@ -80,7 +80,11 @@ async function main() {
   // Construir: say what you want; the agent takes it from there.
   const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
   const closeSheet = () => sheet.classList.remove('on');
-  const world = new World3D(models, here ? { seed: here.seed } : {});
+  // ?seed= and ?at=x,z&zoom=…: another map and a fixed view, to check the terrain by hand (the simulator ignores the map).
+  const seedParam = Number(params.get('seed'));
+  const world = new World3D(models, here ? { seed: here.seed } : seedParam ? { seed: seedParam } : {});
+  const at = params.get('at')?.split(',').map(Number);
+  if (at?.length === 2 && at.every(Number.isFinite)) world.lookAt(at[0]!, at[1]!, Number(params.get('zoom')) || undefined);
   const card = createDecisionCard(store.get, (id, choice, text) => {
     store.decide(id, choice, text);
     toast(t('Orden enviada.'));

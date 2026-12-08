@@ -7,7 +7,8 @@ import type { Blueprint } from './buildings.ts';
 import { assembleBuilding } from './assemble.ts';
 import type { Tuning } from './tuning.ts';
 import { emptyTuning } from './tuning.ts';
-import { GROUND_Y, Layout, WATER_Y, buildChunks, decorate, earthPatches, waterPlane } from './terrain.ts';
+import { GROUND_Y, Layout, STEP, WATER_Y, buildChunks, decorate, earthPatches, waterPlane } from './terrain.ts';
+import { landMesh } from './landmesh.ts';
 import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
@@ -221,6 +222,14 @@ export class World3D {
     this.scene.add(sun, sun.target);
 
     this.scene.add(waterPlane(this.layout));
+    const map = this.layout.map;
+    // The land itself, then what stands on it (rivers and the pass's path are kit pieces: the land leaves them room).
+    this.scene.add(landMesh(map, {
+      step: STEP,
+      floor: WATER_Y - 0.1,
+      covered: (x, z) => cellAt(map, x, z) === Cell.River || (cellAt(map, x, z) === Cell.Pass && x === map.pass.x),
+      at: (x, z, y) => this.layout.abs(x, z, y),
+    }));
     this.scene.add(buildChunks(models, decorate(this.layout.map), this.layout));
     this.scene.add(earthPatches(this.layout.map, this.layout));
     // The townhall ship, on the camp: where the agents' drones rest.
@@ -326,6 +335,14 @@ export class World3D {
     this.tuning = t;
     this.tuningSig = String(seedOf(JSON.stringify(t)));
     if (this.lastState) this.sync(this.lastState);
+  }
+
+  /** Looks at an absolute tile, from `zoom` (half the width seen). For checking the map by hand (?at=x,z&zoom=…). */
+  lookAt(x: number, z: number, zoom?: number): void {
+    this.target.copy(this.layout.abs(x, z, 0));
+    if (zoom) this.zoom = zoom;
+    this.resize();
+    this.wake();
   }
 
   /** Under the townhall ship's ramp, for its label (like the buildings' names, below: the drones rest above). */

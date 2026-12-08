@@ -10,9 +10,7 @@ export const MODEL_NAMES = [
   'wood-structure', 'enemy-ufo-a',
   'tree_pineTallA', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'rock_tallA', 'rock_tallB', 'rock_tallD', 'rock_tallG',
   'tent_detailedOpen', 'campfire_logs', 'flower_yellowA', 'flower_redA', 'plant_bush', 'log_stack',
-  // The land (Nature Kit): ground, cliffs, rivers, the pass's path, and what grows on it.
-  'nature/ground_grass', 'nature/cliff_top_rock', 'nature/cliff_rock', 'nature/cliff_blockDiagonal_rock', 'nature/cliff_topDiagonal_rock', 'nature/cliff_waterfall_rock',
-  'nature/cliff_top_stone', 'nature/cliff_stone', 'nature/cliff_blockDiagonal_stone', 'nature/cliff_topDiagonal_stone',
+  // The land's details (Nature Kit): rivers, the pass's path, and what grows (the ground is landmesh.ts).
   'nature/ground_riverStraight', 'nature/ground_riverBend', 'nature/ground_riverEnd', 'nature/ground_riverSplit', 'nature/ground_riverCross',
   'nature/ground_pathStraight', 'nature/ground_pathEnd', 'nature/ground_pathBend', 'nature/ground_pathCross',
   'nature/tree_default', 'nature/tree_oak', 'nature/tree_detailed', 'nature/tree_fat', 'nature/tree_cone', 'nature/tree_pineTallA', 'nature/tree_pineTallB', 'nature/tree_pineRoundA', 'nature/tree_pineSmallA', 'nature/tree_plateau',

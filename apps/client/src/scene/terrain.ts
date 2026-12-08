@@ -9,8 +9,6 @@ export const STEP = 0.5;
 export const GROUND_Y = STEP;
 /** The sea and lakes: a little below the lowlands (walls go on below it, out of sight). */
 export const WATER_Y = STEP - 0.2;
-/** Grass lips sit a hair under the ground they meet, so the ground wins (no flicker on the seam). */
-const LIP = 0.004;
 /** Chunk size in tiles: each chunk is culled as a whole. */
 export const CHUNK = 16;
 
@@ -39,9 +37,6 @@ export interface Placement { name: ModelName; x: number; z: number; y: number; r
 // by θ turns +z into (sin θ, cos θ).
 type Dir = readonly [number, number];
 const SIDES: readonly Dir[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-const rotTo = ([dx, dz]: Dir) => Math.atan2(dx, dz);
-/** The rotation that turns the corner (cx, cz) of a piece into (tx, tz) (corners as ±1 pairs). */
-const turnCorner = (cx: number, cz: number, tx: number, tz: number) => Math.atan2(tx, tz) - Math.atan2(cx, cz);
 
 /**
  * Ground pieces for paths and rivers, by the sides they open to at rotation 0
@@ -64,10 +59,9 @@ function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: 
 }
 
 /**
- * What stands on each tile, deterministic per map. The land is made of
- * Kenney's Nature Kit: a ground piece on top of each tile at its height, and
- * cliff walls down to every lower neighbour. Corners are cut or filled on the
- * diagonal, so coasts and terraces have no right angles.
+ * What stands on each tile, deterministic per map: Kenney's Nature Kit pieces
+ * for rivers and the pass's path, and what grows. The ground itself (tops,
+ * cliffs) is one mesh: landmesh.ts.
  */
 export function decorate(map: WorldMap): Placement[] {
   let seed = map.seed * 7919 + 1;
@@ -79,61 +73,16 @@ export function decorate(map: WorldMap): Placement[] {
   const jitter = () => rnd() * 0.5 - 0.25;
   const lv = (x: number, z: number) => levelAt(map, x, z);
   const cell = (x: number, z: number) => cellAt(map, x, z);
-  const isRiver = (x: number, z: number) => cell(x, z) === Cell.River;
   // Bare earth (drawn apart, with soft edges: see earthPatches): nothing grows there.
   const dirtAt = (x: number, z: number) => earthField(map, x, z) > 0;
-  // The range's cliffs are grey stone; the rest, earth.
-  const stone = (l: number) => l >= 3;
-  const diag = (l: number) => (stone(l) ? 'nature/cliff_blockDiagonal_stone' : 'nature/cliff_blockDiagonal_rock') as ModelName;
-  const diagTop = (l: number) => (stone(l) ? 'nature/cliff_topDiagonal_stone' : 'nature/cliff_topDiagonal_rock') as ModelName;
-  // Walls reach a little below their foot and ground tiles overlap a little: no seams.
-  const SINK = 0.03;
-
-  /** A wall on side `d` of (x, z), from step `from` up to `to`; the top piece has the grass lip. */
-  const wall = (x: number, z: number, d: Dir, from: number, to: number, top?: ModelName) => {
-    for (let k = from; k < to; k++) {
-      const name = k === to - 1 ? top ?? (stone(to) ? 'nature/cliff_top_stone' : 'nature/cliff_top_rock') : stone(to) ? 'nature/cliff_stone' : 'nature/cliff_rock';
-      put(name, x, z, { y: k * STEP - SINK, sy: STEP + SINK - (k === to - 1 ? LIP : 0), rot: rotTo(d) });
-    }
-  };
-
   for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
     const l = lv(x, z);
     const c = cell(x, z);
-    const n = SIDES.map(([dx, dz]) => lv(x + dx, z + dz));
 
-    // A low tile tucked into an L of higher ground: half of it rises to them, on the diagonal.
-    let filled = false;
-    for (let i = 0; i < 4 && !filled; i++) {
-      const a = SIDES[i]!, b = SIDES[(i + 1) % 4]!;
-      const ha = n[i]!, hb = n[(i + 1) % 4]!, opp1 = n[(i + 2) % 4]!, opp2 = n[(i + 3) % 4]!;
-      const h = Math.min(ha, hb);
-      if (l >= 1 && h > l && opp1 <= l && opp2 <= l && lv(x + a[0] + b[0], z + a[1] + b[1]) >= h && !isRiver(x, z) && !isRiver(x + a[0], z + a[1]) && !isRiver(x + b[0], z + b[1])) {
-        // The prism keeps the (-x, +z) half at rotation 0: turn it towards the high corner.
-        const rot = turnCorner(-1, 1, a[0] + b[0], a[1] + b[1]);
-        put(diag(h), x, z, { y: l * STEP - SINK, sy: (h - l) * STEP + SINK, rot });
-        put(diagTop(h), x, z, { y: (h - 1) * STEP - LIP, sy: STEP, rot });
-        filled = true;
-      }
-    }
     if (l === 0) continue;
-
-    // A corner of high ground with two lower sides: cut on the diagonal down to them.
-    if (!filled && c !== Cell.Base && c !== Cell.River && c !== Cell.Pass) {
-      let cut = false;
-      for (let i = 0; i < 4 && !cut; i++) {
-        const a = SIDES[i]!, b = SIDES[(i + 1) % 4]!;
-        const la = n[i]!, lb = n[(i + 1) % 4]!, opp1 = n[(i + 2) % 4]!, opp2 = n[(i + 3) % 4]!;
-        if (la < l && la === lb && opp1 >= l && opp2 >= l && lv(x + a[0] + b[0], z + a[1] + b[1]) <= la) {
-          const rot = turnCorner(-1, 1, -(a[0] + b[0]), -(a[1] + b[1]));
-          if (la >= 1) put('nature/ground_grass', x, z, { y: la * STEP });
-          put(diag(l), x, z, { y: la * STEP - SINK, sy: (l - la) * STEP + SINK, rot });
-          put(diagTop(l), x, z, { y: (l - 1) * STEP - LIP, sy: STEP, rot });
-          cut = true;
-        }
-      }
-      if (cut) continue;
-    }
+    // A tile with lower ground around it sits where the outline wanders (landmesh.ts): nothing stands there.
+    let edge = false;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (lv(x + dx, z + dz) < l) edge = true;
 
     // The top: a river, the pass's path, or ground.
     const y = l * STEP;
@@ -147,19 +96,10 @@ export function decorate(map: WorldMap): Placement[] {
       SIDES.forEach(([dx, dz], i) => { if (dx === 0 && (cell(x, z + dz) === Cell.Pass || lv(x, z + dz) === 1)) open |= 1 << i; });
       const p = channel(open, 'path') ?? channel(STRAIGHT, 'path')!;
       put(p.name, x, z, { y, rot: p.rot });
-    } else {
-      put('nature/ground_grass', x, z, { y });
     }
 
-    // Walls down to every lower side (a river falls into the sea).
-    SIDES.forEach((d, i) => {
-      const below = n[i]!;
-      if (below >= l) return;
-      const intoSea = c === Cell.River && cell(x + d[0], z + d[1]) !== Cell.River && below === 0;
-      wall(x, z, d, below, l, intoSea ? 'nature/cliff_waterfall_rock' : undefined);
-    });
-
-    // What grows there.
+    // What grows there (the ground itself is landmesh.ts).
+    if (edge) continue;
     switch (c) {
       case Cell.Mountain: {
         const e = map.elevation[z * map.w + x] ?? 0;
