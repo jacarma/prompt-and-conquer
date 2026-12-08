@@ -40,11 +40,9 @@ services:
       # The bridge's key to its API (HTTP basic auth, user `opencode`).
       OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD:?set OPENCODE_SERVER_PASSWORD in .env}
       OPENCODE_CONFIG: /etc/pac/opencode.json
-      # The model provider's key: set the one you use in .env.
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # No provider keys here: the player gives them in the game's settings,
+      # and OpenCode keeps them in its volume. (As variables, ${VAR} would also
+      # pick up any key exported in the terminal that starts the sandbox.)
       TZ: ${PAC_TZ:-Europe/Madrid}
       # Out through the proxy only.
       HTTPS_PROXY: http://proxy:3128

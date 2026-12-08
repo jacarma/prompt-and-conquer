@@ -166,12 +166,7 @@ async function main() {
       if (card.isOpen()) card.close();
       void setCard.open();
     });
-    void setCard.ready().then((ok) => {
-      if (ok === false) {
-        toast(t('Falta la clave del modelo: sin ella, el agente no puede trabajar.'));
-        void setCard.open();
-      }
-    });
+    void setCard.ready().then((ok) => { if (ok === false) void setCard.openRequired(); });
   } else gear.hidden = true;
   // Mundos: tap the project's name.
   if (backend.worlds) {

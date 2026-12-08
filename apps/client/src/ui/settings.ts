@@ -13,6 +13,8 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   const lang = $<HTMLSelectElement>('setLang'), provider = $<HTMLSelectElement>('setProvider'), model = $<HTMLSelectElement>('setModel');
   const key = $<HTMLInputElement>('setKey'), go = $<HTMLButtonElement>('setGo');
   let info: SettingsInfo | undefined;
+  /** First start: no provider has a key yet, and the game can't work without one. */
+  let required = false;
 
   const option = (value: string, text: string) => {
     const o = document.createElement('option');
@@ -55,6 +57,8 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   go.addEventListener('click', async () => {
     go.disabled = true;
     const typed = key.value.trim();
+    const chosen = info?.providers.find((p) => p.id === provider.value);
+    if (required && !typed && !chosen?.connected) return toast(t('Falta la clave de API de {name}.', { name: chosen?.name ?? provider.value }));
     const error = await settings.save({
       lang: lang.value === 'en' ? 'en' : 'es',
       ...(model.value ? { model: model.value } : {}),
@@ -63,6 +67,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     go.disabled = false;
     if (error) return toast(error);
     key.value = '';
+    required = false;
     card.classList.remove('on');
     const langChanged = info && (info.lang ?? 'es') !== lang.value;
     toast(typed ? t('Guardado. El agente ya tiene la clave.') : t('Guardado.'));
@@ -71,12 +76,27 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   });
   $('setClose').addEventListener('click', () => { key.value = ''; card.classList.remove('on'); });
 
+  function show(first: boolean) {
+    required = first;
+    $('setTitle').textContent = first ? t('Antes de empezar') : t('El juego');
+    $('setFirst').hidden = !first;
+    $('setClose').hidden = first;
+    card.classList.add('on');
+  }
+
   return {
     async open() {
       const i = await settings.get();
       if ('error' in i) return toast(i.error);
       render(i);
-      card.classList.add('on');
+      show(false);
+    },
+    /** The first start's step: the settings, until a provider has a key. */
+    async openRequired() {
+      const i = await settings.get();
+      if ('error' in i) return toast(i.error);
+      render(i);
+      show(true);
     },
     close: () => card.classList.remove('on'),
     /** Whether the agent can work: some offered provider has a key. Undefined if unknown. */

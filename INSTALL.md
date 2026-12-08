@@ -13,46 +13,29 @@ Prompt & Conquer is a mobile-first, RTS-style game for steering an AI coding age
 
 Recommended: run it under a fresh macOS/Linux user without your personal logins, SSH keys or cloud sessions. The agent is boxed in (see [Security](#security)), but defence in depth is cheap.
 
-## Install
+## Install and start
 
 ```sh
 git clone https://github.com/<owner>/prompt-and-conquer.git
-cd prompt-and-conquer/infra/sandbox
-cp .env.example .env
-# The password the bridge uses to talk to the agent's server:
-sed -i.bak "s/^OPENCODE_SERVER_PASSWORD=.*/OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 24)/" .env
-docker compose up -d --build
-./scripts/check-isolation.sh     # every line should say «ok»
+cd prompt-and-conquer
+./start.sh
 ```
 
-The first build takes a few minutes. If `check-isolation.sh` prints a DNS warning, update Docker: your version forwards DNS from internal networks, which is a way out for data. It tests your router at `192.168.1.1` by default; pass your router's address if it is another.
+The first time it sets things up (the settings file, a password between the game and the agent), asks whether you also want to play from your phone, builds everything (a few minutes) and **opens the game in your browser, already paired**. If you said yes to the phone, it also prints a **QR code**: scan it with the phone, on the same Wi-Fi.
 
-Keep provider keys **out of your shell environment** when you start it: Compose passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and `DEEPSEEK_API_KEY` from your terminal into the agent's container. You'll give the key in the game instead.
+In the game, **before you start**, connect the agent to a model: pick the provider, paste its API key and pick the model. The key goes to the agent's server and nowhere else; it is never written in a file of the project. You can change it later with ⚙.
 
-## First start
+`./start.sh` is also how you start it again on later days. `./start.sh --phone` opens it to your home Wi-Fi (with a new QR), `./start.sh --local` closes it to this computer only.
 
-1. Get the pairing link: `docker compose logs bridge | grep emparejar`. Open it on this computer (it starts with `http://localhost:8080/#pair=…`). The game keeps the token and wipes it from the address bar.
-2. The **settings** card opens by itself (or tap ⚙): pick the **language**, the **provider**, paste its **API key**, and pick the **model**. The key goes to the agent's server and nowhere else.
-3. Tap **Construir / Build** and ask for something small. The agent will ask questions (tap an option or write your own), propose a plan, and build. The building is finished only when there is a new commit.
+To check the isolation (every line should say «ok»): `infra/sandbox/scripts/check-isolation.sh`. If it prints a DNS warning, update Docker. It tests your router at `192.168.1.1` by default; pass your router's address if it is another.
 
-OpenCode's first request after starting takes about half a minute while it prepares the project.
+## The phone
 
-## Playing from your phone
+On the Wi-Fi the game travels **unencrypted** (plain HTTP): anyone on the same network could see what you play and the game's token. Secrets you type on the phone (provider keys, the GitHub token) are encrypted in the browser with the bridge's public key, which came in the QR code, so listening on the Wi-Fi isn't enough to read them; someone actively tampering with the network could still serve a different page. Play this way only at home, and go back with `./start.sh --local` when you're done.
 
-By default the game only listens on this computer. To use your phone on your **home** Wi-Fi:
+If the phone doesn't load the game: allow Docker through the macOS firewall, and avoid guest networks (they isolate devices from each other).
 
-1. In `infra/sandbox/.env`: `PAC_BIND=0.0.0.0`, then `docker compose up -d edge`.
-2. Find your computer's Wi-Fi address (macOS: `ipconfig getifaddr en0`) and print a QR code:
-
-   ```sh
-   docker compose exec bridge node --experimental-strip-types packages/bridge/scripts/pair.ts http://<your-ip>:8080/
-   ```
-
-3. Scan it with the phone. If it doesn't load: allow Docker through the macOS firewall, and avoid guest networks (they isolate devices from each other).
-
-On the Wi-Fi the game travels **unencrypted** (plain HTTP): anyone on the same network could see what you play and the game's token. Secrets you type on the phone (provider keys, the GitHub token) are encrypted in the browser with the bridge's public key, which came in the QR code, so listening on the Wi-Fi isn't enough to read them; someone actively tampering with the network could still serve a different page. Play this way only at home, and set `PAC_BIND=127.0.0.1` again when you're done.
-
-To revoke every paired device: `docker compose exec bridge rm /data/token && docker compose restart bridge`, then pair again.
+To revoke every paired device: `docker compose exec bridge rm /data/token && docker compose restart bridge` (in `infra/sandbox`), then `./start.sh` again for a new link.
 
 ## In the game
 
@@ -86,6 +69,7 @@ Before `down -v`, back up what you want to keep, e.g. `docker run --rm -v pac-sa
 - **«Nombre desconocido» / 421**: you opened the game through a host name (like `macbook.local`); add it to `PAC_HOSTS` in `.env` and `docker compose up -d bridge`. IP addresses always work.
 - **The phone shows the map but asks to pair**: the link didn't arrive whole; scan the QR again instead of typing the address.
 - **«No connection to OpenCode»** right after starting: wait half a minute; the agent's server is preparing the project.
+- **The game opens but asks to pair**: open the link `./start.sh` printed (it carries the pairing), not just `localhost:8080`.
 - **The agent can't reach its provider**: the provider's API domain must be in `squid/allowlist.txt` (then `docker compose restart proxy`).
 
 ## License

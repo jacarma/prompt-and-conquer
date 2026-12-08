@@ -21,9 +21,14 @@ if (!token) {
   console.error('No hay token: arranca el bridge una vez (lo crea) o pon PAC_TOKEN.');
   process.exit(1);
 }
-const base = (process.argv[2] ?? process.env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
+const base = (process.argv.slice(2).find((a) => !a.startsWith('--')) ?? process.env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
 // The bridge's public key goes along: secrets typed on the phone are sealed with it.
 const link = `${base}#pair=${token}&k=${sealKey(join(resolve(process.env['PAC_DATA_DIR'] ?? './data'), 'seal.json')).publicKey}`;
+// --link: just the link (start.sh opens it in the browser).
+if (process.argv.includes('--link')) {
+  console.log(link);
+  process.exit(0);
+}
 qr.generate(link, { small: true }, (out) => {
   console.log(out);
   console.log(link);

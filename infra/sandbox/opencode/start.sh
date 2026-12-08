@@ -44,12 +44,6 @@ setup() {
   mv -Tf /repo/.current /repo/current
 }
 
-# Provider keys left empty in .env arrive as empty variables, which OpenCode
-# takes for a key: the setup card would say it has one.
-for v in DEEPSEEK_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
-  eval "[ -n \"\${$v:-}\" ]" || unset "$v"
-done
-
 pid=
 trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT
 while :; do

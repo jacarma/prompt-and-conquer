@@ -333,4 +333,8 @@ export const EN: Record<string, string> = {
   'No': 'No',
   '✕': '✕',
   '⌖': '⌖',
+  'Antes de empezar': 'Before you start',
+  'Antes de empezar, conecta el agente a un modelo: elige el proveedor y pega su clave de API (mejor una solo para esto, con límite de gasto).':
+    'Before you start, connect the agent to a model: pick the provider and paste its API key (better one just for this, with a spending limit).',
+  'Falta la clave de API de {name}.': 'The API key for {name} is missing.',
 };

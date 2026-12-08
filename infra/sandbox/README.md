@@ -56,23 +56,15 @@ Montaje del MacBook dedicado: el agente (OpenCode) en una red sin salida, con un
 
 Opcional: el Mac en la **Wi-Fi de invitados** con aislamiento de clientes, para que, aunque algo escapara de Docker, no vea el resto de la casa. Entonces el móvil llega por Tailscale (paso 4).
 
-### 2. El modelo: una clave con límite de gasto
+### 2. Arrancar
 
-Una API key solo para esto, con poco saldo o un límite mensual. Ponla en `.env` en la variable de su proveedor (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` u `OPENROUTER_API_KEY`) y elige el modelo en `PAC_MODEL` (`proveedor/modelo`, como los nombra OpenCode; por defecto `deepseek/deepseek-flash`). El dominio del proveedor tiene que estar en `squid/allowlist.txt`. Esa clave solo la ve OpenCode.
+Desde la raíz del repo: `./start.sh`. La primera vez crea `.env` (con la contraseña entre el bridge y OpenCode), pregunta si quieres jugar también desde el móvil, levanta la pila y abre el juego ya emparejado; con el móvil, imprime además el QR. Los días siguientes, lo mismo. `--phone` y `--local` cambian el acceso (paso 4).
 
-### 3. Levantar la pila
+### 3. El modelo: una clave con límite de gasto
 
-```sh
-cd infra/sandbox
-cp .env.example .env     # la clave del paso 2
-sed -i '' "s/^OPENCODE_SERVER_PASSWORD=.*/OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 24)/" .env
-docker compose up -d --build
-./scripts/check-isolation.sh
-```
+Una API key solo para esto, con poco saldo o un límite mensual. **Se da en el juego**: la primera vez, los ajustes salen como paso obligatorio («Antes de empezar»); después, en ⚙. El bridge se la pasa a OpenCode por su API y OpenCode la guarda en su volumen: no va en `.env` ni en el compose (con `${VAR}`, Compose cogería también una clave exportada en la terminal). El dominio del proveedor tiene que estar en `squid/allowlist.txt`.
 
-Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos. `check-isolation.sh` prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra.
-
-La primera vez, OpenCode crea el proyecto vacío (`main`) y su clon, y tarda medio minuto en preparar el proyecto.
+Para comprobar el aislamiento: `./scripts/check-isolation.sh`. Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos. Prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra.
 
 ### 4. Cómo se llega al juego
 
