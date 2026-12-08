@@ -73,6 +73,17 @@ const repo: Repo | undefined = repoDir ? localRepo(repoDir, env['PAC_REPO_URL'] 
 const settingsFile = join(dataDir, 'settings.json');
 let settings = readSettings(settingsFile);
 setBridgeLang(settings.lang ?? 'es');
+// The drones: as many agents at once as the settings say, each in its own
+// clone of the world's project (the agent's container makes them: /ctl/drones).
+const drones = () => settings.drones ?? 2;
+const units = () => Array.from({ length: drones() }, (_, i) => (i === 0 ? unit : `dron-${i + 1}`));
+const workspace = env['PAC_WORKSPACE_DIR'];
+const dirOf = (u: string) => (workspace ? `${workspace}/${world.id}${u === unit ? '' : `--${u}`}` : undefined);
+const tellDrones = () => {
+  if (!ctlDir) return;
+  try { writeFileSync(join(ctlDir, 'drones'), `${drones()}\n`); } catch (e) { console.error('[bridge] /ctl/drones', e); }
+};
+tellDrones();
 const harness = openCodeHarness({
   url: env['OPENCODE_URL'] ?? 'http://opencode:4096',
   ...(env['OPENCODE_SERVER_PASSWORD'] ? { password: env['OPENCODE_SERVER_PASSWORD'] } : {}),
@@ -81,6 +92,8 @@ const harness = openCodeHarness({
   defaultUnit: unit,
   // The providers signed in with start.sh --provider: the game offers only these.
   offered: (env['PAC_PROVIDERS'] ?? '').split(/[\s,]+/).filter(Boolean),
+  dirOf,
+  units,
 });
 
 // How buildings look: a classifier (PAC_ARCHITECT_URL + _MODEL, _KEY if it needs one), the
@@ -92,7 +105,7 @@ const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
     : keywordArchitect;
 console.log(`[bridge] arquitecto: ${architect.name}`);
 const orders = new Orders({
-  translator, architect, file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
+  translator, architect, units, file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
   // The architect answers after the building has started: its looks arrive then.
   later: (step) => apply(step),
 });
@@ -112,6 +125,11 @@ const call = (c: HarnessCall) => {
 apply = (step: Step) => {
   publish(step.events);
   for (const c of step.calls) call(c);
+  // A drone may have come free (or a building): queued orders go out.
+  if (step.events.length || step.calls.length) {
+    const next = orders.drain();
+    if (next.events.length || next.calls.length) apply(next);
+  }
 };
 const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: tr('Error con el encargo: {error}', { error: e instanceof Error ? e.message : String(e) }) }));
 
@@ -142,7 +160,7 @@ harness.start({
     // After (re)connecting: an order the agent isn't on, with nothing left to arrive, would wait forever.
     if (e.type === 'pending') {
       setTimeout(() => {
-        if (harness.idle(unit) && orders.active(unit) && !orders.active(unit)!.decision) apply(orders.undelivered(unit));
+        for (const u of units()) if (harness.idle(u) && orders.active(u) && !orders.active(u)!.decision) apply(orders.undelivered(u));
       }, 10_000);
     }
     // A subscription whose session couldn't be renewed, or a key that stopped working: the player signs in again.
@@ -224,9 +242,16 @@ const server = createBridgeServer({
   },
   ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
   ...(harness.providers ? { settings: {
-    get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es' }),
+    get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es', drones: drones() }),
     providers: () => harness.providers!(),
-    set: (s) => { settings = { ...settings, ...s }; saveSettings(settingsFile, settings); setBridgeLang(settings.lang ?? 'es'); },
+    set: (s) => {
+      settings = { ...settings, ...s };
+      saveSettings(settingsFile, settings);
+      setBridgeLang(settings.lang ?? 'es');
+      tellDrones();
+      // More drones now: queued orders may go.
+      apply(orders.drain());
+    },
   } } : {}),
   worlds: {
     current: world,
@@ -244,8 +269,7 @@ const server = createBridgeServer({
   },
   onOrder: (text, moduleId) => {
     if (!connected) return { ok: false, status: 503, message: tr('Sin conexión con {harness}.', { harness: harness.name }) };
-    const r = orders.create(unit, text, moduleId);
-    if ('busy' in r) return { ok: false, status: 409, message: tr('El agente ya está con «{name}».', { name: r.busy.name }) };
+    const r = orders.order(text, moduleId);
     if ('unknown' in r) return { ok: false, status: 404, message: tr('Esa obra no la construyó un agente: no se puede mejorar desde aquí.') };
     apply(r);
     return { ok: true };

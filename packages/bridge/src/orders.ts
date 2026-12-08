@@ -27,7 +27,8 @@ import { bridgeLang, tr } from './lang.ts';
  * signals, so the protocol is in the messages it gets (see the texts below).
  */
 
-export type OrderPhase = 'talking' | 'building' | 'done' | 'discarded';
+/** `queued`: waiting for a free drone (or for its building's drone to finish); no session yet. */
+export type OrderPhase = 'queued' | 'talking' | 'building' | 'done' | 'discarded';
 
 export interface Order {
   id: string;
@@ -89,6 +90,8 @@ export interface OrdersOptions {
   player?: string;
   /** Where steps that come later go (the architect's answer, which never holds a building up). */
   later?: (s: Step) => void;
+  /** The drones that may work at once (their units); orders beyond them wait in the queue. */
+  units?: () => readonly string[];
   /** For tests. */
   newId?: () => string;
 }
@@ -158,12 +161,14 @@ export class Orders {
   private architect: Architect;
   private player: string;
   private later: (s: Step) => void;
+  private units: () => readonly string[];
   /** The architect's answers still on the way, for tests. */
   designing: Promise<unknown> = Promise.resolve();
 
   constructor(opts: OrdersOptions) {
     this.t = opts.translator;
     this.later = opts.later ?? (() => {});
+    this.units = opts.units ?? (() => []);
     this.player = opts.player ?? 'el jugador';
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
@@ -181,7 +186,80 @@ export class Orders {
     return this.orders;
   }
 
-  /** The player asks for something: a new building, or an improvement of `moduleId`. */
+  /**
+   * The player asks for something: a free drone takes it, or it waits in the
+   * queue (for a drone, or for the one already working on that building).
+   */
+  order(text: string, moduleId?: string): (Step & { queued?: boolean }) | { unknown: string } {
+    if (moduleId !== undefined && !this.orders.some((x) => mod(x) === moduleId && x.phase === 'done')) return { unknown: moduleId };
+    const blocked = moduleId !== undefined && this.busyBuilding(moduleId);
+    const free = this.freeUnit();
+    if (free && !blocked && !this.queue().length) {
+      const r = this.create(free, text, moduleId);
+      return 'busy' in r ? none() : r;
+    }
+    const last = moduleId !== undefined ? this.orders.filter((x) => mod(x) === moduleId && x.phase === 'done').at(-1) : undefined;
+    const o: Order = last
+      ? { id: `obra-${this.newId()}`, moduleId: mod(last), improves: true, sessionKey: '', text, phase: 'queued', name: last.name, kind: last.kind!, tile: last.tile!, progress: 0, decisions: 0 }
+      : { id: `obra-${this.newId()}`, sessionKey: '', text, phase: 'queued', name: clip(text, 40), kind: classify(text), tile: this.freeSite(), progress: 0, decisions: 0 };
+    this.orders.push(o);
+    this.save();
+    return {
+      queued: true,
+      events: [
+        gameEvent('game:notice', { message: tr('En cola: «{text}»', { text: clip(text, 80) }) }),
+        ...(last ? [] : [gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! })]),
+        gameEvent('game:queue', { waiting: this.queue().length }),
+      ],
+      calls: [],
+    };
+  }
+
+  /** Queued orders that can go now (a drone free, their building free), sent out in order. */
+  drain(): Step {
+    const out: Step = { events: [], calls: [] };
+    for (const o of this.queue()) {
+      if (o.moduleId !== undefined && this.busyBuilding(o.moduleId)) continue;
+      const unit = this.freeUnit();
+      if (!unit) break;
+      const r = this.start(o, unit, true);
+      out.events.push(...r.events);
+      out.calls.push(...r.calls);
+    }
+    if (out.events.length) out.events.push(gameEvent('game:queue', { waiting: this.queue().length }));
+    return out;
+  }
+
+  /** Orders waiting for a drone, oldest first. */
+  queue(): Order[] {
+    return this.orders.filter((o) => o.phase === 'queued');
+  }
+
+  private freeUnit(): string | undefined {
+    return this.units().find((u) => !this.active(u));
+  }
+
+  /** Whether a drone is on this building now (one drone per building). */
+  private busyBuilding(moduleId: string): boolean {
+    return this.orders.some((x) => mod(x) === moduleId && (x.phase === 'talking' || x.phase === 'building'));
+  }
+
+  /** A queued order sets out with `unit`. */
+  private start(o: Order, unit: string, fromQueue: boolean): Step {
+    o.sessionKey = unit;
+    o.phase = 'talking';
+    this.save();
+    const last = o.improves ? this.orders.filter((x) => mod(x) === mod(o) && x.phase === 'done').at(-1) : undefined;
+    return {
+      events: [
+        ...(fromQueue ? [gameEvent('game:notice', { message: o.improves ? tr('Sale de la cola la mejora de «{name}»', { name: o.name }) : tr('Sale de la cola: «{text}»', { text: clip(o.text, 80) }) })] : []),
+        ...this.t.goTo(unit, o.tile, o.improves ? tr('Pensando la mejora') : tr('Pensando el encargo')),
+      ],
+      calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url), true)],
+    };
+  }
+
+  /** A new building, or an improvement of `moduleId`, for this drone now. */
   create(sessionKey: string, text: string, moduleId?: string): Step | { busy: Order } | { unknown: string } {
     const busy = this.active(sessionKey);
     if (busy) return { busy };
@@ -313,7 +391,9 @@ export class Orders {
       // A finished building's decision (it doesn't start in the port): fixing it is an improvement.
       this.save();
       if (a.choice !== 'fix') return none();
-      const r = this.create(o.sessionKey, `Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o));
+      const r = this.units().length
+        ? this.order(`Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o))
+        : this.create(o.sessionKey, `Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o));
       if ('busy' in r) return { events: [gameEvent('game:notice', { message: tr('El agente está con «{busy}»: pídele el arreglo de «{name}» después, con «Mejorar».', { busy: r.busy.name, name: o.name }) })], calls: [] };
       if ('unknown' in r) return none();
       return r;
@@ -522,11 +602,13 @@ export class Orders {
   reopen(): AguiEvent[] {
     const out: AguiEvent[] = [];
     for (const o of this.orders) {
-      if (o.phase === 'discarded') continue;
+      // Queued ones have no drone yet: they wait on the ship.
+      if (o.phase === 'discarded' || o.phase === 'queued') continue;
       // A finished building may have a question of its own (it doesn't run in the port).
       if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')));
       if (o.decision) out.push(...this.t.ask(o.sessionKey, o.decision));
     }
+    out.push(gameEvent('game:queue', { waiting: this.queue().length }));
     return out;
   }
 

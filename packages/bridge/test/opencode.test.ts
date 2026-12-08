@@ -25,7 +25,7 @@ async function fakeOpenCode() {
     const path = req.url ?? '/';
     requests.push({ method: req.method ?? '', path, body: body ? JSON.parse(body) : undefined, ...(req.headers.authorization ? { auth: req.headers.authorization } : {}) });
     const json = (v: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-    if (path === '/event') {
+    if (path === '/event' || path === '/global/event') {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(`data: ${JSON.stringify({ type: 'server.connected', properties: {} })}\n\n`);
       streams.add(res);
@@ -46,7 +46,8 @@ async function fakeOpenCode() {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     state,
-    emit: (type: string, properties: object) => { for (const s of streams) s.write(`data: ${JSON.stringify({ id: 'evt_x', type, properties })}\n\n`); },
+    // As /global/event sends them: each one wrapped, with its folder.
+    emit: (type: string, properties: object) => { for (const s of streams) s.write(`data: ${JSON.stringify({ directory: '/workspace', payload: { id: 'evt_x', type, properties } })}\n\n`); },
     close: () => new Promise<void>((r) => { for (const s of streams) s.end(); server.closeAllConnections(); server.close(() => r()); }),
   };
 }

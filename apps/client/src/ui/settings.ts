@@ -10,6 +10,7 @@ import { t } from '../i18n.ts';
 export function createSettingsCard(settings: NonNullable<Backend['settings']>, toast: (msg: string) => void) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('setCard');
+  const drones = $<HTMLSelectElement>('setDrones');
   const lang = $<HTMLSelectElement>('setLang'), provider = $<HTMLSelectElement>('setProvider'), model = $<HTMLSelectElement>('setModel');
   const go = $<HTMLButtonElement>('setGo');
   let info: SettingsInfo | undefined;
@@ -34,6 +35,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   function render(i: SettingsInfo) {
     info = i;
     lang.value = i.lang ?? 'es';
+    drones.value = String(i.drones ?? 2);
     const none = !i.providers.some((p) => p.connected);
     $('setFirst').hidden = !none;
     for (const id of ['setProviderH', 'setProvider', 'setModel']) $(id).hidden = none;
@@ -50,6 +52,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     go.disabled = true;
     const error = await settings.save({
       lang: lang.value === 'en' ? 'en' : 'es',
+      drones: Number(drones.value),
       ...(model.value && !model.hidden ? { model: model.value } : {}),
     });
     go.disabled = false;

@@ -17,7 +17,12 @@ Trabajas para alguien que te da encargos desde un juego de estrategia en el móv
 
 ## El proyecto
 
-- Trabajas en el directorio actual (`/workspace/<mundo>`), un clon del repo del proyecto (`origin`, rama `main`). Lo terminado se sube con `git push origin main`: es lo que cuenta como hecho.
-- Si el proyecto tiene un repo de origen (GitHub, GitLab), cada push a `main` se copia allí solo. Si al subir ves un aviso `[pac]` de que no se pudo copiar, dilo al terminar: no lo arregles forzando nada.
+- Trabajas en el directorio actual, tu propio clon del repo del proyecto (`origin`, rama `main`). Lo terminado se sube con `git push origin main`: es lo que cuenta como hecho.
+- **Otros agentes trabajan a la vez** en el mismo proyecto, cada uno en su clon y en otra parte. Por eso:
+  - Antes de empezar, `git pull --rebase origin main`.
+  - Para terminar: `git pull --rebase origin main`, resuelve los conflictos si los hay (conservando lo que hicieron los demás), comprueba que sigue funcionando, y `git push origin main`. Si el push falla porque `main` ha avanzado, repítelo.
+  - Nunca `git push --force` ni reescribas lo que ya está en `main`.
+  - Si un conflicto no se puede resolver sin decidir algo del producto, pregunta (decisión `Construir`).
+- Si el proyecto tiene un repo en GitHub, el juego copia allí cada `main` nuevo: no tienes que hacer nada.
 - Commits pequeños, con mensajes en español que digan qué cambia.
 - Solo hay salida a internet a través de una lista blanca (tu proveedor de modelos y los registros de paquetes). Si algo falla por red, dilo en lugar de buscar rodeos.

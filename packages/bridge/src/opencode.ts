@@ -22,6 +22,13 @@ export interface OpenCodeOptions {
   model?: string | (() => string | undefined);
   /** The providers offered to the player (their API domains must be in the proxy's allowlist). */
   offered?: readonly string[];
+  /**
+   * The folder each unit works in (its own clone of the project), or none for
+   * the server's own. OpenCode runs one instance per folder in the same server.
+   */
+  dirOf?: (unit: string) => string | undefined;
+  /** Every unit that may work, to look for what is pending in their folders after a (re)connect. */
+  units?: () => readonly string[];
   /** JSON file for the unit → session map. */
   file?: string;
   /** Where questions and approvals of unknown sessions land. */
@@ -126,8 +133,9 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
   // When each unit was last sent a message: a session that hasn't turned busy yet isn't idle.
   const sentAt = new Map<string, number>();
 
-  const api = async (method: string, path: string, body?: unknown, timeoutMs = 30_000): Promise<unknown> => {
-    const r = await get(base + path, {
+  const api = async (method: string, path: string, body?: unknown, timeoutMs = 30_000, dir?: string): Promise<unknown> => {
+    const where = dir ? `${path.includes('?') ? '&' : '?'}directory=${encodeURIComponent(dir)}` : '';
+    const r = await get(base + path + where, {
       method,
       headers: { ...auth, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -144,11 +152,14 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
   let status: (s: HarnessStatus) => void = () => {};
 
   const unitOf = (session: string | undefined) => (session ? owner.get(session) : undefined);
+  const dirOf = (unit: string | undefined) => (unit ? o.dirOf?.(unit) : undefined);
+  /** The folder a question or a permission was asked in: its answer goes there. */
+  const askedIn = new Map<string, string | undefined>();
   const turnOf = (session: string) => `${session}:${turns.get(session) ?? 0}`;
 
   /** The last thing the agent said in this session. */
   async function lastWords(session: string): Promise<string> {
-    const msgs = await api('GET', `/session/${session}/message`).catch(() => []);
+    const msgs = await api('GET', `/session/${session}/message`, undefined, 30_000, dirOf(unitOf(session))).catch(() => []);
     if (!Array.isArray(msgs)) return '';
     for (let i = msgs.length - 1; i >= 0; i--) {
       const m = obj(msgs[i]);
@@ -211,11 +222,13 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
         return;
       }
       case 'question.asked': {
+        askedIn.set(str(p['id']) ?? '', dirOf(unitOf(session)));
         const q = readQuestion(p, unitOf(session) ?? defaultUnit);
         if (q) emit({ type: 'question', question: q });
         return;
       }
       case 'permission.asked': {
+        askedIn.set(str(p['id']) ?? '', dirOf(unitOf(session)));
         const a = readPermission(p, unitOf(session) ?? defaultUnit);
         if (a) emit({ type: 'approval', approval: a });
         return;
@@ -256,18 +269,26 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
 
   /** What is pending and who is working right now: the truth after a (re)connect. */
   async function sync(): Promise<void> {
-    const states = obj(await api('GET', '/session/status').catch(() => ({}))) ?? {};
+    const units = [...new Set([...current.keys(), ...(o.units?.() ?? [])])];
+    const dirs = [...new Set(units.map((u) => dirOf(u)))];
+    const states: Json = {};
+    const qs: unknown[] = [], ps: unknown[] = [];
+    for (const dir of dirs) {
+      Object.assign(states, obj(await api('GET', '/session/status', undefined, 30_000, dir).catch(() => ({}))) ?? {});
+      const [q, a] = await Promise.all([api('GET', '/question', undefined, 30_000, dir).catch(() => []), api('GET', '/permission', undefined, 30_000, dir).catch(() => [])]);
+      for (const x of Array.isArray(q) ? q : []) { qs.push(x); askedIn.set(str(obj(x)?.['id']) ?? '', dir); }
+      for (const x of Array.isArray(a) ? a : []) { ps.push(x); askedIn.set(str(obj(x)?.['id']) ?? '', dir); }
+    }
     for (const [u, session] of current) {
       const st = str(obj(states[session])?.['type']) ?? 'idle';
       if (st === 'busy' || st === 'retry') started(session, u);
       else if ((awaiting.has(u) || busy.has(session)) && Date.now() - (sentAt.get(u) ?? 0) > 15_000) await ended(session, u);
     }
-    const [qs, ps] = await Promise.all([api('GET', '/question').catch(() => []), api('GET', '/permission').catch(() => [])]);
-    const questions = (Array.isArray(qs) ? qs : []).flatMap((q: unknown) => {
+    const questions = qs.flatMap((q: unknown) => {
       const x = readQuestion(q, unitOf(str(obj(q)?.['sessionID'])) ?? defaultUnit);
       return x ? [x] : [];
     });
-    const approvals = (Array.isArray(ps) ? ps : []).flatMap((a: unknown) => {
+    const approvals = ps.flatMap((a: unknown) => {
       const x = readPermission(a, unitOf(str(obj(a)?.['sessionID'])) ?? defaultUnit);
       return x ? [x] : [];
     });
@@ -284,7 +305,8 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
         // A request sent while OpenCode is still starting can hang without an answer: try again.
         const ac = abort;
         const noAnswer = setTimeout(() => ac.abort(), 20_000);
-        const r = await get(`${base}/event`, { headers: { ...auth, accept: 'text/event-stream' }, signal: abort.signal }).finally(() => clearTimeout(noAnswer));
+        // Every folder's events in one stream (each wrapped with its folder).
+        const r = await get(`${base}/global/event`, { headers: { ...auth, accept: 'text/event-stream' }, signal: abort.signal }).finally(() => clearTimeout(noAnswer));
         if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
         status({ state: 'connected' });
         wait = 1000;
@@ -304,6 +326,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
             if (!data) continue;
             let e: Json | undefined;
             try { e = obj(JSON.parse(data)); } catch { continue; }
+            if (e && 'payload' in e) e = obj(e['payload']);
             const type = str(e?.['type']);
             if (type) await handle(type, obj(e!['properties']) ?? {}).catch((err: unknown) => console.error('[opencode] evento', type, err));
           }
@@ -333,7 +356,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           let session = current.get(c.unit);
           if (c.fresh || !session) {
             // The first request of a fresh OpenCode prepares the project: it can take half a minute.
-            const s = obj(await api('POST', '/session', { title: clip(c.text.split('\n').find((l) => l.trim()) ?? 'Encargo', 80) }, 120_000));
+            const s = obj(await api('POST', '/session', { title: clip(c.text.split('\n').find((l) => l.trim()) ?? 'Encargo', 80) }, 120_000, dirOf(c.unit)));
             const id = str(s?.['id']);
             if (!id) throw new Error('OpenCode no devolvió la sesión');
             if (session) owner.delete(session);
@@ -346,7 +369,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           sentAt.set(c.unit, Date.now());
           save();
           const model = modelNow();
-          await api('POST', `/session/${session}/prompt_async`, { ...(model ? { model } : {}), parts: [{ type: 'text', text: c.text }] }, 120_000).catch((e: unknown) => {
+          await api('POST', `/session/${session}/prompt_async`, { ...(model ? { model } : {}), parts: [{ type: 'text', text: c.text }] }, 120_000, dirOf(c.unit)).catch((e: unknown) => {
             awaiting.delete(c.unit);
             save();
             throw e;
@@ -354,18 +377,18 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
           return;
         }
         case 'answer':
-          await api('POST', c.answers ? `/question/${c.id}/reply` : `/question/${c.id}/reject`, c.answers ? { answers: c.answers } : {});
+          await api('POST', c.answers ? `/question/${c.id}/reply` : `/question/${c.id}/reject`, c.answers ? { answers: c.answers } : {}, 30_000, askedIn.get(c.id));
           return;
         case 'abort': {
           const session = current.get(c.unit);
           awaiting.delete(c.unit);
           save();
-          if (session) await api('POST', `/session/${session}/abort`, {});
+          if (session) await api('POST', `/session/${session}/abort`, {}, 30_000, dirOf(c.unit));
           return;
         }
         case 'approve':
           // OpenCode answers once the tool goes on, which can take a while: what matters is that it was sent.
-          await api('POST', `/permission/${c.id}/reply`, { reply: c.reply }, 5_000).catch((e: unknown) => {
+          await api('POST', `/permission/${c.id}/reply`, { reply: c.reply }, 5_000, askedIn.get(c.id)).catch((e: unknown) => {
             if (!(e instanceof Error && e.name === 'TimeoutError')) throw e;
           });
           return;

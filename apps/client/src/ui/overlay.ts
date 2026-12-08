@@ -140,7 +140,7 @@ export function createOverlay(
       at(tag, project(layout.abs(spot.x, spot.z, 1.9)), true);
     }
     const ship = el('ship', div('tag px'));
-    text(ship, t('NAVE'));
+    text(ship, state.queue ? t('NAVE · {n} EN COLA', { n: state.queue }) : t('NAVE'));
     at(ship, project(world.shipLabelSpot()));
     const gate = el('way:pass', div('tag px fog'));
     text(gate, t('PASO · SIN DEFENSAS'));

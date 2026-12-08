@@ -33,7 +33,7 @@ export interface Backend {
   settings?: {
     get(): Promise<SettingsInfo | { error: string }>;
     /** Saves the model and language. An error message, or undefined. */
-    save(s: { model?: string; lang?: 'es' | 'en' }): Promise<string | undefined>;
+    save(s: { model?: string; lang?: 'es' | 'en'; drones?: number }): Promise<string | undefined>;
   };
   /** The worlds, if this backend has them. */
   worlds?: {
@@ -52,7 +52,7 @@ export type BackendKind = 'sim' | 'bridge';
 export const onThisMachine = (host = location.hostname): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 
 export interface ProviderInfo { id: string; name: string; connected: boolean; models: { id: string; name: string }[]; suggested?: string }
-export interface SettingsInfo { model?: string; lang?: 'es' | 'en'; providers: ProviderInfo[] }
+export interface SettingsInfo { model?: string; lang?: 'es' | 'en'; drones?: number; providers: ProviderInfo[] }
 
 export interface WorldInfo { id: string; name: string; seed: number; created: string }
 export interface WorldList { current: string; worlds: WorldInfo[] }

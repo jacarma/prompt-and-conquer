@@ -90,6 +90,8 @@ export interface GameEventMap {
   'game:port': Port;
   /** The GitHub port's latest state: replaces the last one. */
   'game:remote': Remote;
+  /** Orders waiting on the townhall ship for a free drone. */
+  'game:queue': { waiting: number };
 }
 
 export type GameEventName = keyof GameEventMap;

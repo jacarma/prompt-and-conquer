@@ -67,7 +67,7 @@ createServer(async (req, res) => {
   for await (const c of req) body += c;
   const path = (req.url ?? '/').split('?')[0]!;
   const json = (v: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-  if (path === '/event') {
+  if (path === '/event' || path === '/global/event') {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write(`data: ${JSON.stringify({ type: 'server.connected', properties: {} })}\n\n`);
     streams.add(res);

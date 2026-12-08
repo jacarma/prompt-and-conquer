@@ -1,15 +1,20 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 /**
- * The game's settings, chosen in its setup card: the model the agents use and
- * the language. Kept with the bridge's data (not per world). Keys are not
- * here: they go to the harness, which keeps them (see Harness.setKey).
+ * The game's settings (⚙): the model the agents use, the language, and how
+ * many drones work at once. Kept with the bridge's data (not per world).
+ * Providers are signed in with start.sh, not here.
  */
 export interface Settings {
   /** `provider/model`; without it, PAC_MODEL or the harness's default. */
   model?: string;
   lang?: Lang;
+  /** Drones (agents) working at once: 1 to 4. Without it, 2. */
+  drones?: number;
 }
+
+export const MAX_DRONES = 4;
+export const isDrones = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_DRONES;
 export type Lang = 'es' | 'en';
 
 export const isLang = (v: unknown): v is Lang => v === 'es' || v === 'en';
@@ -21,6 +26,7 @@ export function readSettings(file: string): Settings {
     return {
       ...(typeof v['model'] === 'string' && /^[\w.-]+\/[\w./:@-]+$/.test(v['model']) ? { model: v['model'] } : {}),
       ...(isLang(v['lang']) ? { lang: v['lang'] } : {}),
+      ...(isDrones(v['drones']) ? { drones: v['drones'] } : {}),
     };
   } catch {
     return {};

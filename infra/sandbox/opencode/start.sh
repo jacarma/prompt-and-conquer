@@ -4,7 +4,8 @@
 #
 #   /repo/w/<world>       the world's repo (bare, main), what the game reads
 #   /repo/current         → w/<world>, for the port
-#   /workspace/<world>    the agent's clone of it, where it works
+#   /workspace/<world>    the first drone's clone of it, where it works
+#   /workspace/<world>--dron-N   the other drones' clones (as many as /ctl/drones says)
 set -e
 
 world() {
@@ -44,6 +45,20 @@ setup() {
   mv -Tf /repo/.current /repo/current
 }
 
+# A clone for each drone beyond the first, as many as the bridge asks for.
+drones() {
+  n=$(cat /ctl/drones 2>/dev/null | tr -cd '0-9')
+  k=2
+  while [ "$k" -le "${n:-1}" ] && [ "$k" -le 4 ]; do
+    ws="/workspace/$1--dron-$k"
+    if [ ! -d "$ws/.git" ]; then
+      git clone -q "/repo/w/$1" "$ws" 2>/dev/null || { mkdir -p "$ws"; git -C "$ws" init -q -b main; git -C "$ws" remote add origin "/repo/w/$1"; }
+      echo "[pac] Clon para dron-$k"
+    fi
+    k=$((k + 1))
+  done
+}
+
 pid=
 trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT
 while :; do
@@ -53,7 +68,7 @@ while :; do
   cd "/workspace/$w"
   opencode serve --hostname 0.0.0.0 --port 4096 &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(world)" = "$w" ]; do sleep 1; done
+  while kill -0 "$pid" 2>/dev/null && [ "$(world)" = "$w" ]; do drones "$w"; sleep 1; done
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   pid=

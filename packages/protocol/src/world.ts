@@ -79,6 +79,8 @@ export interface WorldState {
   port?: Port;
   /** The GitHub port, once it is opened. */
   remote?: Remote;
+  /** Orders waiting for a free drone. */
+  queue?: number;
 }
 
 export function initialWorld(opts: { limitEur?: number } = {}): WorldState {
@@ -182,6 +184,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
     // A closed port stays on the map, marked closed: it was built, and it can open again.
     case 'game:remote':
       return { ...state, remote: e.value };
+    case 'game:queue':
+      return { ...state, queue: e.value.waiting };
     case 'game:port':
       return { ...state, port: e.value };
   }

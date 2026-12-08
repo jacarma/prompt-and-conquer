@@ -127,6 +127,8 @@ services:
       PAC_PLAYER: ${PAC_PLAYER:-el jugador}
       # The worlds' projects (/repo/w/<world>): read here, pushed to by the agent from its clone.
       PAC_REPO_DIR: /repo
+      # Where the drones' clones are, in the agent's container (one per drone and world).
+      PAC_WORKSPACE_DIR: /workspace
       PAC_REPO_URL: el directorio actual, con origin en /repo/w/<mundo>
       # Where the current world is written for the agent's container.
       PAC_CTL_DIR: /ctl

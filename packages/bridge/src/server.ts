@@ -10,7 +10,7 @@ import type { World } from './worlds.ts';
 import type { SealKey } from './seal.ts';
 import type { ProviderInfo } from './harness.ts';
 import type { Lang } from './settings.ts';
-import { isLang } from './settings.ts';
+import { isDrones, isLang } from './settings.ts';
 import { tr } from './lang.ts';
 
 export interface ServerOptions {
@@ -51,9 +51,9 @@ export interface ServerOptions {
    * language. Providers are signed in with start.sh, not here. Without it, `/settings` is 404.
    */
   settings?: {
-    get: () => { model?: string; lang?: Lang };
+    get: () => { model?: string; lang?: Lang; drones?: number };
     providers: () => Promise<ProviderInfo[]>;
-    set: (s: { model?: string; lang?: Lang }) => void;
+    set: (s: { model?: string; lang?: Lang; drones?: number }) => void;
   };
   worlds?: {
     current: World;
@@ -204,14 +204,15 @@ async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonN
   }
   const body = await jsonBody(req, res);
   if (body === undefined) return;
-  const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown };
+  const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown; drones?: unknown };
+  if (b.drones !== undefined && !isDrones(b.drones)) return void json(400, { message: tr('Entre 1 y 4 drones.') });
   if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: tr('Idioma desconocido.') });
   const providers = b.model !== undefined ? await st.providers().catch(() => undefined) : [];
   if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
   if (b.model !== undefined && !(typeof b.model === 'string' && providers.some((p) => p.models.some((m) => m.id === b.model)))) {
     return void json(400, { message: tr('Ese modelo no está entre los que se ofrecen.') });
   }
-  st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}) });
+  st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}), ...(isDrones(b.drones) ? { drones: b.drones } : {}) });
   return void json(200, st.get());
 }
 
