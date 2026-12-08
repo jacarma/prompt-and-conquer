@@ -69,6 +69,8 @@ check() {
   out=$(docker compose run --rm -T --entrypoint sh signin \
     -c "cd /tmp && timeout 90 opencode run --print-logs --log-level INFO -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
+  # OpenCode can print an error and still exit 0.
+  if [ "$code" = 0 ] && printf '%s\n' "$out" | grep -q '^Error:'; then code=1; fi
   if [ "$code" = 0 ]; then
     say "  ✓ $1 funciona." "  ✓ $1 works."
     return 0
