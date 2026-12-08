@@ -58,6 +58,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .changes { margin: 0; padding: 0; list-style: none; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
 .changes code { color: #ffcf7a; margin-right: 6px; }
 .card a { color: var(--sel); font-size: 13px; }
+.ghost.danger { border-color: var(--alert); color: #ffb48a; align-self: flex-start; }
 .tabs { display: flex; gap: 6px; margin: 6px 0 4px; }
 .tabs button { flex: 1; min-height: 40px; border: 2px solid #3a3d36; border-radius: 10px; background: none; color: var(--mute); font: 600 13px Inter, sans-serif; cursor: pointer; }
 .tabs button[aria-selected="true"] { border-color: var(--sel); color: var(--ink); }
