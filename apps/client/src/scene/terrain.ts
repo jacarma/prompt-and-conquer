@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { ModelName, Models } from './models.ts';
-import { Cell, cellAt } from './worldgen.ts';
+import { Cell, cellAt, levelAt } from './worldgen.ts';
 import type { WorldMap } from './worldgen.ts';
 
-export const GROUND_Y = 0.2;
+/** Height of one terrain step (a cliff piece is 1 tall: scaled to this). */
+export const STEP = 0.5;
+/** The lowlands, where the base, its buildings and the ports stand: one step above the water. */
+export const GROUND_Y = STEP;
 /** Chunk size in tiles: each chunk is culled as a whole. */
 export const CHUNK = 16;
 
@@ -25,52 +28,156 @@ export class Layout {
   get half() { return { x: this.map.w / 2, z: this.map.d / 2 }; }
 }
 
-export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number }
+/** `sy`: vertical scale on top of `s`. `dry`: the highlands' brown instead of the grass's green. */
+export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; dry?: boolean }
 
-/** What stands on each tile: ground pieces, forests, peaks, the camp. Deterministic per map. */
+// The four sides, as offsets. Kenney's pieces face +z at rotation 0; a rotation
+// by θ turns +z into (sin θ, cos θ).
+type Dir = readonly [number, number];
+const SIDES: readonly Dir[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const rotTo = ([dx, dz]: Dir) => Math.atan2(dx, dz);
+/** The rotation that turns the corner (cx, cz) of a piece into (tx, tz) (corners as ±1 pairs). */
+const turnCorner = (cx: number, cz: number, tx: number, tz: number) => Math.atan2(tx, tz) - Math.atan2(cx, cz);
+
+/**
+ * Ground pieces for paths and rivers, by the sides they open to at rotation 0
+ * (+z, +x, -z, -x as bits 1, 2, 4, 8). Read from the models' geometry.
+ */
+const STRAIGHT = 1 | 4, BEND = 1 | 2, END = 1, SPLIT = 1 | 2 | 8, CROSS = 15;
+function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: number } | undefined {
+  const pieces: [number, ModelName][] = kind === 'river'
+    ? [[STRAIGHT, 'nature/ground_riverStraight'], [BEND, 'nature/ground_riverBend'], [END, 'nature/ground_riverEnd'], [SPLIT, 'nature/ground_riverSplit'], [CROSS, 'nature/ground_riverCross']]
+    : [[STRAIGHT, 'nature/ground_pathStraight'], [BEND, 'nature/ground_pathBend'], [END, 'nature/ground_pathEnd'], [SPLIT, 'nature/ground_pathCross'], [CROSS, 'nature/ground_pathCross']];
+  for (const [mask, name] of pieces) {
+    let m = mask;
+    for (let q = 0; q < 4; q++) {
+      // Each quarter turn moves every opening one side on: +z → +x → -z → -x.
+      if (m === open) return { name, rot: q * Math.PI / 2 };
+      m = ((m << 1) | (m >> 3)) & 15;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * What stands on each tile, deterministic per map. The land is made of
+ * Kenney's Nature Kit: a ground piece on top of each tile at its height, and
+ * cliff walls down to every lower neighbour. Corners are cut or filled on the
+ * diagonal, so coasts and terraces have no right angles.
+ */
 export function decorate(map: WorldMap): Placement[] {
-  let s = map.seed * 7919 + 1;
-  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  let seed = map.seed * 7919 + 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
-  const quarter = () => Math.floor(rnd() * 4) * Math.PI / 2;
   const out: Placement[] = [];
   const put = (name: ModelName, x: number, z: number, o: Partial<Omit<Placement, 'name' | 'x' | 'z'>> = {}) =>
-    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1 });
+    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.dry ? { dry: true } : {}) });
   const jitter = () => rnd() * 0.5 - 0.25;
+  const lv = (x: number, z: number) => levelAt(map, x, z);
+  const cell = (x: number, z: number) => cellAt(map, x, z);
+  const isRiver = (x: number, z: number) => cell(x, z) === Cell.River;
+  // The highlands are dry: brown where the lowlands are green.
+  const dryAt = (l: number) => l >= 2;
+
+  /** A wall on side `d` of (x, z), from step `from` up to `to`; the top piece has the grass lip. */
+  const wall = (x: number, z: number, d: Dir, from: number, to: number, top: ModelName = 'nature/cliff_top_rock') => {
+    for (let k = from; k < to; k++) {
+      put(k === to - 1 ? top : 'nature/cliff_rock', x, z, { y: k * STEP, sy: STEP, rot: rotTo(d), dry: dryAt(to) });
+    }
+  };
 
   for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
-    const c = cellAt(map, x, z);
+    const l = lv(x, z);
+    const c = cell(x, z);
+    const n = SIDES.map(([dx, dz]) => lv(x + dx, z + dz));
+
+    // A low tile tucked into an L of higher ground: half of it rises to them, on the diagonal.
+    let filled = false;
+    for (let i = 0; i < 4 && !filled; i++) {
+      const a = SIDES[i]!, b = SIDES[(i + 1) % 4]!;
+      const ha = n[i]!, hb = n[(i + 1) % 4]!, opp1 = n[(i + 2) % 4]!, opp2 = n[(i + 3) % 4]!;
+      const h = Math.min(ha, hb);
+      if (h > l && opp1 <= l && opp2 <= l && lv(x + a[0] + b[0], z + a[1] + b[1]) >= h && !isRiver(x, z) && !isRiver(x + a[0], z + a[1]) && !isRiver(x + b[0], z + b[1])) {
+        // The prism keeps the (-x, +z) half at rotation 0: turn it towards the high corner.
+        const rot = turnCorner(-1, 1, a[0] + b[0], a[1] + b[1]);
+        put('nature/cliff_blockDiagonal_rock', x, z, { y: l * STEP, sy: (h - l) * STEP, rot, dry: dryAt(h) });
+        put('nature/cliff_topDiagonal_rock', x, z, { y: (h - 1) * STEP, sy: STEP, rot, dry: dryAt(h) });
+        filled = true;
+      }
+    }
+    if (l === 0) continue;
+
+    // A corner of high ground with two lower sides: cut on the diagonal down to them.
+    if (!filled && c !== Cell.Base && c !== Cell.River && c !== Cell.Pass) {
+      let cut = false;
+      for (let i = 0; i < 4 && !cut; i++) {
+        const a = SIDES[i]!, b = SIDES[(i + 1) % 4]!;
+        const la = n[i]!, lb = n[(i + 1) % 4]!, opp1 = n[(i + 2) % 4]!, opp2 = n[(i + 3) % 4]!;
+        if (la < l && la === lb && opp1 >= l && opp2 >= l && lv(x + a[0] + b[0], z + a[1] + b[1]) <= la) {
+          const rot = turnCorner(-1, 1, -(a[0] + b[0]), -(a[1] + b[1]));
+          if (la >= 1) put('nature/ground_grass', x, z, { y: la * STEP, dry: dryAt(la) });
+          put('nature/cliff_blockDiagonal_rock', x, z, { y: la * STEP, sy: (l - la) * STEP, rot, dry: dryAt(l) });
+          put('nature/cliff_topDiagonal_rock', x, z, { y: (l - 1) * STEP, sy: STEP, rot, dry: dryAt(l) });
+          cut = true;
+        }
+      }
+      if (cut) continue;
+    }
+
+    // The top: a river, the pass's path, or ground.
+    const y = l * STEP;
+    if (c === Cell.River) {
+      let open = 0;
+      SIDES.forEach(([dx, dz], i) => { const o = cell(x + dx, z + dz); if (o === Cell.River || o === Cell.Sea || o === Cell.Lake) open |= 1 << i; });
+      const p = channel(open, 'river') ?? channel(STRAIGHT, 'river')!;
+      put(p.name, x, z, { y, rot: p.rot });
+    } else if (c === Cell.Pass && x === map.pass.x) {
+      let open = 0;
+      SIDES.forEach(([dx, dz], i) => { if (dx === 0 && (cell(x, z + dz) === Cell.Pass || lv(x, z + dz) === 1)) open |= 1 << i; });
+      const p = channel(open, 'path') ?? channel(STRAIGHT, 'path')!;
+      put(p.name, x, z, { y, rot: p.rot });
+    } else {
+      put('nature/ground_grass', x, z, { y, dry: dryAt(l) });
+    }
+
+    // Walls down to every lower side (a river falls into the sea).
+    SIDES.forEach((d, i) => {
+      const below = n[i]!;
+      if (below >= l) return;
+      const intoSea = c === Cell.River && cell(x + d[0], z + d[1]) !== Cell.River && below === 0;
+      wall(x, z, d, below, l, intoSea ? 'nature/cliff_waterfall_rock' : 'nature/cliff_top_rock');
+    });
+
+    // What grows there.
     switch (c) {
-      case Cell.Sea: case Cell.River: case Cell.Lake:
-        break; // the water plane shows through
       case Cell.Mountain: {
-        put(pick(['tile-rock', 'tile-hill'] as const), x, z, { rot: quarter() });
         const e = map.elevation[z * map.w + x] ?? 0;
-        if (rnd() < 0.3 + 0.4 * e) {
-          put(pick(['rock_tallA', 'rock_tallB'] as const), x + jitter(), z + jitter(), { y: GROUND_Y, s: 1.4 + e * 2.6 + rnd() * 0.6, rot: rnd() * 6.28 });
+        if (rnd() < 0.25 + 0.3 * e) put(pick(['nature/rock_tallA', 'nature/rock_tallC', 'nature/rock_tallE'] as const), x + jitter(), z + jitter(), { y, s: 0.7 + e * 0.8 + rnd() * 0.3, rot: rnd() * 6.28, dry: true });
+        else if (rnd() < 0.2) put(pick(['nature/tree_pineSmallA', 'nature/tree_pineTallB'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
+        break;
+      }
+      case Cell.Hill: {
+        const r = rnd();
+        if (r < 0.2) put(pick(['nature/rock_largeA', 'nature/rock_largeB', 'nature/rock_largeC', 'nature/rock_smallA'] as const), x + jitter(), z + jitter(), { y, s: 0.6 + rnd() * 0.4, rot: rnd() * 6.28, dry: true });
+        else if (r < 0.4) put(pick(['nature/tree_pineTallA', 'nature/tree_pineRoundA', 'nature/tree_cone'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
+        break;
+      }
+      case Cell.Forest: {
+        const trees = 1 + Math.floor(rnd() * 3);
+        for (let t = 0; t < trees; t++) {
+          put(pick(['nature/tree_default', 'nature/tree_oak', 'nature/tree_detailed', 'nature/tree_fat', 'nature/tree_pineTallA', 'nature/tree_pineRoundA', 'nature/tree_plateau'] as const),
+            x + (rnd() - 0.5) * 0.7, z + (rnd() - 0.5) * 0.7, { y, s: 0.45 + rnd() * 0.25, rot: rnd() * 6.28 });
         }
         break;
       }
-      case Cell.Hill:
-        put('tile-hill', x, z, { rot: quarter() });
-        if (rnd() < 0.12) put(pick(['rock_tallG', 'rock_tallD'] as const), x + jitter(), z + jitter(), { y: GROUND_Y, s: 0.8 + rnd() * 0.6, rot: rnd() * 6.28 });
-        break;
-      case Cell.Forest:
-        put(pick(['tile-tree-quad', 'tile-tree-quad', 'tile-tree-double', 'tile-tree'] as const), x, z, { rot: quarter() });
-        break;
-      case Cell.Pass:
-        put('tile-straight', x, z);
-        break;
-      case Cell.Base:
-        put('tile', x, z);
-        break;
       case Cell.Meadow: {
-        put('tile', x, z);
         const r = rnd();
-        if (r < 0.18) put(pick(['tree_pineTallA', 'tree_pineRoundC', 'tree_default', 'tree_oak'] as const), x + jitter(), z + jitter(), { y: GROUND_Y, s: 0.5, rot: rnd() * 6.28 });
-        else if (r < 0.28) put(pick(['flower_yellowA', 'flower_redA', 'plant_bush'] as const), x, z, { y: GROUND_Y, s: 0.7, rot: rnd() * 6.28 });
+        if (r < 0.1) put(pick(['nature/tree_default', 'nature/tree_oak', 'nature/tree_cone'] as const), x + jitter(), z + jitter(), { y, s: 0.45 + rnd() * 0.2, rot: rnd() * 6.28 });
+        else if (r < 0.3) put(pick(['nature/grass', 'nature/grass_large', 'nature/flower_purpleA', 'nature/flower_yellowB', 'nature/plant_bushLarge', 'nature/rock_smallC', 'nature/mushroom_red', 'nature/stump_round'] as const), x + jitter(), z + jitter(), { y, s: 0.6 + rnd() * 0.3, rot: rnd() * 6.28 });
         break;
       }
+      default:
+        break;
     }
   }
   // Just south of the base centre stands the townhall ship (world3d.ts); a woodpile by it.
@@ -118,6 +225,14 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   const parts = new Map<ModelName, Part[]>();
   const chunks = new Map<string, Map<string, { material: THREE.Material; items: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[] }>>();
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), scale = new THREE.Vector3();
+  // The highlands' ground: the kit's grass, dried to brown.
+  const dried = new Map<THREE.Material, THREE.Material>();
+  const dry = (m: THREE.Material) => {
+    if (m.name !== 'grass') return m;
+    let d = dried.get(m);
+    if (!d) { d = m.clone(); (d as THREE.MeshStandardMaterial).color.set(DRY); dried.set(m, d); }
+    return d;
+  };
 
   for (const p of placements) {
     let ps = parts.get(p.name);
@@ -125,11 +240,12 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
     const key = `${Math.floor(p.x / CHUNK)},${Math.floor(p.z / CHUNK)}`;
     let chunk = chunks.get(key);
     if (!chunk) { chunk = new Map(); chunks.set(key, chunk); }
-    const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.setScalar(p.s));
+    const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s));
     for (const part of ps) {
-      const gk = `${part.material.uuid}|${attributeSignature(part.geometry)}`;
+      const material = p.dry ? dry(part.material) : part.material;
+      const gk = `${material.uuid}|${attributeSignature(part.geometry)}`;
       let group = chunk.get(gk);
-      if (!group) { group = { material: part.material, items: [] }; chunk.set(gk, group); }
+      if (!group) { group = { material, items: [] }; chunk.set(gk, group); }
       group.items.push({ geometry: part.geometry, matrix: base.clone().multiply(part.matrix) });
     }
   }
@@ -155,11 +271,15 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   return out;
 }
 
-/** One plane for sea, rivers and lakes: water tiles simply have no ground on top. */
+/** The highlands' ground colour (the kit's grass is teal-green). */
+const DRY = new THREE.Color().setRGB(0.74, 0.55, 0.3, THREE.LinearSRGBColorSpace);
+
+/** One plane for the sea and lakes (rivers bring their own water): water tiles simply have no ground on top. */
 export function waterPlane(layout: Layout): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(layout.map.w + 80, layout.map.d + 80);
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#3b7db3', roughness: 0.35, metalness: 0 }));
+  // The kit's water, a little deeper for the open sea.
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.42, 0.78, 0.92, THREE.LinearSRGBColorSpace), roughness: 0.35, metalness: 0 }));
   mesh.position.y = 0.06;
   mesh.receiveShadow = true;
   return mesh;

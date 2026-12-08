@@ -16,7 +16,7 @@ const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
 const FOV = 30;
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
-const ZOOM_MIN = 1.2, ZOOM_MAX = 14; // close enough to read an emblem on a phone
+const ZOOM_MIN = 1.2, ZOOM_MAX = 9; // close enough to read an emblem on a phone
 const SHADOW_MAX_ZOOM = 9; // further out, shadows cost more than they add
 const SUN_OFFSET = new THREE.Vector3(-6, 12, 5);
 
@@ -108,7 +108,9 @@ function makePort(kind: PortKind): { obj: THREE.Group; top: number } {
   add(new THREE.ConeGeometry(0.15, 0.16, 12), stripe, 0, 1.1, 0);
   // Pier: planks out to sea on posts.
   add(new THREE.BoxGeometry(1.8, 0.05, 0.36), WOOD, 1.25, -0.02, 0.25);
-  for (const x of [0.6, 1.2, 1.8]) for (const z of [0.1, 0.4]) add(new THREE.BoxGeometry(0.06, 0.25, 0.06), WOOD, x, -0.13, z);
+  // Posts down to the water (the shore is a step above it).
+  const drop = GROUND_Y - WATER_Y + 0.04;
+  for (const x of [0.6, 1.2, 1.8]) for (const z of [0.1, 0.4]) add(new THREE.BoxGeometry(0.06, drop, 0.06), WOOD, x, -drop / 2, z);
   return { obj, top: 1.18 };
 }
 /** A port's look: its ship docked, out at sea (working), listing (failed), absent, or the whole port closed. */

@@ -20,7 +20,8 @@ function reachable(map: WorldMap, passOpen: boolean): Set<number> {
   }
   return seen;
 }
-const reachesNorth = (s: Set<number>, map: WorldMap) => [...s].some((k) => Math.floor(k / map.w) < map.rangeEnd - 12);
+// The rows north of the range (the range is ~6 rows deep on the default map).
+const reachesNorth = (s: Set<number>, map: WorldMap) => [...s].some((k) => Math.floor(k / map.w) < map.rangeEnd - 8);
 
 test('the same seed gives the same map', () => {
   assert.deepEqual(generateWorld().cells, m.cells);

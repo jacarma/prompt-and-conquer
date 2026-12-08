@@ -59,9 +59,9 @@ export async function firstWeek(ctx: SimContext): Promise<void> {
   }
 
   // The scout reaches the east coast
-  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 36, z: 0 }, activity: 'Explorando la costa' });
+  fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: 18, z: 0 }, activity: 'Explorando la costa' });
   await wait(2500);
-  fact('game:territory_discovered', { territoryId: 'r-sideproject', name: 'r/SideProject', tile: { x: 36, z: 0 } });
+  fact('game:territory_discovered', { territoryId: 'r-sideproject', name: 'r/SideProject', tile: { x: 18, z: 0 } });
   fact('game:cost', { amountEur: 0.1 });
   const reply = await ask({
     kind: 'conquest',

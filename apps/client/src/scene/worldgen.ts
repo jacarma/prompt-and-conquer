@@ -29,6 +29,12 @@ export interface WorldMap {
   cells: Uint8Array;
   /** 0–1 inside mountains: how deep into the range, used to size the peaks. */
   elevation: Float32Array;
+  /**
+   * Height of each tile, in steps: 0 is the water (sea, lakes), 1 the
+   * lowlands (where the base, rivers and the pass are), 2 hills, 3 and 4 the
+   * range. Cliffs fill the difference between neighbours.
+   */
+  level: Uint8Array;
   /** Centre of the player's clearing, in absolute tiles. */
   base: { x: number; z: number };
   /** Where the pass crosses the range. */
@@ -82,8 +88,10 @@ export function fbm(x: number, z: number, seed: number, octaves = 4): number {
 // --- generation -------------------------------------------------------------
 
 export function generateWorld(opts: WorldOpts = {}): WorldMap {
-  const w = opts.w ?? 96;
-  const d = opts.d ?? 128;
+  const w = opts.w ?? 48;
+  const d = opts.d ?? 64;
+  // Shapes were tuned on a 96-wide map: noise is read at that scale, so a smaller map is the same island, smaller.
+  const k = w / 96;
   const seed = opts.seed ?? 7;
   const baseR = opts.baseRadius ?? 5;
   const cells = new Uint8Array(w * d).fill(Cell.Sea);
@@ -101,11 +109,11 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
   // 1. Land: the mainland across the north, a peninsula narrowing to the south.
   for (let z = 0; z < d; z++) {
     const t = z / d;
-    const cx = w / 2 + Math.sin(z / 23) * w * 0.04 + fbm(0.5, z / 30, seed + 7) * w * 0.05;
+    const cx = w / 2 + Math.sin(z / k / 23) * w * 0.04 + fbm(0.5, z / k / 30, seed + 7) * w * 0.05;
     const taper = t < 0.25 ? 0.5 : 0.34 * (1 - Math.max(0, (t - 0.72) / 0.24) ** 1.6);
     const hw = w * Math.max(0, taper);
     for (let x = 0; x < w; x++) {
-      const edge = hw + fbm(x / 14, z / 14, seed) * w * 0.07;
+      const edge = hw + fbm(x / k / 14, z / k / 14, seed) * w * 0.07;
       // Keep a sea margin around the peninsula (the mainland may run off the north edge).
       const margin = t >= 0.25 && (x < 2 || x > w - 3 || z > d - 4);
       if (!margin && Math.abs(x - cx) < edge) set(x, z, Cell.Meadow);
@@ -115,13 +123,13 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
   // 2. The border range, with ragged edges and depth for peak sizes.
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     if (get(x, z) === Cell.Sea) continue;
-    const top = rangeStart + fbm(x / 9, 3.3, seed + 11) * 3;
-    const bottom = rangeEnd + fbm(x / 7, 9.1, seed + 12) * 4;
+    const top = rangeStart + fbm(x / k / 9, 3.3, seed + 11) * 3 * k;
+    const bottom = rangeEnd + fbm(x / k / 7, 9.1, seed + 12) * 4 * k;
     if (z >= top && z <= bottom) {
       set(x, z, Cell.Mountain);
       const mid = (top + bottom) / 2, half = (bottom - top) / 2;
       elevation[idx(x, z)] = Math.max(0, 1 - Math.abs(z - mid) / Math.max(1, half));
-    } else if (z > bottom && z <= bottom + 3 && fbm(x / 5, z / 5, seed + 13) > -0.1) {
+    } else if (z > bottom && z <= bottom + 3 * k && fbm(x / k / 5, z / k / 5, seed + 13) > -0.1) {
       set(x, z, Cell.Hill);
     }
   }
@@ -134,23 +142,23 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
   }
 
   // 4. Interior hills, lakes and forests.
-  for (let z = rangeEnd + 4; z < d; z++) for (let x = 0; x < w; x++) {
+  for (let z = rangeEnd + Math.round(4 * k); z < d; z++) for (let x = 0; x < w; x++) {
     if (get(x, z) !== Cell.Meadow) continue;
-    const h = fbm(x / 18, z / 18, seed + 21);
-    const f = fbm(x / 10, z / 10, seed + 22);
+    const h = fbm(x / k / 18, z / k / 18, seed + 21);
+    const f = fbm(x / k / 10, z / k / 10, seed + 22);
     if (h > 0.42) set(x, z, Cell.Hill);
     else if (h < -0.45) set(x, z, Cell.Lake);
     else if (f > 0.08) set(x, z, Cell.Forest);
   }
   // The mainland beyond the range is wild forest too.
   for (let z = 0; z < rangeStart + 4; z++) for (let x = 0; x < w; x++) {
-    if (get(x, z) === Cell.Meadow && fbm(x / 8, z / 8, seed + 23) > -0.2) set(x, z, Cell.Forest);
+    if (get(x, z) === Cell.Meadow && fbm(x / k / 8, z / k / 8, seed + 23) > -0.2) set(x, z, Cell.Forest);
   }
 
   // 5. A river from the range to the sea, west of the base, meandering.
   let rx = base.x - Math.round(w * 0.14);
   for (let z = rangeEnd - 1; z < d; z++) {
-    rx += Math.round(fbm(rx / 6, z / 6, seed + 31) * 1.6);
+    rx += Math.round(fbm(rx / k / 6, z / k / 6, seed + 31) * 1.6);
     if (Math.hypot(rx - base.x, z - base.z) < baseR + 4) rx -= 1;
     rx = Math.max(1, Math.min(w - 2, rx));
     const c = get(rx, z);
@@ -173,7 +181,20 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
   while (hx < w - 1 && get(hx + 1, base.z) !== Cell.Sea) hx++;
   const harbor = { x: hx, z: base.z };
 
-  return { w, d, seed, cells, elevation, base, pass, rangeEnd, harbor };
+  // 8. Heights: water at 0, the lowlands at 1, hills at 2, the range at 3 (4 at its heart).
+  const level = new Uint8Array(w * d);
+  for (let i = 0; i < w * d; i++) {
+    const c = cells[i] as Cell;
+    level[i] = c === Cell.Sea || c === Cell.Lake ? 0 : c === Cell.Hill ? 2 : c === Cell.Mountain ? ((elevation[i] ?? 0) > 0.55 ? 4 : 3) : 1;
+  }
+
+  return { w, d, seed, cells, elevation, level, base, pass, rangeEnd, harbor };
+}
+
+/** A tile's height in steps; off the map, the sea's. */
+export function levelAt(m: WorldMap, x: number, z: number): number {
+  if (x < 0 || z < 0 || x >= m.w || z >= m.d) return 0;
+  return m.level[z * m.w + x] ?? 0;
 }
 
 export function cellAt(m: WorldMap, x: number, z: number): Cell {
