@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WorldState } from '@pac/protocol';
-import type { World3D } from '../scene/world3d.ts';
+import type { PortKind, World3D } from '../scene/world3d.ts';
 import { t } from '../i18n.ts';
 
 type Project = (p: THREE.Vector3) => { x: number; y: number };
@@ -15,6 +15,7 @@ export function createOverlay(
   getState: () => WorldState,
   onMarker: (decisionId: string | null, incidentMessage?: string) => void,
   onModule: (moduleId: string) => void,
+  onPort: (kind: PortKind) => void = () => {},
 ) {
   const layout = world.layout;
   const els = new Map<string, HTMLElement>();
@@ -110,16 +111,33 @@ export function createOverlay(
     // The ways out of the peninsula, until something is built there.
     const { harbor, pass } = layout.map;
     const harborUsed = discovered.some((ter) => ter.tile.x === harbor.x - layout.map.base.x && ter.tile.z === harbor.z - layout.map.base.z);
-    if (!harborUsed) {
-      const p = state.port;
-      const port = el('way:harbor', div('tag px'));
-      port.classList.toggle('fog', !p);
-      text(port, !p ? t('COSTA · SIN PUERTO')
-        : p.state === 'ready' ? t('PUERTO · ABIERTO')
-        : p.state === 'building' ? t('PUERTO · PREPARANDO')
-        : p.state === 'failed' ? t('PUERTO · AVERIADO')
-        : t('PUERTO · SIN NADA QUE MOSTRAR'));
-      at(port, project(layout.abs(harbor.x, harbor.z, p ? 1.5 : 0.6)));
+    if (!harborUsed && !state.port) {
+      const coast = el('way:harbor', div('tag px fog'));
+      text(coast, t('COSTA · SIN PUERTO'));
+      at(coast, project(layout.abs(harbor.x, harbor.z, 0.6)));
+    }
+    // The ports, once opened (closed ones too): their name and state; tapping opens their card.
+    const p = state.port, r = state.remote;
+    const ports: [PortKind, string, string | undefined][] = [
+      ['preview', t('PUERTO PREVIEW'), !p ? undefined
+        : p.state === 'closed' ? t('CERRADO') : p.state === 'ready' ? t('ABIERTO') : p.state === 'building' ? t('PREPARANDO')
+        : p.state === 'failed' ? t('AVERIADO') : t('SIN NADA QUE MOSTRAR')],
+      ['github', t('PUERTO GITHUB'), !r ? undefined
+        : r.state === 'closed' ? t('CERRADO') : r.state === 'copying' ? t('COPIANDO') : r.state === 'failed' ? t('NO SE PUDO COPIAR') : t('AL DÍA')],
+    ];
+    for (const [kind, name, state2] of ports) {
+      if (!state2) continue;
+      const tag = el(`port:${kind}`, () => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tag px pick two';
+        b.addEventListener('click', () => onPort(kind));
+        return b;
+      });
+      tag.classList.toggle('shut', state2 === t('CERRADO'));
+      text(tag, `${name}\n${state2}`);
+      const spot = world.portTile(kind);
+      at(tag, project(layout.abs(spot.x, spot.z, 1.9)), true);
     }
     const gate = el('way:pass', div('tag px fog'));
     text(gate, t('PASO · SIN DEFENSAS'));

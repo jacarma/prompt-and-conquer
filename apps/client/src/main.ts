@@ -4,6 +4,7 @@ import type { BridgeStatus } from './backend.ts';
 import { createStore } from './store.ts';
 import { loadModels } from './scene/models.ts';
 import { World3D } from './scene/world3d.ts';
+import type { PortKind } from './scene/world3d.ts';
 import { createOverlay } from './ui/overlay.ts';
 import { createDecisionCard } from './ui/decisions.ts';
 import { createModuleCard } from './ui/module.ts';
@@ -99,7 +100,7 @@ async function main() {
   const overlay = createOverlay($('overlay'), world, store.get, (decisionId, incident) => {
     modCard.close();
     if (!card.open(decisionId) && incident) toast(incident);
-  }, openModule);
+  }, openModule, (kind) => openPort(kind));
   world.onPick = openModule;
 
   world.onProject = (project) => overlay.update(project);
@@ -185,7 +186,11 @@ async function main() {
     });
   }
   // Explorar: the port, where the product built so far can be seen.
-  const portCard = createPortCard(store.get, backend.port, toast, backend.github);
+  // A port opened or closed: the card steps aside and the camera goes to see it.
+  const portCard = createPortCard(store.get, backend.port, toast, backend.github, (kind) => {
+    portCard.close();
+    world.flyTo(world.portCentre(kind));
+  });
   store.subscribe(() => portCard.sync());
   $('bExplore').addEventListener('click', () => {
     closeSheet();
@@ -193,12 +198,13 @@ async function main() {
     if (card.isOpen()) card.close();
     portCard.toggle();
   });
-  world.onPickPort = () => {
+  const openPort = (kind: PortKind) => {
     closeSheet();
     modCard.close();
     if (card.isOpen()) card.close();
-    if (!portCard.isOpen()) portCard.toggle();
+    portCard.open(kind);
   };
+  world.onPickPort = openPort;
 
   $('load').style.display = 'none';
   world.sync(store.get());

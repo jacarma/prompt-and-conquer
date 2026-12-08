@@ -36,7 +36,7 @@ export type AgentRole = 'builder' | 'scout' | 'watcher';
  *   ready        the last version is up (the boat is back with a flag)
  *   failed       it didn't build or start; the previous one, if any, stays up
  *   unsupported  nothing it knows how to run (see `error`)
- *   closed       closed again by the player: the world forgets the port
+ *   closed       closed again by the player: it stays on the map, marked closed
  */
 export interface Port {
   state: 'building' | 'ready' | 'failed' | 'unsupported' | 'closed';
@@ -50,7 +50,7 @@ export interface Port {
 }
 /**
  * The GitHub port: the world's repo copied to GitHub (main, never forced).
- * Absent until it is opened; `closed` forgets it.
+ * Absent until it is opened; once closed, it stays marked closed.
  *   copying  a new main is on its way
  *   ok       GitHub has `sha`
  *   failed   it couldn't be copied (see `error`); it is tried again on the next commit

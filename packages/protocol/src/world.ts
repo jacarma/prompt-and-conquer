@@ -75,7 +75,7 @@ export interface WorldState {
   runs: Record<string, Run>;
   /** Last messages worth showing (errors, notable steps), newest last. */
   log: string[];
-  /** The port (the product's preview), once it is opened. */
+  /** The port (the product's preview), once it has been opened (closed ones too). */
   port?: Port;
   /** The GitHub port, once it is opened. */
   remote?: Remote;
@@ -179,16 +179,11 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, day: e.value.day };
     case 'game:notice':
       return withLog(state, e.value.message);
-    case 'game:remote': {
-      if (e.value.state !== 'closed') return { ...state, remote: e.value };
-      const { remote: _closed, ...rest } = state;
-      return rest;
-    }
-    case 'game:port': {
-      if (e.value.state !== 'closed') return { ...state, port: e.value };
-      const { port: _closed, ...rest } = state;
-      return rest;
-    }
+    // A closed port stays on the map, marked closed: it was built, and it can open again.
+    case 'game:remote':
+      return { ...state, remote: e.value };
+    case 'game:port':
+      return { ...state, port: e.value };
   }
 }
 

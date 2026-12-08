@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Agent, Module, Port, WorldState } from '@pac/protocol';
+import type { Agent, Module, WorldState } from '@pac/protocol';
 import type { ModelName, Models } from './models.ts';
 import { loadedPieces, preloadPieces } from './models.ts';
 import { blueprint, modelsOf, seedOf } from './buildings.ts';
@@ -8,7 +8,7 @@ import { assembleBuilding } from './assemble.ts';
 import type { Tuning } from './tuning.ts';
 import { emptyTuning } from './tuning.ts';
 import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.ts';
-import { generateWorld } from './worldgen.ts';
+import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
 const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
@@ -35,8 +35,17 @@ function moduleStack(m: Module): ModelName[] {
   }
 }
 const FLOOR_H = 0.5;
-const PORT_MODELS = ['pirate/tower-watch', 'watercraft/boat-sail-a'];
+/** The ports on the coast: what each one is made of, and how its state looks. */
+export type PortKind = 'preview' | 'github';
+const PORT_MODELS: Record<PortKind, [tower: string, ship: string]> = {
+  preview: ['pirate/tower-watch', 'watercraft/boat-sail-a'],
+  github: ['pirate/tower-watch', 'watercraft/ship-cargo-a'],
+};
+/** A port's look: its ship docked, out at sea (working), listing (failed), absent, or the whole port closed. */
+export type PortLook = 'docked' | 'away' | 'listing' | 'empty' | 'closed';
 const WATER_Y = 0.06;
+const CLOSED = new THREE.MeshStandardMaterial({ color: 0x8b8b86, roughness: 0.9 });
+const CROSS = new THREE.MeshBasicMaterial({ color: 0xd2412f });
 
 /** Scales a piece so its largest side is `size`, its base at y = 0. */
 function fit(o: THREE.Object3D, size: number): THREE.Object3D {
@@ -97,9 +106,11 @@ export class World3D {
   onFrame: (info: FrameInfo) => void = () => {};
   /** Called when the player taps a building. */
   onPick: (moduleId: string) => void = () => {};
-  /** The port was tapped. */
-  onPickPort: () => void = () => {};
-  private port: { sig: string; obj: THREE.Object3D } | undefined;
+  /** A port was tapped. */
+  onPickPort: (kind: PortKind) => void = () => {};
+  private ports = new Map<PortKind, { sig: string; obj: THREE.Object3D }>();
+  /** A camera move under way (zoom out, then in to a spot). */
+  private fly: { t0: number; from: THREE.Vector3; to: THREE.Vector3; zoom0: number; zoomTo: number } | undefined;
   private raycaster = new THREE.Raycaster();
   /** Called after each render, to place HTML overlays. */
   onProject: (project: (p: THREE.Vector3) => { x: number; y: number }) => void = () => {};
@@ -185,7 +196,12 @@ export class World3D {
       const work = site && !asking ? this.layout.rel(site.tile.x, site.tile.z, (GROUND_Y + top!) / 2) : undefined;
       this.syncAgent(a, work, top);
     }
-    this.syncPort(state.port);
+    const previewLook: PortLook | undefined = !state.port ? undefined
+      : state.port.state === 'closed' ? 'closed' : state.port.state === 'building' ? 'away' : state.port.state === 'failed' ? 'listing' : state.port.state === 'unsupported' ? 'empty' : 'docked';
+    const githubLook: PortLook | undefined = !state.remote ? undefined
+      : state.remote.state === 'closed' ? 'closed' : state.remote.state === 'copying' ? 'away' : state.remote.state === 'failed' ? 'listing' : 'docked';
+    this.syncPort('preview', previewLook);
+    this.syncPort('github', githubLook);
     this.wake();
   }
 
@@ -219,38 +235,129 @@ export class World3D {
     if (this.lastState) this.sync(this.lastState);
   }
 
+  /** Where each port stands: the harbor, and the next stretch of coast for GitHub's. */
+  portTile(kind: PortKind): { x: number; z: number } {
+    const m = this.layout.map;
+    if (kind === 'preview') return m.harbor;
+    const z = Math.min(m.d - 1, m.harbor.z + 3);
+    let x = m.base.x;
+    while (x < m.w - 1 && cellAt(m, x + 1, z) !== Cell.Sea) x++;
+    return { x, z };
+  }
+
+  /** The middle of a port, for the camera. */
+  portCentre(kind: PortKind): THREE.Vector3 {
+    const t = this.portTile(kind);
+    return this.layout.abs(t.x + 0.6, t.z, GROUND_Y + 0.4);
+  }
+
   /**
-   * The port on the coast, once it is open: a watchtower, and its boat. The
-   * boat waits at the quay with the version that is up, sails out while a new
-   * one is built, and lists to one side when the last one didn't run.
+   * A port on the coast, once it has been opened: a watchtower and its ship.
+   * The ship waits at the quay, sails out while the port works (its crew drone
+   * busy at the tower), lists when the last try failed. Closed: all grey,
+   * with a red cross over it, until it opens again.
    */
-  private syncPort(p: Port | undefined): void {
-    const sig = p?.state ?? '';
-    if (this.port?.sig === sig) return;
-    const pieces = p ? loadedPieces(PORT_MODELS) : undefined;
-    if (p && !pieces) return this.load(PORT_MODELS);
-    if (this.port) {
-      this.scene.remove(this.port.obj);
-      this.port = undefined;
+  private syncPort(kind: PortKind, look: PortLook | undefined): void {
+    this.syncCrew(kind, look === 'away');
+    const cur = this.ports.get(kind);
+    const sig = look ?? '';
+    if (cur?.sig === sig) return;
+    const paths = PORT_MODELS[kind];
+    const pieces = look ? loadedPieces(paths) : undefined;
+    if (look && !pieces) return this.load(paths);
+    if (cur) {
+      this.scene.remove(cur.obj);
+      this.ports.delete(kind);
       this.shadowsDirty = true;
     }
-    if (!p || !pieces) return;
-    const { harbor } = this.layout.map;
+    if (!look || !pieces) return;
+    const at = this.portTile(kind);
     const obj = new THREE.Group();
-    obj.userData['port'] = true;
-    const tower = fit(pieces.get(PORT_MODELS[0]!)!.clone(true), 1.1);
-    tower.position.copy(this.layout.abs(harbor.x, harbor.z, GROUND_Y));
+    obj.userData['port'] = kind;
+    const tower = fit(pieces.get(paths[0])!.clone(true), 1.1);
+    tower.position.copy(this.layout.abs(at.x, at.z, GROUND_Y));
     obj.add(tower);
-    if (p.state !== 'unsupported') {
-      const boat = fit(pieces.get(PORT_MODELS[1]!)!.clone(true), 0.8);
-      boat.position.copy(this.layout.abs(harbor.x + (p.state === 'building' ? 3.5 : 1.2), harbor.z + 0.3, WATER_Y - 0.02));
-      boat.rotation.y = p.state === 'building' ? -Math.PI / 2 : Math.PI / 2;
-      if (p.state === 'failed') boat.rotation.z = 0.35;
-      obj.add(boat);
+    if (look !== 'empty') {
+      const ship = fit(pieces.get(paths[1])!.clone(true), kind === 'github' ? 1.0 : 0.8);
+      ship.position.copy(this.layout.abs(at.x + (look === 'away' ? 3.5 : 1.2), at.z + 0.3, WATER_Y - 0.02));
+      ship.rotation.y = look === 'away' ? -Math.PI / 2 : Math.PI / 2;
+      if (look === 'listing') ship.rotation.z = 0.35;
+      obj.add(ship);
+    }
+    if (look === 'closed') {
+      obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = CLOSED; });
+      // A big red X over the tower, facing the camera.
+      const top = new THREE.Box3().setFromObject(tower).max.y;
+      const x = new THREE.Group();
+      for (const a of [Math.PI / 4, -Math.PI / 4]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.05), CROSS);
+        bar.rotation.z = a;
+        x.add(bar);
+      }
+      x.position.copy(this.layout.abs(at.x + 0.3, at.z, top + 0.2));
+      x.rotation.x = -(Math.PI / 2 - TILT) * 0.5;
+      obj.add(x);
     }
     this.scene.add(obj);
-    this.port = { sig, obj };
+    this.ports.set(kind, { sig, obj });
     this.shadowsDirty = true;
+  }
+
+  /**
+   * A port's crew drone: yellow, smaller than the agents', and no agent at
+   * all. It works at the tower while the port really works (building a
+   * version, copying to GitHub), and isn't there otherwise.
+   */
+  private syncCrew(kind: PortKind, working: boolean): void {
+    const id = `crew:${kind}`;
+    let d = this.drones.get(id);
+    if (!working && !d) return;
+    const at = this.portTile(kind);
+    const centre = this.layout.abs(at.x, at.z, GROUND_Y + 0.55);
+    if (!d) {
+      const obj = this.models['enemy-ufo-a'].clone(true);
+      obj.scale.setScalar(0.18);
+      const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 });
+      obj.traverse((o) => { o.castShadow = false; if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = yellow; });
+      obj.position.copy(centre).setY(2);
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }));
+      spark.visible = false;
+      const light = new THREE.PointLight(0xffb84d, 0, 1.4, 2);
+      this.scene.add(obj, spark, light);
+      d = { obj, target: centre.clone().setY(2), phase: kind === 'github' ? 4.1 : 3.1, spark, light, spot: centre.clone(), nextSpot: 0 };
+      this.drones.set(id, d);
+    }
+    d.obj.visible = working;
+    d.work = working ? centre : undefined;
+    if (!working) { d.spark.visible = false; d.light.intensity = 0; }
+  }
+
+  /** Zooms out, then in to `to`: where something just happened (a port opened or closed). */
+  flyTo(to: THREE.Vector3): void {
+    this.fly = { t0: performance.now(), from: this.target.clone(), to: to.clone(), zoom0: this.zoom, zoomTo: 2.8 };
+    this.wake();
+  }
+
+  /**
+   * One frame of the camera's move: out until both ends show, then in to the
+   * spot, eased (1.6 s in all).
+   */
+  private stepFly(now: number): void {
+    const f = this.fly!;
+    const k = Math.min(1, (now - f.t0) / 1600);
+    const ease = (x: number) => x * x * (3 - 2 * x);
+    const far = Math.max(f.zoom0, Math.min(ZOOM_MAX, f.from.distanceTo(f.to) * 0.7 + 5));
+    if (k < 0.45) {
+      const a = ease(k / 0.45);
+      this.zoom = THREE.MathUtils.lerp(f.zoom0, far, a);
+      this.target.lerpVectors(f.from, f.to, a * 0.5);
+    } else {
+      const a = ease((k - 0.45) / 0.55);
+      this.zoom = THREE.MathUtils.lerp(far, f.zoomTo, a);
+      this.target.lerpVectors(f.from, f.to, 0.5 + a * 0.5);
+    }
+    this.resize();
+    if (k >= 1) this.fly = undefined;
   }
 
   /** Loads a building's pieces, then redraws: buildings are worth waiting for, the map isn't. */
@@ -288,9 +395,10 @@ export class World3D {
     const moving = drones.some((d) => d.obj.position.distanceToSquared(d.target) > 0.0004);
     // Working drones keep the scene alive; nothing else animates without input.
     const working = drones.some((d) => d.work);
-    const animating = moving || working || now - this.lastInteract < IDLE_MS;
+    const animating = moving || working || !!this.fly || now - this.lastInteract < IDLE_MS;
     if (animating && now - this.lastRender >= FRAME_MS) {
       const t = now / 1000;
+      if (this.fly) this.stepFly(now);
       for (const d of drones) {
         if (d.work) this.weld(d, now, t);
         else {
@@ -384,10 +492,10 @@ export class World3D {
   /** Which building is under a screen point, if any. */
   private pick(x: number, y: number): void {
     this.raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
-    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj).concat(this.port ? [this.port.obj] : []), true)[0];
+    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj).concat([...this.ports.values()].map((p) => p.obj)), true)[0];
     let o: THREE.Object3D | null = hit?.object ?? null;
     while (o && o.userData['moduleId'] === undefined && !o.userData['port']) o = o.parent;
-    if (o?.userData['port']) this.onPickPort();
+    if (o?.userData['port']) this.onPickPort(o.userData['port'] as PortKind);
     else if (o) this.onPick(o.userData['moduleId'] as string);
   }
 

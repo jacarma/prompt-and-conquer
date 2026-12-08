@@ -57,13 +57,19 @@
     </div>
   </section>
   <section class="card" id="portCard" aria-label="El puerto">
-    <div class="k px">PUERTO</div>
-    <h2 id="portTitle"></h2>
-    <p class="risk" id="portText"></p>
-    <pre class="log" id="portLog" hidden></pre>
-    <button class="textlink" id="portShut" type="button" hidden>Cerrar el puerto</button>
+    <div class="k px">PUERTOS</div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="portTabPreview">Preview</button>
+      <button type="button" role="tab" id="portTabGithub">GitHub</button>
+    </div>
+    <div id="portPreview">
+      <h2 id="portTitle"></h2>
+      <p class="risk" id="portText"></p>
+      <pre class="log" id="portLog" hidden></pre>
+      <button class="textlink" id="portShut" type="button" hidden>Cerrar el puerto</button>
+    </div>
     <div id="ghBlock" hidden>
-      <p class="rh">GitHub</p>
+      <h2 id="ghTitle"></h2>
       <p class="risk" id="ghText"></p>
       <a id="ghLink" target="_blank" rel="noopener noreferrer" hidden>Ver el repo en GitHub</a>
       <button class="textlink" id="ghOpen" type="button">Abrir el puerto de GitHub</button>
