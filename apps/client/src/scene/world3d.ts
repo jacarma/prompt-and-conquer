@@ -7,7 +7,7 @@ import type { Blueprint } from './buildings.ts';
 import { assembleBuilding } from './assemble.ts';
 import type { Tuning } from './tuning.ts';
 import { emptyTuning } from './tuning.ts';
-import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.ts';
+import { GROUND_Y, Layout, WATER_Y, buildChunks, decorate, earthPatches, waterPlane } from './terrain.ts';
 import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
@@ -117,7 +117,6 @@ function makePort(kind: PortKind): { obj: THREE.Group; top: number } {
 }
 /** A port's look: its ship docked, out at sea (working), listing (failed), absent, or the whole port closed. */
 export type PortLook = 'docked' | 'away' | 'listing' | 'empty' | 'closed';
-const WATER_Y = 0.06;
 const CLOSED = new THREE.MeshStandardMaterial({ color: 0x8b8b86, roughness: 0.9 });
 const CROSS = new THREE.MeshBasicMaterial({ color: 0xd2412f });
 
@@ -223,6 +222,7 @@ export class World3D {
 
     this.scene.add(waterPlane(this.layout));
     this.scene.add(buildChunks(models, decorate(this.layout.map), this.layout));
+    this.scene.add(earthPatches(this.layout.map, this.layout));
     // The townhall ship, on the camp: where the agents' drones rest.
     const ship = makeShip();
     ship.obj.position.copy(this.layout.rel(0, 1.4, GROUND_Y));
