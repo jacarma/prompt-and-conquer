@@ -273,6 +273,7 @@ export class World3D {
       const top = site ? this.modules.get(site.id)?.top ?? GROUND_Y + moduleStack(site).length * FLOOR_H : undefined;
       const work = site && !asking ? this.layout.rel(site.tile.x, site.tile.z, (GROUND_Y + top!) / 2) : undefined;
       this.syncAgent(a, work, top);
+      this.syncHelpers(a.id, work, a.helpers ?? 0);
     }
     const previewLook: PortLook | undefined = !state.port ? undefined
       : state.port.state === 'closed' ? 'closed' : state.port.state === 'building' ? 'away' : state.port.state === 'failed' ? 'listing' : state.port.state === 'unsupported' ? 'empty' : 'docked';
@@ -386,36 +387,41 @@ export class World3D {
     this.shadowsDirty = true;
   }
 
-  /**
-   * A port's crew drone: yellow, smaller than the agents', and no agent at
-   * all. It works at the tower while the port really works (building a
-   * version, copying to GitHub), and isn't there otherwise.
-   */
+  /** A port's crew drone (yellow): it works at the tower while the port really works. */
   private syncCrew(kind: PortKind, working: boolean): void {
-    const id = `crew:${kind}`;
-    let d = this.drones.get(id);
-    if (!working && !d) return;
     const at = this.portTile(kind);
-    const centre = this.layout.abs(at.x + 0.1, at.z, GROUND_Y + 0.6);
+    this.syncMini(`crew:${kind}`, working ? this.layout.abs(at.x + 0.1, at.z, GROUND_Y + 0.6) : undefined, 0xf2c230, kind === 'github' ? 4.1 : 3.1);
+  }
+
+  /** An agent's helpers (its subagents, light blue): small drones working at its building with it. */
+  private syncHelpers(agentId: string, work: THREE.Vector3 | undefined, count: number): void {
+    for (let i = 0; i < 3; i++) this.syncMini(`helper:${agentId}:${i}`, work && i < count ? work : undefined, 0x6ec6ff, 1.3 + i * 2.1);
+  }
+
+  /**
+   * A small drone that isn't an agent of its own: it comes out of the
+   * townhall ship to work at `work`, and goes back in (hidden there) without it.
+   */
+  private syncMini(id: string, work: THREE.Vector3 | undefined, color: number, phase: number): void {
+    let d = this.drones.get(id);
+    if (!work && !d) return;
     if (!d) {
       const obj = this.models['enemy-ufo-a'].clone(true);
       obj.scale.setScalar(0.18);
-      const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 });
-      obj.traverse((o) => { o.castShadow = false; if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = yellow; });
-      // It comes out of the townhall ship.
+      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+      obj.traverse((o) => { o.castShadow = false; if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = m; });
       obj.position.copy(this.shipTop);
       const spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }));
       spark.visible = false;
       const light = new THREE.PointLight(0xffb84d, 0, 1.4, 2);
       this.scene.add(obj, spark, light);
-      d = { obj, target: this.shipTop.clone(), phase: kind === 'github' ? 4.1 : 3.1, spark, light, spot: this.shipTop.clone(), nextSpot: 0, home: true };
+      d = { obj, target: this.shipTop.clone(), phase, spark, light, spot: this.shipTop.clone(), nextSpot: 0, home: true };
       this.drones.set(id, d);
     }
-    // Working: out to the port. Done: back into the ship, where it disappears.
-    if (working) d.obj.visible = true;
-    d.target.copy(working ? centre : this.shipTop);
-    d.work = working ? centre : undefined;
-    if (!working) { d.spark.visible = false; d.light.intensity = 0; }
+    if (work) d.obj.visible = true;
+    d.target.copy(work ?? this.shipTop);
+    d.work = work?.clone();
+    if (!work) { d.spark.visible = false; d.light.intensity = 0; }
   }
 
   /** Zooms out, then in to `to`: where something just happened (a port opened or closed). */

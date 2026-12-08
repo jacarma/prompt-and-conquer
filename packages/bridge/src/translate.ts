@@ -175,6 +175,8 @@ export class Translator {
       case 'approval':
         this.thread(e.approval.unit).pending.set(e.approval.id, { type: 'approval', approval: e.approval });
         return this.flush(e.approval.unit);
+      case 'helpers':
+        return [gameEvent('game:agent_helpers', { agentId: this.thread(e.unit).agentId, count: e.count })];
       case 'settled':
         return this.drop((p) => (p.type === 'question' ? p.prompt.id : p.type === 'approval' ? p.approval.id : undefined) === e.id);
       case 'pending': {

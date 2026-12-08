@@ -93,3 +93,45 @@ test('with one drone, everything waits its turn, in order', async () => {
   await c.turn('a', 'CONSTRUIDO: uno');
   assert.match(c.orders.active('a')?.text ?? '', /Dos/, 'the oldest first');
 });
+
+test('a plan in parts: each one a building of its own (new or existing), each with its drone', async () => {
+  const c = colony(['a', 'b', 'c']);
+  c.order('Una paleta');
+  await c.turn('a', 'PLAN: Paleta\n- x');
+  c.head = 'c1';
+  await c.turn('a', 'CONSTRUIDO: paleta');
+  const sent = c.calls.length;
+  c.order('Un selector de color, un creador de paletas, y que la paleta se elija desde el selector');
+  const asked = c.calls.at(-1);
+  assert.match(asked?.type === 'send' ? asked.text : '', /\[obra-1\]/, 'the agent is told which buildings exist');
+  await c.turn('a', [
+    'PLAN: Colores',
+    '- Todo lo de color',
+    'PARTES:',
+    '- [nuevo] Selector de color: un panel con la paleta activa',
+    '- [nuevo] Creador de paletas: crear y guardar paletas',
+    '- [obra-1] Paleta: elegir otra paleta desde el selector',
+  ].join('\n'));
+  const fresh = c.calls.slice(sent).flatMap((x) => (x.type === 'send' && x.fresh ? [x.unit] : []));
+  assert.deepEqual(fresh, ['a', 'b', 'c'], 'the talking drone keeps one part; two more drones take the others at once');
+  assert.equal(c.world.modules['obra-2']?.name, 'Selector de color', 'the order\'s own site is the first new part');
+  assert.equal(c.world.modules['obra-3']?.name, 'Creador de paletas');
+  assert.equal(c.orders.active('c')?.moduleId, 'obra-1', 'and the existing building gets an improvement');
+  assert.equal(c.orders.active('b')?.phase, 'building', 'parts were agreed already: straight to building');
+  const toB = c.calls.filter((x) => x.type === 'send' && x.unit === 'b').at(-1);
+  assert.match(toB?.type === 'send' ? toB.text : '', /A la vez, otros agentes hacen: «Selector de color», «Paleta»/);
+});
+
+test('a plan whose only part is another building: the order moves there', async () => {
+  const c = colony(['a', 'b']);
+  c.order('Una paleta');
+  await c.turn('a', 'PLAN: Paleta\n- x');
+  c.head = 'c1';
+  await c.turn('a', 'CONSTRUIDO: paleta');
+  c.order('Que la paleta tenga modo oscuro');
+  await c.turn('a', 'PLAN: Modo oscuro\n- tema\nPARTES:\n- [obra-1] Paleta: modo oscuro');
+  assert.equal(c.world.modules['obra-2'], undefined, 'no new site');
+  assert.equal(c.orders.all().find((o) => o.id === 'obra-2')?.phase, 'discarded');
+  const busy = c.orders.active('a') ?? c.orders.active('b');
+  assert.equal(busy?.moduleId, 'obra-1', 'a drone improves the existing building');
+});

@@ -81,6 +81,8 @@ export interface GameEventMap {
   'game:incident': { incidentId: string; moduleId: string; severity: Severity; message: string };
   'game:incident_resolved': { incidentId: string };
   'game:agent_moved': { agentId: string; role: AgentRole; tile: Tile; activity?: string };
+  /** Helpers (subagents) an agent has working with it now. */
+  'game:agent_helpers': { agentId: string; count: number };
   'game:territory_discovered': { territoryId: string; name: string; tile: Tile };
   'game:cost': { amountEur: number };
   'game:clock': { day: number };

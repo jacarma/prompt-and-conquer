@@ -50,10 +50,7 @@ services:
       HTTPS_PROXY: http://proxy:3128
       HTTP_PROXY: http://proxy:3128
       NO_PROXY: localhost,127.0.0.1
-      GIT_AUTHOR_NAME: agente
-      GIT_AUTHOR_EMAIL: agente@pac.local
-      GIT_COMMITTER_NAME: agente
-      GIT_COMMITTER_EMAIL: agente@pac.local
+      # No GIT_AUTHOR_*: each drone's clone signs with its own name (start.sh).
     volumes:
       - ./opencode/opencode.json:/etc/pac/opencode.json:ro
       - ./opencode/AGENTS.md:/etc/pac/AGENTS.md:ro

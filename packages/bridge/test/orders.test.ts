@@ -223,7 +223,7 @@ test('orders and their open decisions survive a restart', async () => {
 });
 
 test('plans and endings are read through markdown', () => {
-  assert.deepEqual(readPlan('x\n## PLAN: Tienda online\n- pagos'), { name: 'Tienda online', plan: '- pagos' });
+  assert.deepEqual(readPlan('x\n## PLAN: Tienda online\n- pagos'), { name: 'Tienda online', plan: '- pagos', parts: [] });
   assert.equal(readPlan('sin plan'), undefined);
   assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
   assert.equal(readBuilt('Done.\nBUILT: the page is on main'), 'the page is on main', 'in English too');

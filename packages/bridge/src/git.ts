@@ -27,10 +27,12 @@ export function localRepo(gitDir: string, url = gitDir, webOf?: string | (() => 
         return undefined;
       }
     },
-    async changes(since) {
+    async changes(since, author) {
       try {
         const range = since ? `${since}..refs/heads/main` : 'refs/heads/main';
-        return parseLog(await git('log', '--max-count=50', '--numstat', '--format=%x1e%H%x1f%s', range));
+        // One drone's commits: each clone signs with its drone's name («dron-2 <…>»).
+        const by = author ? [`--author=^${author.replace(/[^\w-]/g, '')} <`] : [];
+        return parseLog(await git('log', '--max-count=50', '--numstat', ...by, '--format=%x1e%H%x1f%s', range));
       } catch {
         return [];
       }

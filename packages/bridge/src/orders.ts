@@ -42,6 +42,10 @@ export interface Order {
   /** From the agent's plan; the order text until then. */
   name: string;
   plan?: string;
+  /** Its plan was agreed as part of a bigger order: it goes straight to building. */
+  agreed?: boolean;
+  /** The order it is a part of, and what the others are doing. */
+  partOf?: { name: string; others: string[] };
   kind?: ModuleKind;
   tile?: Tile;
   progress: number;
@@ -71,7 +75,8 @@ export interface Repo {
   /** Latest commit on main, or undefined if there is none or the repo can't say. */
   head: () => Promise<string | undefined>;
   /** Commits on main after `since` (all recent ones without it), newest first. */
-  changes?: (since: string | undefined) => Promise<Change[]>;
+  /** Commits on main after `since`; only `author`'s (a drone's name), if given. */
+  changes?: (since: string | undefined, author?: string) => Promise<Change[]>;
   /** Where a person can see the changes from `base` to `head`. */
   webUrl?: (base: string | undefined, head: string) => string | undefined;
 }
@@ -92,6 +97,11 @@ export interface OrdersOptions {
   later?: (s: Step) => void;
   /** The drones that may work at once (their units); orders beyond them wait in the queue. */
   units?: () => readonly string[];
+  /**
+   * The name a unit's commits are signed with. With several drones on one
+   * repo, a building is built only when its own drone has pushed something.
+   */
+  authorOf?: (unit: string) => string | undefined;
   /** For tests. */
   newId?: () => string;
 }
@@ -138,12 +148,28 @@ export function classify(...texts: string[]): ModuleKind {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** «PLAN: name» and the lines under it. */
-export function readPlan(text: string): { name: string; plan: string } | undefined {
+/** A part of a plan: a new building, or work on an existing one (its id). */
+export interface PlanPart { target: 'new' | string; name: string; text: string }
+
+/**
+ * «PLAN: name» and the lines under it; with «PARTES:», each part on a
+ * building of its own: «- [nuevo] Name: what» or «- [obra-…] Name: what».
+ */
+export function readPlan(text: string): { name: string; plan: string; parts: PlanPart[] } | undefined {
   const m = /^[\s*_#>-]*PLAN[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
   if (!m) return undefined;
   const name = clip(m[1]!.replace(/[*_`]/g, '').trim() || tr('Sin nombre'), 40);
-  const plan = text.slice(m.index + m[0].length).trim();
-  return { name, plan };
+  let plan = text.slice(m.index + m[0].length).trim();
+  const parts: PlanPart[] = [];
+  const p = /^[\s*_#>-]*(?:PARTES|PARTS)[*_]*\s*:[*_]*\s*$/im.exec(plan);
+  if (p) {
+    for (const line of plan.slice(p.index + p[0].length).split('\n')) {
+      const x = /^\s*[-*\d.)]+\s*\*{0,2}\[(nuevo|nueva|new|obra-[\w-]+)\]\*{0,2}\s*([^:]+?)\s*:\s*(.+)$/i.exec(line);
+      if (x) parts.push({ target: /^obra-/i.test(x[1]!) ? x[1]! : 'new', name: clip(x[2]!.replace(/[*_`]/g, '').trim(), 40), text: x[3]!.trim() });
+    }
+    plan = plan.slice(0, p.index).trim();
+  }
+  return { name, plan, parts };
 }
 
 /** «CONSTRUIDO: summary» (or «BUILT:», if the agent translated it along with the rest). */
@@ -162,6 +188,7 @@ export class Orders {
   private player: string;
   private later: (s: Step) => void;
   private units: () => readonly string[];
+  private authorOf: (unit: string) => string | undefined;
   /** The architect's answers still on the way, for tests. */
   designing: Promise<unknown> = Promise.resolve();
 
@@ -169,6 +196,7 @@ export class Orders {
     this.t = opts.translator;
     this.later = opts.later ?? (() => {});
     this.units = opts.units ?? (() => []);
+    this.authorOf = opts.authorOf ?? (() => undefined);
     this.player = opts.player ?? 'el jugador';
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
@@ -230,6 +258,13 @@ export class Orders {
     return out;
   }
 
+  /** The buildings standing (built at least once), for the agent to know what exists. */
+  buildings(): { id: string; name: string }[] {
+    const out = new Map<string, string>();
+    for (const o of this.orders) if (o.phase === 'done') out.set(mod(o), o.name);
+    return [...out].map(([id, name]) => ({ id, name }));
+  }
+
   /** Orders waiting for a drone, oldest first. */
   queue(): Order[] {
     return this.orders.filter((o) => o.phase === 'queued');
@@ -246,6 +281,7 @@ export class Orders {
 
   /** A queued order sets out with `unit`. */
   private start(o: Order, unit: string, fromQueue: boolean): Step {
+    if (o.agreed) return this.startBuilding(o, unit);
     o.sessionKey = unit;
     o.phase = 'talking';
     this.save();
@@ -255,7 +291,27 @@ export class Orders {
         ...(fromQueue ? [gameEvent('game:notice', { message: o.improves ? tr('Sale de la cola la mejora de «{name}»', { name: o.name }) : tr('Sale de la cola: «{text}»', { text: clip(o.text, 80) }) })] : []),
         ...this.t.goTo(unit, o.tile, o.improves ? tr('Pensando la mejora') : tr('Pensando el encargo')),
       ],
-      calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url), true)],
+      calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), true)],
+    };
+  }
+
+  /** A part agreed with the rest of its order: its drone goes and builds it, no talking first. */
+  private startBuilding(o: Order, unit: string): Step {
+    o.sessionKey = unit;
+    o.phase = 'building';
+    o.progress = 0;
+    if (!o.improves) this.designLater(o);
+    // Where main is now: its drone's commits from here on are its work.
+    void this.repo?.head().then((sha) => { if (sha && !o.baseSha) { o.baseSha = sha; this.save(); } });
+    this.save();
+    return {
+      events: [
+        gameEvent('game:notice', { message: o.improves ? tr('Empieza la mejora de «{name}»', { name: o.name }) : tr('Empieza la obra: «{name}»', { name: o.name }) }),
+        ...(o.improves ? [] : [gameEvent('game:module_progress', { moduleId: o.id, progress: 0 })]),
+        gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan ?? o.text, ...(o.improves ? { steps: [] } : {}) }),
+        ...this.t.goTo(unit, o.tile, tr('Construyendo {name}', { name: o.name })),
+      ],
+      calls: [this.say(o, partMessage(o, this.repo?.url), true)],
     };
   }
 
@@ -273,7 +329,7 @@ export class Orders {
         gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! }),
         ...this.t.goTo(sessionKey, o.tile, tr('Pensando el encargo')),
       ],
-      calls: [this.say(o, talkMessage(this.player, text, this.repo?.url), true)],
+      calls: [this.say(o, talkMessage(this.player, text, this.repo?.url, this.buildings()), true)],
     };
   }
 
@@ -306,6 +362,10 @@ export class Orders {
     if (o.phase === 'talking') {
       const plan = e.state === 'final' ? readPlan(text) : undefined;
       if (plan) {
+        // Several buildings (new ones, existing ones): each part on its own, with its own drone.
+        if (plan.parts.length > 1 || (plan.parts.length === 1 && plan.parts[0]!.target !== 'new' && plan.parts[0]!.target !== mod(o))) {
+          return this.split(o, plan);
+        }
         // An improvement keeps the building's name.
         if (!o.improves) o.name = plan.name;
         o.plan = plan.plan;
@@ -406,7 +466,7 @@ export class Orders {
         const last = this.orders.filter((x) => mod(x) === mod(o) && x.phase === 'done').at(-1);
         const m = o.lastMessage
           ?? (o.phase === 'building' ? { text: buildMessage(o.name, this.repo?.url) }
-            : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url), fresh: true });
+            : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), fresh: true });
         this.save();
         return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')), calls: [this.say(o, m.text, m.fresh)] };
       }
@@ -453,8 +513,49 @@ export class Orders {
         ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
         ...this.t.goTo(o.sessionKey, o.tile, tr('Construyendo {name}', { name: o.name })),
       ],
-      calls: [this.say(o, buildMessage(o.name, this.repo?.url))],
+      calls: [this.say(o, o.partOf ? `${buildMessage(o.name, this.repo?.url)}\n\n${partContext(o)}` : buildMessage(o.name, this.repo?.url))],
     };
+  }
+
+  /**
+   * An order agreed as several parts: the first one that fits it (a new
+   * building, or the building it already improves) stays with its drone; the
+   * rest become orders of their own, agreed already, for free drones or the queue.
+   */
+  private async split(o: Order, plan: { name: string; plan: string; parts: PlanPart[] }): Promise<Step> {
+    const built = (id: string) => this.orders.filter((x) => mod(x) === id && x.phase === 'done').at(-1);
+    // Parts for buildings that don't exist go as new ones.
+    const parts = plan.parts.map((p) => (p.target !== 'new' && p.target !== mod(o) && !built(p.target) ? { ...p, target: 'new' } : p));
+    const mineIndex = parts.findIndex((p) => (o.improves ? p.target === mod(o) : p.target === 'new'));
+    const names = parts.map((p) => p.name);
+    const others = (i: number) => names.filter((_, j) => j !== i);
+    const events: AguiEvent[] = [];
+    let mine: Step = none();
+    parts.forEach((p, i) => {
+      if (i === mineIndex) return;
+      const last = p.target !== 'new' ? built(p.target) : undefined;
+      const child: Order = last
+        ? { id: `obra-${this.newId()}`, moduleId: mod(last), improves: true, sessionKey: '', text: p.text, phase: 'queued', name: last.name, kind: last.kind!, tile: last.tile!, progress: 0, decisions: 0, plan: p.text, agreed: true, partOf: { name: plan.name, others: others(i) } }
+        : { id: `obra-${this.newId()}`, sessionKey: '', text: p.text, phase: 'queued', name: p.name, kind: classify(p.text, p.name), tile: this.freeSite(), progress: 0, decisions: 0, plan: p.text, agreed: true, partOf: { name: plan.name, others: others(i) } };
+      this.orders.push(child);
+      if (!last) events.push(gameEvent('game:module_planned', { moduleId: child.id, name: child.name, kind: child.kind!, tile: child.tile! }));
+    });
+    const fresh = parts.filter((p) => p.target === 'new').length;
+    events.unshift(gameEvent('game:notice', { message: tr('«{name}»: {n} obras ({fresh} nuevas, {old} mejoras), cada una con su dron.', { name: plan.name, n: parts.length, fresh, old: parts.length - fresh }) }));
+    if (mineIndex >= 0) {
+      const p = parts[mineIndex]!;
+      if (!o.improves) o.name = p.name;
+      o.plan = p.text;
+      o.partOf = { name: plan.name, others: others(mineIndex) };
+      mine = await this.build(o);
+    } else {
+      // Nothing here for its own site: it goes, and its drone takes a part.
+      o.phase = 'discarded';
+      this.save();
+      events.push(...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]), ...this.t.setTask(o.sessionKey, undefined), ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')));
+    }
+    this.save();
+    return { events: [...events, ...mine.events, gameEvent('game:queue', { waiting: this.queue().length })], calls: mine.calls };
   }
 
   /** Building started: its looks come when the architect answers, as scaffolding until then. */
@@ -465,7 +566,10 @@ export class Orders {
   private async finish(o: Order, summary: string): Promise<Step> {
     if (this.repo) {
       const head = await this.repo.head();
-      if (!head || head === o.baseSha) {
+      // With several drones, someone else's commit doesn't build this: its drone's own must be there.
+      const author = this.authorOf(o.sessionKey);
+      const mine = author && this.repo.changes ? (await this.repo.changes(o.baseSha, author)).length > 0 : true;
+      if (!head || head === o.baseSha || !mine) {
         return {
           events: [gameEvent('game:notice', { message: tr('Dice que «{name}» está construido, pero no hay nada nuevo en el repo: le pido que lo suba.', { name: o.name }) })],
           calls: [this.say(o, `Dices que está construido, pero en main de ${this.repo.url} no hay commits nuevos desde que empezaste. Haz push a main y termina otra vez con CONSTRUIDO:.`)],
@@ -504,7 +608,8 @@ export class Orders {
   /** The report of a finished order: what was agreed, what the agent says, and the commits. */
   private async report(o: Order): Promise<AguiEvent[]> {
     if (!o.changes && this.repo?.changes) {
-      o.changes = (await this.repo.changes(o.baseSha)).slice(0, 20);
+      const author = this.authorOf(o.sessionKey);
+      o.changes = (await (author ? this.repo.changes(o.baseSha, author) : this.repo.changes(o.baseSha))).slice(0, 20);
       this.save();
     }
     const r: Parameters<typeof gameEvent<'game:module_report'>>[1] = { moduleId: mod(o) };
@@ -658,10 +763,11 @@ function improveMessage(player: string, name: string, last: Order, text: string,
     '',
     'Mira cómo está ahora, y pregunta lo que necesites con tu herramienta de preguntas (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
     'Cuando no te quede nada por preguntar, termina tu turno con una línea «PLAN:» con un nombre corto para la mejora y, debajo, de 3 a 5 líneas con lo que vas a cambiar. Te diré adelante enseguida.',
+    PARTS_HELP.replace('3. ', ''),
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
-function talkMessage(player: string, text: string, repo: string | undefined): string {
+function talkMessage(player: string, text: string, repo: string | undefined, buildings: { id: string; name: string }[] = []): string {
   return [
     `[Prompt & Conquer] Encargo nuevo de ${player}: «${text}»`,
     '',
@@ -669,7 +775,36 @@ function talkMessage(player: string, text: string, repo: string | undefined): st
     'Antes de escribir código, acordad qué se construye:',
     '1. Pregunta lo que necesites con tu herramienta de preguntas, en rondas de 1 a 3 preguntas, con 2 a 4 opciones cortas en español y la recomendada primero. Puedes mirar el repo, pero no lo cambies todavía.',
     '2. Cuando no te quede nada por preguntar, termina tu turno con una línea que empiece por «PLAN:» seguida de un nombre corto (2 a 4 palabras) y, debajo, de 3 a 5 líneas con lo que incluye. Te diré adelante enseguida.',
+    PARTS_HELP,
+    buildings.length ? `Edificios que ya existen: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.` : '',
   ].filter((l, i) => l !== '' || i === 1).join('\n');
+}
+
+/** How to split a plan into parts, each on its own building and with its own agent, at the same time. */
+const PARTS_HELP = [
+  '3. Si el encargo son varias cosas que pueden hacerse a la vez por separado (cada una en su propio módulo o carpeta), o toca edificios que ya existen, añade al final del plan una sección «PARTES:», una línea por parte:',
+  '   - [nuevo] Nombre corto: lo que incluye (un edificio nuevo)',
+  '   - [obra-…] Nombre del edificio: lo que cambia en él (uno que ya existe, con su id)',
+  '   Cada parte la construirá un agente distinto, a la vez, en su propio clon. Que no se pisen: cada una en sus ficheros. Si es una sola cosa, sin «PARTES:».',
+].join('\n');
+
+/** What a part's drone needs to know: its part, and what the other drones are doing meanwhile. */
+function partContext(o: Order): string {
+  return [
+    `Es una parte de «${o.partOf!.name}».`,
+    o.partOf!.others.length ? `A la vez, otros agentes hacen: ${o.partOf!.others.map((n) => `«${n}»`).join(', ')}. No toques lo suyo; si necesitas algo de ellos, haz \`git pull --rebase origin main\` más tarde.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** A part agreed with the rest of its order: straight to building. */
+function partMessage(o: Order, repo: string | undefined): string {
+  return [
+    `[Prompt & Conquer] ${o.improves ? `Mejora de «${o.name}»` : `Obra nueva: «${o.name}»`}, ya acordada con el jugador.`,
+    `Lo que hay que hacer: ${o.plan ?? o.text}`,
+    partContext(o),
+    '',
+    buildMessage(o.name, repo),
+  ].join('\n');
 }
 
 function buildMessage(name: string, repo: string | undefined): string {

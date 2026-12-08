@@ -153,6 +153,15 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
 
   const unitOf = (session: string | undefined) => (session ? owner.get(session) : undefined);
   const dirOf = (unit: string | undefined) => (unit ? o.dirOf?.(unit) : undefined);
+  /** Each unit's subagents working now (sessions of its own, other than its main one). */
+  const helping = new Map<string, Set<string>>();
+  const helper = (u: string, session: string, on: boolean) => {
+    const set = helping.get(u) ?? new Set<string>();
+    const before = set.size;
+    if (on) set.add(session); else set.delete(session);
+    helping.set(u, set);
+    if (set.size !== before) emit({ type: 'helpers', unit: u, count: set.size });
+  };
   /** The folder a question or a permission was asked in: its answer goes there. */
   const askedIn = new Map<string, string | undefined>();
   const turnOf = (session: string) => `${session}:${turns.get(session) ?? 0}`;
@@ -192,7 +201,10 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
       }
       case 'session.status': {
         const u = unitOf(session);
-        if (session && u && current.get(u) === session && str(obj(p['status'])?.['type']) === 'busy') started(session, u);
+        const st = str(obj(p['status'])?.['type']);
+        if (session && u && current.get(u) === session && st === 'busy') started(session, u);
+        // A subagent at work, or done: a helper drone at its building.
+        if (session && u && current.get(u) !== session) helper(u, session, st === 'busy' || st === 'retry');
         return;
       }
       case 'message.part.updated': {
@@ -245,6 +257,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
         return;
       case 'session.idle': {
         const u = unitOf(session);
+        if (session && u && current.get(u) !== session) helper(u, session, false);
         if (session && u && current.get(u) === session && (busy.has(session) || awaiting.has(u))) await ended(session, u);
         return;
       }
@@ -257,6 +270,8 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
     busy.delete(session);
     awaiting.delete(u);
     save();
+    // The turn is over: its helpers too.
+    if (helping.get(u)?.size) { helping.delete(u); emit({ type: 'helpers', unit: u, count: 0 }); }
     const turn = turnOf(session);
     const error = errors.get(session);
     errors.delete(session);

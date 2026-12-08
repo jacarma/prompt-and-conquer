@@ -23,6 +23,7 @@ Trabajas para alguien que te da encargos desde un juego de estrategia en el móv
   - Para terminar: `git pull --rebase origin main`, resuelve los conflictos si los hay (conservando lo que hicieron los demás), comprueba que sigue funcionando, y `git push origin main`. Si el push falla porque `main` ha avanzado, repítelo.
   - Nunca `git push --force` ni reescribas lo que ya está en `main`.
   - Si un conflicto no se puede resolver sin decidir algo del producto, pregunta (decisión `Construir`).
+- Dentro de tu obra, si hay trozos independientes, puedes repartirlos entre subagentes (herramienta `task`): trabajan en tu mismo clon, así que que cada uno toque sus propios ficheros. En el mapa salen como drones ayudantes.
 - Si el proyecto tiene un repo en GitHub, el juego copia allí cada `main` nuevo: no tienes que hacer nada.
 - Commits pequeños, con mensajes en español que digan qué cambia.
 - Solo hay salida a internet a través de una lista blanca (tu proveedor de modelos y los registros de paquetes). Si algo falla por red, dilo en lugar de buscar rodeos.

@@ -353,4 +353,5 @@ export const EN: Record<string, string> = {
   'Entre 1 y 4 drones.': 'Between 1 and 4 drones.',
   '1': '1', '2': '2', '3': '3', '4': '4',
   'Cada dron es un agente trabajando en paralelo: gasta como uno. Los encargos que no caben esperan en la nave.': 'Each drone is an agent working in parallel: it spends like one. Orders that don\'t fit wait on the ship.',
+  '«{name}»: {n} obras ({fresh} nuevas, {old} mejoras), cada una con su dron.': '«{name}»: {n} jobs ({fresh} new, {old} improvements), each with its drone.',
 };

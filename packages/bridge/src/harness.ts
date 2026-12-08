@@ -46,6 +46,8 @@ export type HarnessEvent =
   | { type: 'busy'; unit: string; turn: string }
   | { type: 'tool'; unit: string; turn: string; id: string; name: string; args?: Record<string, unknown>; phase: 'start' | 'end' }
   | { type: 'steps'; unit: string; steps: PlanStep[] }
+  /** How many helpers (subagents) the unit's agent has working right now. */
+  | { type: 'helpers'; unit: string; count: number }
   /** The turn ended: its last words, or why it stopped. */
   | { type: 'turn_end'; unit: string; turn: string; state: 'final' | 'error' | 'aborted'; text?: string; error?: string }
   | { type: 'question'; question: HarnessQuestion }

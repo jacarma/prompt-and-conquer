@@ -40,6 +40,9 @@ setup() {
     git clone -q "$repo" "$ws" 2>/dev/null || { mkdir -p "$ws"; git -C "$ws" init -q -b main; }
     git -C "$ws" remote get-url origin >/dev/null 2>&1 || git -C "$ws" remote add origin "$repo"
   fi
+  # Each drone signs its commits: the game tells whose work is whose.
+  git -C "$ws" config user.name dron-1
+  git -C "$ws" config user.email dron-1@pac.local
   # The port follows the world too (swapped in one step).
   ln -sfn "w/$1" /repo/.current
   mv -Tf /repo/.current /repo/current
@@ -55,6 +58,8 @@ drones() {
       git clone -q "/repo/w/$1" "$ws" 2>/dev/null || { mkdir -p "$ws"; git -C "$ws" init -q -b main; git -C "$ws" remote add origin "/repo/w/$1"; }
       echo "[pac] Clon para dron-$k"
     fi
+    git -C "$ws" config user.name "dron-$k"
+    git -C "$ws" config user.email "dron-$k@pac.local"
     k=$((k + 1))
   done
 }

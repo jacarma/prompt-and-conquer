@@ -42,3 +42,24 @@ test('links to the commits, once the project has a home (the GitHub port)', () =
   assert.equal(repo.webUrl!('a1', 'b2'), 'https://github.com/javi/pomodoro/compare/a1...b2');
   assert.equal(repo.webUrl!(undefined, 'b2'), 'https://github.com/javi/pomodoro/commit/b2');
 });
+
+test('one drone\'s commits, told apart by the name its clone signs with', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-git-'));
+  const bare = join(dir, 'repo.git'), work = join(dir, 'work');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  execFileSync('git', ['clone', '-q', bare, work]);
+  const commit = (who: string, file: string) => {
+    writeFileSync(join(work, file), who);
+    execFileSync('git', ['-c', `user.name=${who}`, '-c', `user.email=${who}@pac.local`, 'add', '.'], { cwd: work });
+    execFileSync('git', ['-c', `user.name=${who}`, '-c', `user.email=${who}@pac.local`, 'commit', '-qm', `De ${who}`], { cwd: work });
+  };
+  commit('dron-1', 'a.txt');
+  const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: work }).toString().trim();
+  commit('dron-2', 'b.txt');
+  commit('dron-1', 'c.txt');
+  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: work });
+  const repo = localRepo(bare);
+  assert.deepEqual((await repo.changes!(base, 'dron-1')).map((c) => c.message), ['De dron-1']);
+  assert.deepEqual((await repo.changes!(base, 'dron-2')).map((c) => c.message), ['De dron-2']);
+  assert.equal((await repo.changes!(base)).length, 2);
+});

@@ -35,6 +35,8 @@ export interface Agent {
   role: AgentRole;
   tile: Tile;
   activity?: string;
+  /** Helpers (subagents) working with it right now: extra drones at its building. */
+  helpers?: number;
 }
 
 export interface Territory {
@@ -168,7 +170,15 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       const v = e.value;
       const agent: Agent = { id: v.agentId, role: v.role, tile: v.tile };
       if (v.activity !== undefined) agent.activity = v.activity;
+      const helpers = state.agents[v.agentId]?.helpers;
+      if (helpers) agent.helpers = helpers;
       return { ...state, agents: { ...state.agents, [v.agentId]: agent } };
+    }
+    case 'game:agent_helpers': {
+      const a = state.agents[e.value.agentId];
+      if (!a) return state;
+      const { helpers: _old, ...rest } = a;
+      return { ...state, agents: { ...state.agents, [a.id]: e.value.count > 0 ? { ...rest, helpers: e.value.count } : rest } };
     }
     case 'game:territory_discovered': {
       const v = e.value;

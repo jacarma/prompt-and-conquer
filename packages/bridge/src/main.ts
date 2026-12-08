@@ -105,7 +105,7 @@ const architect = env['PAC_ARCHITECT_URL'] && env['PAC_ARCHITECT_MODEL']
     : keywordArchitect;
 console.log(`[bridge] arquitecto: ${architect.name}`);
 const orders = new Orders({
-  translator, architect, units, file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
+  translator, architect, units, authorOf: (u) => (workspace ? `dron-${units().indexOf(u) + 1}` : undefined), file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(env['PAC_PLAYER'] ? { player: env['PAC_PLAYER'] } : {}),
   // The architect answers after the building has started: its looks arrive then.
   later: (step) => apply(step),
 });
