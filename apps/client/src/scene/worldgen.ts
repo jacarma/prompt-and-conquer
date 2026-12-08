@@ -120,6 +120,18 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
     }
   }
 
+  // Smoother coasts: a tile follows most of its neighbours (no one-tile notches or spurs to make cliffs of).
+  for (let pass = 0; pass < 2; pass++) {
+    const next = cells.slice();
+    for (let z = Math.round(d * 0.25); z < d; z++) for (let x = 0; x < w; x++) {
+      let land = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dz) && get(x + dx, z + dz) !== Cell.Sea) land++;
+      if (land >= 5) next[idx(x, z)] = Cell.Meadow;
+      else if (land <= 3) next[idx(x, z)] = Cell.Sea;
+    }
+    cells.set(next);
+  }
+
   // 2. The border range, with ragged edges and depth for peak sizes.
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     if (get(x, z) === Cell.Sea) continue;
@@ -155,6 +167,18 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
     if (get(x, z) === Cell.Meadow && fbm(x / k / 8, z / k / 8, seed + 23) > -0.2) set(x, z, Cell.Forest);
   }
 
+  // No lone hills or puddles: a hill or a lake needs company, or it is meadow.
+  for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
+    const c = get(x, z);
+    if (c !== Cell.Hill && c !== Cell.Lake) continue;
+    let same = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const o = get(x + dx, z + dz);
+      if ((dx || dz) && (o === c || (c === Cell.Hill && o === Cell.Mountain))) same++;
+    }
+    if (same < 3) set(x, z, Cell.Meadow);
+  }
+
   // 5. A river from the range to the sea, west of the base, meandering.
   let rx = base.x - Math.round(w * 0.14);
   for (let z = rangeEnd - 1; z < d; z++) {
@@ -185,7 +209,9 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
   const level = new Uint8Array(w * d);
   for (let i = 0; i < w * d; i++) {
     const c = cells[i] as Cell;
-    level[i] = c === Cell.Sea || c === Cell.Lake ? 0 : c === Cell.Hill ? 2 : c === Cell.Mountain ? ((elevation[i] ?? 0) > 0.55 ? 4 : 3) : 1;
+    // The range rises unevenly: a higher step where its heart and the noise agree (no straight terraces).
+    const high = (elevation[i] ?? 0) > 0.3 && fbm((i % w) / k / 6, Math.floor(i / w) / k / 6, seed + 51) > 0;
+    level[i] = c === Cell.Sea || c === Cell.Lake ? 0 : c === Cell.Hill ? 2 : c === Cell.Mountain ? (high ? 4 : 3) : 1;
   }
 
   return { w, d, seed, cells, elevation, level, base, pass, rangeEnd, harbor };

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ModelName, Models } from './models.ts';
-import { Cell, cellAt, levelAt } from './worldgen.ts';
+import { Cell, cellAt, fbm, levelAt } from './worldgen.ts';
 import type { WorldMap } from './worldgen.ts';
 
 /** Height of one terrain step (a cliff piece is 1 tall: scaled to this). */
@@ -28,8 +28,8 @@ export class Layout {
   get half() { return { x: this.map.w / 2, z: this.map.d / 2 }; }
 }
 
-/** `sy`: vertical scale on top of `s`. `dry`: the highlands' brown instead of the grass's green. */
-export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; dry?: boolean }
+/** `sy`: vertical scale on top of `s`. `dirt`: bare earth instead of grass (the kit's orange). */
+export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; dirt?: boolean }
 
 // The four sides, as offsets. Kenney's pieces face +z at rotation 0; a rotation
 // by θ turns +z into (sin θ, cos θ).
@@ -71,18 +71,25 @@ export function decorate(map: WorldMap): Placement[] {
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const out: Placement[] = [];
   const put = (name: ModelName, x: number, z: number, o: Partial<Omit<Placement, 'name' | 'x' | 'z'>> = {}) =>
-    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.dry ? { dry: true } : {}) });
+    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.dirt ? { dirt: true } : {}) });
   const jitter = () => rnd() * 0.5 - 0.25;
   const lv = (x: number, z: number) => levelAt(map, x, z);
   const cell = (x: number, z: number) => cellAt(map, x, z);
   const isRiver = (x: number, z: number) => cell(x, z) === Cell.River;
-  // The highlands are dry: brown where the lowlands are green.
-  const dryAt = (l: number) => l >= 2;
+  // Bare earth, as in Kenney's sample: the camp's clearing and patches in the meadows.
+  const dirtAt = (x: number, z: number) => cell(x, z) === Cell.Base || (cell(x, z) === Cell.Meadow && fbm(x / 3, z / 3, map.seed + 41) > 0.3);
+  // The range's cliffs are grey stone; the rest, earth.
+  const stone = (l: number) => l >= 3;
+  const diag = (l: number) => (stone(l) ? 'nature/cliff_blockDiagonal_stone' : 'nature/cliff_blockDiagonal_rock') as ModelName;
+  const diagTop = (l: number) => (stone(l) ? 'nature/cliff_topDiagonal_stone' : 'nature/cliff_topDiagonal_rock') as ModelName;
+  // Walls reach a little below their foot and ground tiles overlap a little: no seams.
+  const SINK = 0.03;
 
   /** A wall on side `d` of (x, z), from step `from` up to `to`; the top piece has the grass lip. */
-  const wall = (x: number, z: number, d: Dir, from: number, to: number, top: ModelName = 'nature/cliff_top_rock') => {
+  const wall = (x: number, z: number, d: Dir, from: number, to: number, top?: ModelName) => {
     for (let k = from; k < to; k++) {
-      put(k === to - 1 ? top : 'nature/cliff_rock', x, z, { y: k * STEP, sy: STEP, rot: rotTo(d), dry: dryAt(to) });
+      const name = k === to - 1 ? top ?? (stone(to) ? 'nature/cliff_top_stone' : 'nature/cliff_top_rock') : stone(to) ? 'nature/cliff_stone' : 'nature/cliff_rock';
+      put(name, x, z, { y: k * STEP - SINK, sy: STEP + SINK, rot: rotTo(d) });
     }
   };
 
@@ -100,8 +107,8 @@ export function decorate(map: WorldMap): Placement[] {
       if (h > l && opp1 <= l && opp2 <= l && lv(x + a[0] + b[0], z + a[1] + b[1]) >= h && !isRiver(x, z) && !isRiver(x + a[0], z + a[1]) && !isRiver(x + b[0], z + b[1])) {
         // The prism keeps the (-x, +z) half at rotation 0: turn it towards the high corner.
         const rot = turnCorner(-1, 1, a[0] + b[0], a[1] + b[1]);
-        put('nature/cliff_blockDiagonal_rock', x, z, { y: l * STEP, sy: (h - l) * STEP, rot, dry: dryAt(h) });
-        put('nature/cliff_topDiagonal_rock', x, z, { y: (h - 1) * STEP, sy: STEP, rot, dry: dryAt(h) });
+        put(diag(h), x, z, { y: l * STEP - SINK, sy: (h - l) * STEP + SINK, rot });
+        put(diagTop(h), x, z, { y: (h - 1) * STEP, sy: STEP, rot });
         filled = true;
       }
     }
@@ -115,9 +122,9 @@ export function decorate(map: WorldMap): Placement[] {
         const la = n[i]!, lb = n[(i + 1) % 4]!, opp1 = n[(i + 2) % 4]!, opp2 = n[(i + 3) % 4]!;
         if (la < l && la === lb && opp1 >= l && opp2 >= l && lv(x + a[0] + b[0], z + a[1] + b[1]) <= la) {
           const rot = turnCorner(-1, 1, -(a[0] + b[0]), -(a[1] + b[1]));
-          if (la >= 1) put('nature/ground_grass', x, z, { y: la * STEP, dry: dryAt(la) });
-          put('nature/cliff_blockDiagonal_rock', x, z, { y: la * STEP, sy: (l - la) * STEP, rot, dry: dryAt(l) });
-          put('nature/cliff_topDiagonal_rock', x, z, { y: (l - 1) * STEP, sy: STEP, rot, dry: dryAt(l) });
+          if (la >= 1) put('nature/ground_grass', x, z, { y: la * STEP, s: 1.01 });
+          put(diag(l), x, z, { y: la * STEP - SINK, sy: (l - la) * STEP + SINK, rot });
+          put(diagTop(l), x, z, { y: (l - 1) * STEP, sy: STEP, rot });
           cut = true;
         }
       }
@@ -137,7 +144,7 @@ export function decorate(map: WorldMap): Placement[] {
       const p = channel(open, 'path') ?? channel(STRAIGHT, 'path')!;
       put(p.name, x, z, { y, rot: p.rot });
     } else {
-      put('nature/ground_grass', x, z, { y, dry: dryAt(l) });
+      put('nature/ground_grass', x, z, { y, s: 1.01, ...(dirtAt(x, z) ? { dirt: true } : {}) });
     }
 
     // Walls down to every lower side (a river falls into the sea).
@@ -145,21 +152,23 @@ export function decorate(map: WorldMap): Placement[] {
       const below = n[i]!;
       if (below >= l) return;
       const intoSea = c === Cell.River && cell(x + d[0], z + d[1]) !== Cell.River && below === 0;
-      wall(x, z, d, below, l, intoSea ? 'nature/cliff_waterfall_rock' : 'nature/cliff_top_rock');
+      wall(x, z, d, below, l, intoSea ? 'nature/cliff_waterfall_rock' : undefined);
     });
 
     // What grows there.
     switch (c) {
       case Cell.Mountain: {
         const e = map.elevation[z * map.w + x] ?? 0;
-        if (rnd() < 0.25 + 0.3 * e) put(pick(['nature/rock_tallA', 'nature/rock_tallC', 'nature/rock_tallE'] as const), x + jitter(), z + jitter(), { y, s: 0.7 + e * 0.8 + rnd() * 0.3, rot: rnd() * 6.28, dry: true });
-        else if (rnd() < 0.2) put(pick(['nature/tree_pineSmallA', 'nature/tree_pineTallB'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
+        const r = rnd();
+        if (r < 0.15 + 0.15 * e) put(pick(['nature/stone_tallA', 'nature/stone_tallC', 'nature/stone_tallF'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + e * 0.5 + rnd() * 0.3, rot: rnd() * 6.28 });
+        else if (r < 0.55) put(pick(['nature/tree_pineSmallA', 'nature/tree_pineTallB', 'nature/tree_pineTallA'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
+        else if (r < 0.65) put(pick(['nature/stone_smallA', 'nature/stone_smallC'] as const), x + jitter(), z + jitter(), { y, s: 0.8, rot: rnd() * 6.28 });
         break;
       }
       case Cell.Hill: {
         const r = rnd();
-        if (r < 0.2) put(pick(['nature/rock_largeA', 'nature/rock_largeB', 'nature/rock_largeC', 'nature/rock_smallA'] as const), x + jitter(), z + jitter(), { y, s: 0.6 + rnd() * 0.4, rot: rnd() * 6.28, dry: true });
-        else if (r < 0.4) put(pick(['nature/tree_pineTallA', 'nature/tree_pineRoundA', 'nature/tree_cone'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
+        if (r < 0.15) put(pick(['nature/rock_tallA', 'nature/rock_tallC', 'nature/rock_smallA', 'nature/rock_smallB'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.3, rot: rnd() * 6.28 });
+        else if (r < 0.45) put(pick(['nature/tree_pineTallA', 'nature/tree_pineRoundA', 'nature/tree_cone'] as const), x + jitter(), z + jitter(), { y, s: 0.5 + rnd() * 0.2, rot: rnd() * 6.28 });
         break;
       }
       case Cell.Forest: {
@@ -172,6 +181,7 @@ export function decorate(map: WorldMap): Placement[] {
       }
       case Cell.Meadow: {
         const r = rnd();
+        if (dirtAt(x, z)) { if (r < 0.1) put(pick(['nature/rock_smallC', 'nature/stump_round'] as const), x + jitter(), z + jitter(), { y, s: 0.6, rot: rnd() * 6.28 }); break; }
         if (r < 0.1) put(pick(['nature/tree_default', 'nature/tree_oak', 'nature/tree_cone'] as const), x + jitter(), z + jitter(), { y, s: 0.45 + rnd() * 0.2, rot: rnd() * 6.28 });
         else if (r < 0.3) put(pick(['nature/grass', 'nature/grass_large', 'nature/flower_purpleA', 'nature/flower_yellowB', 'nature/plant_bushLarge', 'nature/rock_smallC', 'nature/mushroom_red', 'nature/stump_round'] as const), x + jitter(), z + jitter(), { y, s: 0.6 + rnd() * 0.3, rot: rnd() * 6.28 });
         break;
@@ -225,12 +235,12 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   const parts = new Map<ModelName, Part[]>();
   const chunks = new Map<string, Map<string, { material: THREE.Material; items: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[] }>>();
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), scale = new THREE.Vector3();
-  // The highlands' ground: the kit's grass, dried to brown.
-  const dried = new Map<THREE.Material, THREE.Material>();
-  const dry = (m: THREE.Material) => {
+  // Bare earth: the kit's grass, in its dirt colour.
+  const earthy = new Map<THREE.Material, THREE.Material>();
+  const earth = (m: THREE.Material) => {
     if (m.name !== 'grass') return m;
-    let d = dried.get(m);
-    if (!d) { d = m.clone(); (d as THREE.MeshStandardMaterial).color.set(DRY); dried.set(m, d); }
+    let d = earthy.get(m);
+    if (!d) { d = m.clone(); (d as THREE.MeshStandardMaterial).color.set(DIRT); earthy.set(m, d); }
     return d;
   };
 
@@ -242,7 +252,7 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
     if (!chunk) { chunk = new Map(); chunks.set(key, chunk); }
     const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s));
     for (const part of ps) {
-      const material = p.dry ? dry(part.material) : part.material;
+      const material = p.dirt ? earth(part.material) : part.material;
       const gk = `${material.uuid}|${attributeSignature(part.geometry)}`;
       let group = chunk.get(gk);
       if (!group) { group = { material, items: [] }; chunk.set(gk, group); }
@@ -271,15 +281,15 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   return out;
 }
 
-/** The highlands' ground colour (the kit's grass is teal-green). */
-const DRY = new THREE.Color().setRGB(0.74, 0.55, 0.3, THREE.LinearSRGBColorSpace);
+/** The kit's dirt (its paths and cliffs), for bare ground. */
+const DIRT = new THREE.Color().setRGB(0.886, 0.514, 0.341, THREE.SRGBColorSpace);
 
 /** One plane for the sea and lakes (rivers bring their own water): water tiles simply have no ground on top. */
 export function waterPlane(layout: Layout): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(layout.map.w + 80, layout.map.d + 80);
   geo.rotateX(-Math.PI / 2);
   // The kit's water, a little deeper for the open sea.
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.42, 0.78, 0.92, THREE.LinearSRGBColorSpace), roughness: 0.35, metalness: 0 }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.5, 0.86, 0.96, THREE.SRGBColorSpace), roughness: 0.35, metalness: 0 }));
   mesh.position.y = 0.06;
   mesh.receiveShadow = true;
   return mesh;
