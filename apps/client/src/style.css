@@ -63,12 +63,15 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .icon { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
 .pcard { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 2px solid #3a3d36; border-radius: 12px; }
 .pcard .phead { display: flex; justify-content: space-between; align-items: center; margin: -6px -8px -2px 0; }
-.pcard .phead b { font-size: 11px; margin-right: 8px; }
-.pcard .badge { font-size: 9px; padding: 2px 6px; border-radius: 4px; background: #2f5d3a; color: #c8f2cf; }
-.pcard .row { flex-wrap: wrap; align-items: center; }
+.pcard .pname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pcard .pname b { font-size: 11px; white-space: nowrap; }
+.pcard .light { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #5fd07a; box-shadow: 0 0 6px currentColor; color: #5fd07a; }
+.pcard .light.busy { background: #ffcf7a; color: #ffcf7a; }
+.pcard .light.bad { background: #ff7a3d; color: #ff7a3d; }
+.pcard .light.off { background: #8a8a86; color: transparent; }
+.pcard .row { flex-wrap: wrap; align-items: center; margin-top: 14px; }
 .pcard .ask { flex-basis: 100%; font-size: 13px; color: #ffb48a; }
 .pcard.shut { border-color: #34362f; filter: grayscale(1); opacity: 0.75; }
-.pcard.shut .badge { background: #4a4a46; color: #ddd; }
 .pcard.shut .go { filter: none; }
 .textlink { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--sel); font: 13px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
 .card .scroll { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; touch-action: pan-y; }
