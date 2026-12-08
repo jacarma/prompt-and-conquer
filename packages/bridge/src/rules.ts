@@ -131,6 +131,8 @@ export function withRules(text: string, r: Rules, lang: Lang = 'es'): string {
 function git(gitDir: string, args: string[], opts: { input?: string; env?: Record<string, string> } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile('git', ['-c', 'safe.directory=*', `--git-dir=${gitDir}`, ...args], { env: { ...process.env, ...opts.env }, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    // git may exit before reading (an error, or no input wanted): a broken pipe is not ours to throw.
+    child.stdin?.on('error', () => {});
     child.stdin?.end(opts.input ?? '');
   });
 }
