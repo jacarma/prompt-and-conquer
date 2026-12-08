@@ -26,7 +26,6 @@ Estado a 7 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-
 - **Pases del puerto:** cerrar y volver a abrir el puerto no invalida las cookies de los móviles que ya entraron (se derivan del token de emparejamiento). ¿Bien así, o cerrar debe echar a todos?
 
 - **Mundos sin pantalla de inicio:** al abrir, el juego entra en el mundo actual; los mundos están tras el nombre del proyecto, arriba («Continuar» es no hacer nada). ¿Basta, o quieres una pantalla de inicio con «Continuar / Nuevo mundo»?
-- **El puerto es uno para todos los mundos:** si está abierto, al cambiar de mundo enseña el del mundo nuevo (o nada, si está vacío). ¿Bien, o cada mundo con su puerto abierto o cerrado?
 - **Cambiar de mundo con un encargo a medias:** el agente se para; al volver a ese mundo, el encargo sale como «no llegó» (reintentar o descartar). ¿Avisar antes de viajar si hay obras en marcha?
 - **Tu clave de Anthropic llega al agente desde tu terminal:** el compose pasa `ANTHROPIC_API_KEY` y tú la tienes exportada en tu shell (no está en `.env`). ¿Es a propósito? Si no, arranca el sandbox desde una terminal sin ella o quítala del compose.
 - **Más dominios para el agente:** para ofrecer OpenAI y OpenRouter, `api.openai.com` y `openrouter.ai` están en la lista blanca del proxy (el agente puede llegar a ellos aunque no los uses). ¿Bien, o solo los del proveedor elegido (requiere reiniciar el proxy al cambiar)?

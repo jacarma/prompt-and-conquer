@@ -182,6 +182,14 @@ const preview = env['PAC_PREVIEW_URL']
     }, lastPort ? { last: lastPort.value } : {})
   : undefined;
 let lastPortState: Port | undefined = lastPort?.value;
+// Each world has its own port: open only if this world left it open (the
+// preview container serves whichever world is current, and remembers nothing per world).
+if (preview) {
+  const open = !!lastPort && lastPort.value.state !== 'closed';
+  (open ? preview.open() : preview.close()).catch(() => {
+    // The preview isn't up yet: it starts closed unless told, and the player can open it.
+  });
+}
 
 const server = createBridgeServer({
   log,
