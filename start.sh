@@ -67,18 +67,22 @@ check() {
   fi
   say "  Probando ${model}…" "  Trying ${model}…"
   out=$(docker compose run --rm -T --entrypoint sh signin \
-    -c "cd /tmp && timeout 90 opencode run -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+    -c "cd /tmp && timeout 90 opencode run --print-logs --log-level INFO -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
   if [ "$code" = 0 ]; then
     say "  ✓ $1 funciona." "  ✓ $1 works."
     return 0
   fi
+  # What OpenCode was doing last (its log, with anything key-like masked).
+  last=$(printf '%s\n' "$out" | grep 'level=' | tail -1 | sed -E 's/.*message=//; s/(sk-|key[=: ]+)[A-Za-z0-9_-]{6,}/\1…/g' | cut -c1-200)
   if [ "$code" = 124 ]; then
-    say "  ✗ $1 no contestó en minuto y medio." "  ✗ $1 didn't answer within a minute and a half."
-  else
-    why=$(printf '%s\n' "$out" | grep -i 'error' | head -1 | cut -c1-200)
-    say "  ✗ $1 no funciona: ${why:-error}" "  ✗ $1 doesn't work: ${why:-error}"
+    # Not an answer either way: the session stays, and the game will say if it fails.
+    say "  ? $1 no contestó en minuto y medio: no se pudo comprobar. Se queda con sesión." "  ? $1 didn't answer within a minute and a half: couldn't check it. It stays signed in."
+    say "    Lo último de OpenCode: $last" "    OpenCode's last line: $last"
+    return 0
   fi
+  why=$(printf '%s\n' "$out" | grep -iE 'error' | grep -v 'level=INFO' | tail -1 | sed -E 's/.*error[.a-z]*=//' | cut -c1-200)
+  say "  ✗ $1 no funciona: ${why:-$last}" "  ✗ $1 doesn't work: ${why:-$last}"
   docker compose run --rm -T signin auth logout "$1" >/dev/null 2>&1 || true
   return 1
 }
