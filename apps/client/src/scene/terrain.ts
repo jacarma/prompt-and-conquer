@@ -145,7 +145,9 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
           const h = hi[i]!;
           if (h <= k || walled[i]) return;
           // The flat wall is a whole step tall in the kit: halved to one of ours.
-          put(flat(h) ? 'nature/cliff_rock' : 'nature/cliff_half_rock', x, z, { y, rot: Math.atan2(d[0], d[1]), ...(flat(h) ? { sy: STEP } : {}) });
+          // Where the river is born: the water falls down the cliff behind it.
+          const source = c === Cell.River && !SIDES.some(([dx, dz]) => cell(x + dx, z + dz) === Cell.River && dz < 0) && d[1] < 0;
+          put(source ? 'nature/cliff_waterfall_rock' : flat(h) ? 'nature/cliff_rock' : 'nature/cliff_half_rock', x, z, { y, rot: Math.atan2(d[0], d[1]), ...(source || flat(h) ? { sy: STEP } : {}) });
         });
       }
       if (l >= 1 && !(c === Cell.River || (c === Cell.Pass && x === map.pass.x))) {

@@ -181,7 +181,14 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
 
   // 5. A river from the range to the sea, west of the base, meandering.
   let rx = base.x - Math.round(w * 0.14);
+  // It is born at the foot of the range (a waterfall down its cliff), not in a gorge through it.
+  let born = false;
   for (let z = rangeEnd - 1; z < d; z++) {
+    if (!born) {
+      const here = get(rx, z);
+      if (here === Cell.Mountain || here === Cell.Hill) continue;
+      born = true;
+    }
     rx += Math.round(fbm(rx / k / 6, z / k / 6, seed + 31) * 1.6);
     if (Math.hypot(rx - base.x, z - base.z) < baseR + 4) rx -= 1;
     rx = Math.max(1, Math.min(w - 2, rx));
