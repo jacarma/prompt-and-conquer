@@ -11,9 +11,11 @@ import { GROUND_Y, Layout, buildChunks, decorate, waterPlane } from './terrain.t
 import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
-const TILT = 0.94; // camera pitch, ~54º: the classic RTS 3/4 view
+// As in Kenney's own scenes: looking at the map along a diagonal, from above, through a narrow lens.
+const TILT = THREE.MathUtils.degToRad(40); // camera pitch above the horizon
+const YAW = THREE.MathUtils.degToRad(45); // turned to see the map corner-on
 /** Vertical field of view: narrow, so the perspective adds depth without bending the map much. */
-const FOV = 30;
+const FOV = 22;
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
 const ZOOM_MIN = 1.2, ZOOM_MAX = 9; // close enough to read an emblem on a phone
@@ -165,7 +167,7 @@ export class World3D {
   /** Half the width of the map seen at the target, in world units: what pinching changes. */
   private zoom = 4.6;
   /** From the target towards the camera (unit length; the distance follows the zoom). */
-  private offset = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT));
+  private offset = new THREE.Vector3(Math.sin(YAW) * Math.cos(TILT), Math.sin(TILT), Math.cos(YAW) * Math.cos(TILT));
   private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
   private lastState: WorldState | null = null;
   private tuning: Tuning = emptyTuning();
@@ -210,7 +212,8 @@ export class World3D {
     document.body.prepend(this.renderer.domElement);
 
     this.scene.background = new THREE.Color('#2a5f86');
-    this.scene.add(new THREE.HemisphereLight(0xe4f0ff, 0x4d5c34, 1.3));
+    // Ambient as in Kenney's scenes: a cool sky and a light, bluish-grey bounce (not a dark ground).
+    this.scene.add(new THREE.HemisphereLight(0xe4f0ff, 0xa9b1c5, 1.1));
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.4);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -390,7 +393,8 @@ export class World3D {
         x.add(bar);
       }
       x.position.copy(this.layout.abs(at.x + 0.7, at.z + 0.6, GROUND_Y + port.top + 0.55));
-      x.rotation.x = -TILT;
+      // Facing the camera.
+      x.rotation.set(-TILT, YAW, 0, 'YXZ');
       obj.add(x);
     }
     this.scene.add(obj);
@@ -627,9 +631,11 @@ export class World3D {
       const p = ptrs.get(e.pointerId);
       if (!p) return;
       if (ptrs.size === 1) {
+        // The ground under the finger follows it: sideways along the screen's right, and up the screen away from the camera.
         const k = (2 * this.zoom) / innerWidth;
-        this.target.x = THREE.MathUtils.clamp(this.target.x - (e.clientX - p.x) * k, -half.x, half.x);
-        this.target.z = THREE.MathUtils.clamp(this.target.z - (e.clientY - p.y) * k / Math.sin(TILT), -half.z, half.z);
+        const dx = (e.clientX - p.x) * k, dz = (e.clientY - p.y) * k / Math.sin(TILT);
+        this.target.x = THREE.MathUtils.clamp(this.target.x - dx * Math.cos(YAW) - dz * Math.sin(YAW), -half.x, half.x);
+        this.target.z = THREE.MathUtils.clamp(this.target.z + dx * Math.sin(YAW) - dz * Math.cos(YAW), -half.z, half.z);
       }
       p.x = e.clientX; p.y = e.clientY;
       if (ptrs.size === 2 && pinch0) {
