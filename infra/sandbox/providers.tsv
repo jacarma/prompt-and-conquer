@@ -8,7 +8,7 @@ opencode-go		OpenCode Go (suscripción de OpenCode)	OpenCode Go (OpenCode's subs
 openai	ChatGPT Pro/Plus (headless)	ChatGPT Plus/Pro (suscripción)	ChatGPT Plus/Pro (subscription)	chatgpt.com auth.openai.com api.openai.com
 github-copilot		GitHub Copilot (suscripción; el agente podrá llegar a GitHub)	GitHub Copilot (subscription; the agent will be able to reach GitHub)	api.githubcopilot.com api.github.com github.com
 deepseek		DeepSeek (clave)	DeepSeek (key)	api.deepseek.com
-anthropic		Anthropic (clave de API; nunca Pro/Max)	Anthropic (API key; never Pro/Max)	api.anthropic.com
+anthropic		Anthropic (clave de API; Pro/Max no se admite)	Anthropic (API key; Pro/Max not supported)	api.anthropic.com
 openai	Manually enter API Key	OpenAI (clave)	OpenAI (key)	api.openai.com
 openrouter		OpenRouter (clave; da acceso a muchos modelos)	OpenRouter (key; many models behind it)	openrouter.ai
 moonshotai		Kimi / Moonshot (clave)	Kimi / Moonshot (key)	api.moonshot.ai
