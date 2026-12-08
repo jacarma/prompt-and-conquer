@@ -1,6 +1,6 @@
 # Plan: MVP1, para que otros lo prueben
 
-Estado a 7 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
+Estado a 8 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
 
 ## Progreso
 
@@ -21,7 +21,8 @@ Estado a 7 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-
 - **La nave ayuntamiento, hecho.** Nave nodriza aterrizada en el campamento (formas simples); los drones de cuadrilla salen de ella y vuelven.
 - **Varios agentes en paralelo, hecho (sin probar con encargos de verdad).** Un clon por dron (`/workspace/<mundo>--dron-N`, los crea el contenedor del agente según `/ctl/drones`); un solo OpenCode con una instancia por carpeta (`?directory=`) y todos sus eventos por `/global/event`. Los encargos van a un dron libre o esperan en la nave («NAVE · N EN COLA»); un dron por edificio. Cada agente hace `git pull --rebase` antes de subir y resuelve los conflictos; si no puede, pregunta. Límite en ⚙ (1 a 4, 2 por defecto).
 - **Encargos en varias obras, hecho (sin probar con encargos de verdad).** El agente recibe la lista de edificios y puede partir su plan en «PARTES:», cada una en un edificio nuevo o existente; el juego las convierte en obras propias, ya acordadas, cada una con su dron (o en la cola). Los subagentes de un agente salen como drones ayudantes en su edificio. Cada clon firma sus commits como su dron, y una obra solo está construida con commits nuevos de su dron.
-- **Pendiente:** cámara y vídeo (con la pantalla delante), el hito 4 (CI, con un repo de GitHub de verdad) y lo que salga de las preguntas abiertas.
+- **Normas del mundo, hecho.** El `AGENTS.md` de la raíz del repo es del jugador (OpenCode lo lee solo); las normas del juego siguen aparte (`/etc/pac/AGENTS.md`). Se edita tocando la nave: «Sencillo» (arquitectura, lenguaje, linters, tests, librerías, escrito como un bloque entre marcadores que guarda las elecciones) o «Texto» (el fichero entero; lo de fuera del bloque no se toca). Cada cambio es un commit de «jugador» en `main` (el bridge escribe en el repo solo para esto). Un mundo nuevo empieza con las de partida: un módulo por funcionalidad, el escaparate, reorganizar solo lo que se toca y sale barato. El escaparate (la entrada: `index.html`, arranque, estilos globales) está en las normas del juego.
+- **Pendiente:** el mapa edificio ↔ ficheros (de los commits de cada dron; el escaparate como edificio propio; la lista con sus ficheros al planear las partes), cámara y vídeo (con la pantalla delante), el hito 4 (CI, con un repo de GitHub de verdad) y lo que salga de las preguntas abiertas.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Preguntas abiertas (para hablar)
