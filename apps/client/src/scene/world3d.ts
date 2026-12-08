@@ -178,6 +178,9 @@ export class World3D {
   onPick: (moduleId: string) => void = () => {};
   /** A port was tapped. */
   onPickPort: (kind: PortKind) => void = () => {};
+  /** The townhall ship was tapped. */
+  onPickShip: () => void = () => {};
+  private ship: THREE.Object3D | undefined;
   private ports = new Map<PortKind, { sig: string; obj: THREE.Object3D }>();
   /** Where the townhall ship stands (its top: where drones leave from and come back to). */
   private shipTop!: THREE.Vector3;
@@ -215,6 +218,8 @@ export class World3D {
     const ship = makeShip();
     ship.obj.position.copy(this.layout.rel(0, 1.4, GROUND_Y));
     ship.obj.rotation.y = 0.2;
+    ship.obj.userData['ship'] = true;
+    this.ship = ship.obj;
     this.scene.add(ship.obj);
     this.shipTop = this.layout.rel(0, 1.4, GROUND_Y + ship.top);
     this.resize();
@@ -582,13 +587,15 @@ export class World3D {
     this.shadowsDirty = true;
   }
 
-  /** Which building is under a screen point, if any. */
+  /** Which building (or port, or the ship) is under a screen point, if any. */
   private pick(x: number, y: number): void {
     this.raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
-    const hit = this.raycaster.intersectObjects([...this.modules.values()].map((m) => m.obj).concat([...this.ports.values()].map((p) => p.obj)), true)[0];
+    const targets = [...this.modules.values()].map((m) => m.obj).concat([...this.ports.values()].map((p) => p.obj), this.ship ? [this.ship] : []);
+    const hit = this.raycaster.intersectObjects(targets, true)[0];
     let o: THREE.Object3D | null = hit?.object ?? null;
-    while (o && o.userData['moduleId'] === undefined && !o.userData['port']) o = o.parent;
-    if (o?.userData['port']) this.onPickPort(o.userData['port'] as PortKind);
+    while (o && o.userData['moduleId'] === undefined && !o.userData['port'] && !o.userData['ship']) o = o.parent;
+    if (o?.userData['ship']) this.onPickShip();
+    else if (o?.userData['port']) this.onPickPort(o.userData['port'] as PortKind);
     else if (o) this.onPick(o.userData['moduleId'] as string);
   }
 

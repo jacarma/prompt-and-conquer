@@ -206,6 +206,7 @@ async function main() {
     portCard.open(kind);
   };
   world.onPickPort = openPort;
+  world.onPickShip = () => openRules();
   // Normas: the ship's name. The project's AGENTS.md, as choices or as text.
   const rulesCard = backend.rules ? createRulesCard(backend.rules, toast) : undefined;
   const openRules = () => {
