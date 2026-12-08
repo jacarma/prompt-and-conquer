@@ -1,107 +1,157 @@
-import type { Port, WorldState } from '@pac/protocol';
+import type { Port, Remote, WorldState } from '@pac/protocol';
 import type { Backend } from '../backend.ts';
 import { onThisMachine, pairing } from '../backend.ts';
 import { t } from '../i18n.ts';
 import type { PortKind } from '../scene/world3d.ts';
 
 /**
- * The ports' card, one tab per port: the preview (whether it is open, the
- * version it shows, the way in) and GitHub. Opened from a port on the map,
- * that port's tab comes selected. `onAction`: a port opened or closed.
- * The log and errors come from the build of agent-written code: textContent only.
+ * The ports' dialog: one card per port (the preview, GitHub). From
+ * «Explorar», all of them; from a port on the map, only that one. A closed
+ * port's card is grey. Each card has ⌖ to go and see the port, and its own
+ * actions; closing one asks first.
+ *
+ * `onAction(kind, true)`: a port was opened or closed (the camera goes to it);
+ * `onAction(kind, false)`: just go and look.
+ * Logs and errors come from agent-written code: textContent only.
  */
-export function createPortCard(getState: () => WorldState, port: NonNullable<Backend['port']> | undefined, toast: (msg: string) => void, github?: Backend['github'], onAction: (kind: PortKind) => void = () => {}) {
+export function createPortCard(
+  getState: () => WorldState,
+  port: NonNullable<Backend['port']> | undefined,
+  toast: (msg: string) => void,
+  github: Backend['github'],
+  onAction: (kind: PortKind, changed: boolean) => void,
+) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-  const card = $('portCard'), title = $('portTitle'), text = $('portText'), log = $<HTMLPreElement>('portLog');
-  const go = $<HTMLButtonElement>('portGo'), shut = $<HTMLButtonElement>('portShut');
-  const short = (p: Port) => (p.sha ? ` (${p.sha.slice(0, 7)})` : '');
-  const gh = {
-    block: $('ghBlock'), text: $('ghText'), link: $<HTMLAnchorElement>('ghLink'), open: $<HTMLButtonElement>('ghOpen'), shut: $<HTMLButtonElement>('ghShut'),
-    card: $('ghCard'), url: $<HTMLInputElement>('ghUrl'), token: $<HTMLInputElement>('ghToken'), warn: $('ghWarn'), go: $<HTMLButtonElement>('ghGo'),
+  const dialog = $('portCard'), list = $('portList');
+  const gh = { card: $('ghCard'), url: $<HTMLInputElement>('ghUrl'), token: $<HTMLInputElement>('ghToken'), warn: $('ghWarn'), go: $<HTMLButtonElement>('ghGo') };
+  /** Only this port's card (opened from the map), or all of them. */
+  let only: PortKind | undefined;
+  /** The port whose «close» is waiting for a yes. */
+  let confirming: PortKind | undefined;
+  let busy = false;
+  const sha = (s?: string) => (s ? ` (${s.slice(0, 7)})` : '');
+
+  const node = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string): HTMLElementTagNameMap[K] => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const button = (cls: string, text: string, onClick: () => void) => {
+    const b = node('button', cls, text);
+    b.type = 'button';
+    b.disabled = busy;
+    b.addEventListener('click', onClick);
+    return b;
   };
 
-  /** The GitHub port's lines in this card. Its url was checked by the bridge (github.com only). */
-  function renderGithub() {
-    gh.block.hidden = !github;
-    if (!github) return;
-    const r0 = getState().remote;
-    const r = r0?.state === 'closed' ? undefined : r0;
-    gh.open.hidden = !!r;
-    gh.shut.hidden = !r;
-    const web = r?.url?.startsWith('https://github.com/') ? r.url : undefined;
-    gh.link.hidden = !web;
-    if (web) gh.link.href = web;
-    const sha = r?.sha ? ` (${r.sha.slice(0, 7)})` : '';
-    $('ghTitle').textContent = !r ? (r0 ? t('El puerto de GitHub está cerrado') : t('Sin abrir'))
-      : r.state === 'copying' ? t('Copiando') : r.state === 'failed' ? t('No se pudo copiar') : t('Al día');
-    gh.text.textContent = !r ? t('Cada versión nueva de este mundo, copiada también en un repo tuyo de GitHub. Opcional.')
-      : r.state === 'copying' ? t('Copiando la versión nueva{sha}…', { sha })
-      : r.state === 'failed' ? t('No se pudo copiar{sha}: {error} Se vuelve a intentar con el próximo cambio.', { sha, error: r.error ?? 'error' })
-      : r.sha ? t('Copiado en GitHub{sha}.', { sha }) : t('Abierto: la próxima versión se copiará en GitHub.');
+  /** What a port says about itself: whether it is open, its title and text, and its log. */
+  function previewInfo(p: Port | undefined): { open: boolean; badge: string; title: string; text: string; log?: string[] } {
+    if (!p || p.state === 'closed') {
+      return { open: false, badge: t('CERRADO'), title: t('El puerto está cerrado'), text: t('Ábrelo y cada versión nueva del proyecto se construirá aquí para que la veas y la uses. Solo entran los dispositivos emparejados con el juego.') };
+    }
+    const log = p.log?.length ? { log: p.log } : {};
+    switch (p.state) {
+      case 'building': return { open: true, badge: t('PREPARANDO'), title: t('Zarpando con la versión nueva{sha}', { sha: sha(p.sha) }), text: t('Se está construyendo. Mientras, se ve la anterior, si la hay.'), ...log };
+      case 'ready': return { open: true, badge: t('ABIERTO'), title: t('Versión lista{sha}', { sha: sha(p.sha) }), text: p.kind === 'server' ? t('La aplicación está en marcha.') : t('Las páginas están publicadas.'), ...log };
+      case 'failed': return { open: true, badge: t('AVERIADO'), title: t('La versión{sha} no arranca', { sha: sha(p.sha) }), text: t('{error} Se sigue viendo la anterior, si la hay.', { error: p.error ?? t('Error al construirla.') }), ...log };
+      default: return { open: true, badge: t('SIN NADA QUE MOSTRAR'), title: t('El puerto no sabe qué enseñar'), text: p.error ?? '', ...log };
+    }
   }
 
-  let tab: PortKind = 'preview';
-  const tabs: Record<PortKind, HTMLButtonElement> = { preview: $('portTabPreview'), github: $('portTabGithub') };
-  tabs.github.hidden = !github;
-  for (const k of ['preview', 'github'] as const) tabs[k].addEventListener('click', () => { tab = k; render(); });
+  function githubInfo(r: Remote | undefined): { open: boolean; badge: string; title: string; text: string } {
+    if (!r || r.state === 'closed') {
+      return { open: false, badge: t('CERRADO'), title: r ? t('El puerto de GitHub está cerrado') : t('Sin abrir'), text: t('Cada versión nueva de este mundo, copiada también en un repo tuyo de GitHub. Opcional.') };
+    }
+    const s = sha(r.sha);
+    if (r.state === 'copying') return { open: true, badge: t('COPIANDO'), title: t('Copiando'), text: t('Copiando la versión nueva{sha}…', { sha: s }) };
+    if (r.state === 'failed') return { open: true, badge: t('NO SE PUDO COPIAR'), title: t('No se pudo copiar'), text: t('No se pudo copiar{sha}: {error} Se vuelve a intentar con el próximo cambio.', { sha: s, error: r.error ?? 'error' }) };
+    return { open: true, badge: t('AL DÍA'), title: t('Al día'), text: r.sha ? t('Copiado en GitHub{sha}.', { sha: s }) : t('Abierto: la próxima versión se copiará en GitHub.') };
+  }
+
+  /** One port's card. */
+  function portCard(kind: PortKind, name: string, info: { open: boolean; badge: string; title: string; text: string; log?: string[] }, actions: HTMLElement[]): HTMLElement {
+    const c = node('div', `pcard${info.open ? '' : ' shut'}`);
+    const head = node('div', 'phead');
+    const names = node('div');
+    names.append(node('b', 'px', name), node('span', 'badge px', info.badge));
+    const goThere = button('icon', '⌖', () => { close(); onAction(kind, false); });
+    goThere.setAttribute('aria-label', t('Ir al puerto'));
+    goThere.disabled = false;
+    head.append(names, goThere);
+    c.append(head, node('h2', '', info.title), node('p', 'risk', info.text));
+    if (info.log) c.append(node('pre', 'log', info.log.join('\n')));
+    if (actions.length) {
+      const row = node('div', 'row');
+      row.append(...actions);
+      c.append(row);
+    }
+    return c;
+  }
+
+  /** The «close» button, or the yes/no asking for it. */
+  function closing(kind: PortKind, label: string, run: () => Promise<string | undefined>, done: string): HTMLElement[] {
+    if (confirming !== kind) return [button('ghost danger', label, () => { confirming = kind; render(); })];
+    const ask = node('span', 'ask', kind === 'preview' ? t('¿Cerrar el puerto?') : t('¿Cerrar el puerto de GitHub?'));
+    const yes = button('ghost danger', t('Sí, cerrarlo'), async () => {
+      busy = true;
+      render();
+      const error = await run();
+      busy = false;
+      confirming = undefined;
+      render();
+      if (!error) { close(); onAction(kind, true); }
+      toast(error ?? done);
+    });
+    return [ask, button('ghost', t('No'), () => { confirming = undefined; render(); }), yes];
+  }
 
   function render() {
-    for (const k of ['preview', 'github'] as const) tabs[k].setAttribute('aria-selected', String(tab === k));
-    $('portPreview').hidden = tab !== 'preview';
-    renderGithub();
-    gh.block.hidden = !github || tab !== 'github';
-    const p0 = getState().port;
-    const p = p0?.state === 'closed' ? undefined : p0;
-    log.hidden = true;
-    go.hidden = !port || tab !== 'preview';
-    shut.hidden = !port || !p;
-    if (!port) {
-      title.textContent = t('Aquí no hay puerto');
-      text.textContent = t('La vista previa solo existe con agentes de verdad (el juego servido por el bridge).');
-      return;
+    const s = getState();
+    const cards: HTMLElement[] = [];
+    if (!only || only === 'preview') {
+      if (!port) {
+        cards.push(portCard('preview', t('Puerto preview'), { open: false, badge: '', title: t('Aquí no hay puerto'), text: t('La vista previa solo existe con agentes de verdad (el juego servido por el bridge).') }, []));
+      } else {
+        const info = previewInfo(s.port);
+        const actions = !info.open
+          ? [button('go', t('Abrir el puerto'), async () => {
+            busy = true;
+            render();
+            const error = await port.open();
+            busy = false;
+            render();
+            if (!error) { close(); onAction('preview', true); }
+            toast(error ?? t('Puerto abierto: el barco zarpa con la versión actual.'));
+          })]
+          : [
+            ...closing('preview', t('Cerrar el puerto'), () => port.close(), t('Puerto cerrado: ya no se construye ni se sirve nada. Puedes volver a abrirlo cuando quieras.')),
+            ...(confirming === 'preview' || s.port?.state === 'unsupported' ? [] : [button('go', t('Visitar'), () => void visit())]),
+          ];
+        cards.push(portCard('preview', t('Puerto preview'), info, actions));
+      }
     }
-    if (!p) {
-      title.textContent = t('El puerto está cerrado');
-      text.textContent = t('Ábrelo y cada versión nueva del proyecto se construirá aquí para que la veas y la uses. Solo entran los dispositivos emparejados con el juego.');
-      go.textContent = t('Abrir el puerto');
-      return;
+    if (github && (!only || only === 'github')) {
+      const info = githubInfo(s.remote);
+      const web = s.remote?.url?.startsWith('https://github.com/') ? s.remote.url : undefined;
+      const actions: HTMLElement[] = !info.open
+        ? [button('go', t('Abrir el puerto de GitHub'), openGithub)]
+        : closing('github', t('Cerrar el puerto de GitHub'), () => github.close(), t('Puerto de GitHub cerrado: el juego olvida el token. El repo de GitHub se queda como está.'));
+      const c = portCard('github', t('Puerto GitHub'), info, actions);
+      if (web && info.open) {
+        const a = node('a', '', t('Ver el repo en GitHub'));
+        a.href = web;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        c.insertBefore(a, c.lastChild);
+      }
+      cards.push(c);
     }
-    go.textContent = t('Visitar');
-    switch (p.state) {
-      case 'building':
-        title.textContent = t('Zarpando con la versión nueva{sha}', { sha: short(p) });
-        text.textContent = t('Se está construyendo. Mientras, se ve la anterior, si la hay.');
-        break;
-      case 'ready':
-        title.textContent = t('Versión lista{sha}', { sha: short(p) });
-        text.textContent = p.kind === 'server' ? t('La aplicación está en marcha.') : t('Las páginas están publicadas.');
-        break;
-      case 'failed':
-        title.textContent = t('La versión{sha} no arranca', { sha: short(p) });
-        text.textContent = t('{error} Se sigue viendo la anterior, si la hay.', { error: p.error ?? t('Error al construirla.') });
-        break;
-      case 'unsupported':
-        title.textContent = t('El puerto no sabe qué enseñar');
-        text.textContent = p.error ?? '';
-        go.hidden = true;
-        break;
-    }
-    if (p.log?.length) {
-      log.textContent = p.log.join('\n');
-      log.hidden = false;
-    }
+    list.replaceChildren(...cards);
   }
 
-  go.addEventListener('click', async () => {
+  async function visit() {
     if (!port) return;
-    if (!getState().port || getState().port?.state === 'closed') {
-      go.disabled = true;
-      const error = await port.open();
-      go.disabled = false;
-      if (!error) onAction('preview');
-      toast(error ?? t('Puerto abierto: el barco zarpa con la versión actual.'));
-      return;
-    }
     // Opened now, in the tap: after an await, phones block new windows.
     const w = window.open('about:blank', '_blank');
     const r = await port.enter('/');
@@ -111,9 +161,10 @@ export function createPortCard(getState: () => WorldState, port: NonNullable<Bac
     }
     if (w) w.location.href = r.url;
     else location.href = r.url;
-  });
-  gh.open.addEventListener('click', () => {
-    card.classList.remove('on');
+  }
+
+  function openGithub() {
+    close();
     gh.url.value = '';
     gh.token.value = '';
     // Where the token goes, and how: said before it is typed.
@@ -125,7 +176,7 @@ export function createPortCard(getState: () => WorldState, port: NonNullable<Bac
         ? t('El token viaja cifrado: solo el juego, en tu ordenador, puede leerlo. Aun así, en una Wi-Fi que no es tuya, mejor escríbelo en el ordenador.')
         : t('Este móvil se emparejó sin la clave para cifrar el token: vuelve a escanear el QR del juego, o hazlo en el ordenador.');
     gh.card.classList.add('on');
-  });
+  }
   gh.go.addEventListener('click', async () => {
     if (!github) return;
     gh.go.disabled = true;
@@ -134,42 +185,37 @@ export function createPortCard(getState: () => WorldState, port: NonNullable<Bac
     if (error) return toast(error);
     gh.token.value = '';
     gh.card.classList.remove('on');
-    onAction('github');
+    onAction('github', true);
     toast(t('Puerto de GitHub abierto: cada versión nueva se copiará allí.'));
   });
   $('ghClose').addEventListener('click', () => { gh.token.value = ''; gh.card.classList.remove('on'); });
-  gh.shut.addEventListener('click', async () => {
-    if (!github) return;
-    gh.shut.disabled = true;
-    const error = await github.close();
-    gh.shut.disabled = false;
-    if (!error) onAction('github');
-    toast(error ?? t('Puerto de GitHub cerrado: el juego olvida el token. El repo de GitHub se queda como está.'));
-  });
-  shut.addEventListener('click', async () => {
-    if (!port) return;
-    shut.disabled = true;
-    const error = await port.close();
-    shut.disabled = false;
-    if (!error) onAction('preview');
-    toast(error ?? t('Puerto cerrado: ya no se construye ni se sirve nada. Puedes volver a abrirlo cuando quieras.'));
-  });
-  $('portClose').addEventListener('click', () => card.classList.remove('on'));
+
+  function close() {
+    dialog.classList.remove('on');
+    confirming = undefined;
+  }
+  $('portX').addEventListener('click', close);
 
   return {
+    /** «Explorar»: every port. */
     toggle() {
-      if (card.classList.toggle('on')) render();
-    },
-    /** Opens on one port's tab: the one tapped on the map. */
-    open(kind: PortKind) {
-      tab = kind;
-      card.classList.add('on');
+      if (dialog.classList.contains('on') && !only) return close();
+      only = undefined;
+      confirming = undefined;
+      dialog.classList.add('on');
       render();
     },
-    close: () => card.classList.remove('on'),
-    isOpen: () => card.classList.contains('on'),
+    /** A port tapped on the map: only its card. */
+    open(kind: PortKind) {
+      only = kind;
+      confirming = undefined;
+      dialog.classList.add('on');
+      render();
+    },
+    close,
+    isOpen: () => dialog.classList.contains('on'),
     sync() {
-      if (card.classList.contains('on')) render();
+      if (dialog.classList.contains('on') && !busy) render();
     },
   };
 }

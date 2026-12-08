@@ -56,29 +56,12 @@
       <button class="go" id="modImprove" type="button" hidden>Mejorar</button>
     </div>
   </section>
-  <section class="card" id="portCard" aria-label="El puerto">
-    <div class="k px">PUERTOS</div>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" id="portTabPreview">Preview</button>
-      <button type="button" role="tab" id="portTabGithub">GitHub</button>
+  <section class="card" id="portCard" aria-label="Puertos">
+    <div class="dhead">
+      <div class="k px">PUERTOS</div>
+      <button class="icon" id="portX" type="button" aria-label="Cerrar">✕</button>
     </div>
-    <div id="portPreview">
-      <h2 id="portTitle"></h2>
-      <p class="risk" id="portText"></p>
-      <pre class="log" id="portLog" hidden></pre>
-      <button class="ghost danger" id="portShut" type="button" hidden>Cerrar el puerto</button>
-    </div>
-    <div id="ghBlock" hidden>
-      <h2 id="ghTitle"></h2>
-      <p class="risk" id="ghText"></p>
-      <a id="ghLink" target="_blank" rel="noopener noreferrer" hidden>Ver el repo en GitHub</a>
-      <button class="textlink" id="ghOpen" type="button">Abrir el puerto de GitHub</button>
-      <button class="ghost danger" id="ghShut" type="button" hidden>Cerrar el puerto de GitHub</button>
-    </div>
-    <div class="row">
-      <button class="ghost" id="portClose" type="button">Volver</button>
-      <button class="go" id="portGo" type="button"></button>
-    </div>
+    <div class="scroll" id="portList"></div>
   </section>
   <section class="card" id="setCard" aria-label="Ajustes">
     <div class="k px">AJUSTES</div>

@@ -186,11 +186,8 @@ async function main() {
     });
   }
   // Explorar: the port, where the product built so far can be seen.
-  // A port opened or closed: the card steps aside and the camera goes to see it.
-  const portCard = createPortCard(store.get, backend.port, toast, backend.github, (kind) => {
-    portCard.close();
-    world.flyTo(world.portCentre(kind));
-  });
+  // A port opened or closed, or ⌖: the camera goes to see it.
+  const portCard = createPortCard(store.get, backend.port, toast, backend.github, (kind) => world.flyTo(world.portCentre(kind)));
   store.subscribe(() => portCard.sync());
   $('bExplore').addEventListener('click', () => {
     closeSheet();
