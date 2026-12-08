@@ -313,9 +313,9 @@ export class World3D {
     if (this.lastState) this.sync(this.lastState);
   }
 
-  /** Over the townhall ship, for its label. */
+  /** Under the townhall ship's ramp, for its label (like the buildings' names, below: the drones rest above). */
   shipLabelSpot(): THREE.Vector3 {
-    return this.shipTop.clone().setY(this.shipTop.y + 0.25);
+    return this.shipTop.clone().setZ(this.shipTop.z + 1.25).setY(GROUND_Y);
   }
 
   /** Where each port stands: the harbor, and the next stretch of coast for GitHub's. */

@@ -141,7 +141,7 @@ export function createOverlay(
     }
     const ship = el('ship', div('tag px'));
     text(ship, t('NAVE'));
-    at(ship, project(world.shipLabelSpot()), true);
+    at(ship, project(world.shipLabelSpot()));
     const gate = el('way:pass', div('tag px fog'));
     text(gate, t('PASO · SIN DEFENSAS'));
     at(gate, project(layout.abs(pass.x, layout.map.rangeEnd, 0.6)));
