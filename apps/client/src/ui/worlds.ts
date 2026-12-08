@@ -1,83 +1,94 @@
-import type { Backend, WorldList } from '../backend.ts';
-import { t } from '../i18n.ts';
+import { createWorld, fetchWorlds } from '../backend.ts';
+import type { WorldInfo } from '../backend.ts';
+import { currentLang, t } from '../i18n.ts';
 
 /**
- * The worlds' card: the one being played, the others, and a new one. Moving
- * restarts the bridge in the other world; the page waits for it and reloads.
+ * The worlds' screen: where the game opens. A card per world (what is going
+ * on there, without entering) and one to found a new one. Every world keeps
+ * working while you look at another. Entering is a page of its own (`?w=<id>`).
  * World names are the player's: textContent only.
  */
-export function createWorldsCard(worlds: NonNullable<Backend['worlds']>, toast: (msg: string) => void) {
+export function showWorldsScreen(root: string, toast: (msg: string) => void, onUnpaired: () => void): void {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-  const card = $('worldsCard'), list = $('worldsList'), name = $<HTMLInputElement>('worldName');
-  const make = $<HTMLButtonElement>('worldNew');
+  const screen = $('worldsScreen'), list = $('worldsList');
+  document.body.classList.add('worlds-on');
+  screen.hidden = false;
+  $('load').style.display = 'none';
 
-  /** Shows the loading screen until the bridge is in another world than `from`, then reloads. */
-  async function travel(label: string, from: string) {
-    card.classList.remove('on');
-    $('load').style.display = '';
-    $('lbar').style.width = '100%';
-    $('ltxt').textContent = label;
-    const until = Date.now() + 60_000;
-    while (Date.now() < until) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const now = await worlds.list();
-      if (now && now.current !== from) break;
-    }
-    location.reload();
-  }
-
-  function render(l: WorldList) {
-    list.replaceChildren();
-    for (const w of l.worlds) {
-      const li = document.createElement('li');
-      const b = document.createElement('b');
-      b.textContent = w.name;
-      li.append(b);
-      if (w.id === l.current) {
-        const here = document.createElement('small');
-        here.textContent = t('Aquí estás');
-        li.append(here);
-      } else {
-        const go = document.createElement('button');
-        go.type = 'button';
-        go.className = 'ghost';
-        go.textContent = t('Viajar');
-        go.addEventListener('click', async () => {
-          go.disabled = true;
-          const error = await worlds.enter(w.id);
-          if (error) { go.disabled = false; return toast(error); }
-          void travel(t('Viajando a «{name}»…', { name: w.name }), l.current);
-        });
-        li.append(go);
-      }
-      list.append(li);
-    }
-    make.onclick = async () => {
-      make.disabled = true;
-      const error = await worlds.create(name.value);
-      if (error) { make.disabled = false; return toast(error); }
-      void travel(t('Fundando un mundo nuevo…'), l.current);
-    };
-  }
-
-  $('worldsClose').addEventListener('click', () => card.classList.remove('on'));
-
-  return {
-    async open() {
-      card.classList.add('on', 'busy');
-      const l = await worlds.list();
-      card.classList.remove('busy');
-      if (!l) { card.classList.remove('on'); return toast(t('No se pudo leer la lista de mundos.')); }
-      name.value = '';
-      make.disabled = false;
-      render(l);
-    },
-    close: () => card.classList.remove('on'),
-    /** The bridge moved to another world (from another device): this page follows. */
-    followed() {
-      $('load').style.display = '';
-      $('ltxt').textContent = t('El juego ha cambiado de mundo. Cargando…');
-      setTimeout(() => location.reload(), 2500);
-    },
+  const enter = (id: string) => { location.search = `?w=${encodeURIComponent(id)}`; };
+  const ago = (iso: string) => {
+    const s = (new Date(iso).getTime() - Date.now()) / 1000;
+    const f = new Intl.RelativeTimeFormat(currentLang(), { numeric: 'auto' });
+    const a = Math.abs(s);
+    return a < 60 ? f.format(Math.round(s), 'second') : a < 3600 ? f.format(Math.round(s / 60), 'minute') : a < 86400 ? f.format(Math.round(s / 3600), 'hour') : f.format(Math.round(s / 86400), 'day');
   };
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  function worldCard(w: WorldInfo): HTMLElement {
+    const s = w.summary;
+    const b = el('button', 'wcard');
+    b.type = 'button';
+    b.addEventListener('click', () => enter(w.id));
+    const head = el('div', 'whead');
+    head.append(el('b', 'px', w.name));
+    if (s?.decisions) head.append(el('span', 'wask', String(s.decisions)));
+    b.append(head);
+    const state = !s ? '' : s.working === 1 ? t('1 dron trabajando') : s.working ? t('{n} drones trabajando', { n: s.working }) : s.awake ? t('En reposo') : t('Dormido');
+    const line = el('div', `wstate${s?.working ? ' busy' : s?.awake ? '' : ' off'}`);
+    line.append(el('i', 'light'), el('span', '', state));
+    b.append(line);
+    if (s) {
+      const bits = [
+        s.buildings === 1 ? t('1 edificio') : t('{n} edificios', { n: s.buildings }),
+        ...(s.decisions ? [s.decisions === 1 ? t('1 decisión pendiente') : t('{n} decisiones pendientes', { n: s.decisions })] : []),
+        ...(s.queue ? [t('{n} en cola', { n: s.queue })] : []),
+      ];
+      b.append(el('small', 'wstats', bits.join(' · ')));
+      if (s.last) b.append(el('small', 'wlast', t('Última actividad: {when}', { when: ago(s.last) })));
+    }
+    return b;
+  }
+
+  function newCard(): HTMLElement {
+    const c = el('div', 'wcard wnew');
+    c.append(el('b', 'px', t('MUNDO NUEVO')));
+    c.append(el('small', 'wstats', t('Empieza vacío: un proyecto nuevo, con su repo, sus drones y su mapa.')));
+    const name = el('input', 'txt');
+    name.maxLength = 40;
+    name.placeholder = t('Nombre (si quieres)');
+    name.autocomplete = 'off';
+    const go = el('button', 'go', t('Fundarlo'));
+    go.type = 'button';
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      const r = await createWorld(root, name.value);
+      if ('error' in r) { go.disabled = false; return toast(r.error); }
+      enter(r.id);
+    });
+    c.append(name, go);
+    return c;
+  }
+
+  let typing = false;
+  async function refresh(): Promise<void> {
+    const l = await fetchWorlds(root);
+    if (l === 'unpaired') return onUnpaired();
+    if (!l) { if (!list.childElementCount) toast(t('No se pudo leer la lista de mundos.')); return; }
+    // Don't wipe a name being typed.
+    if (typing) return;
+    // Most recent activity first.
+    const ws = [...l.worlds].sort((a, b) => (b.summary?.last ?? b.created).localeCompare(a.summary?.last ?? a.created));
+    list.replaceChildren(...ws.map(worldCard), newCard());
+    const input = list.querySelector('input');
+    input?.addEventListener('focus', () => { typing = true; });
+    input?.addEventListener('blur', () => { typing = false; });
+  }
+  void refresh();
+  // What the other worlds are doing, while this screen is open.
+  setInterval(() => void refresh(), 5_000);
 }

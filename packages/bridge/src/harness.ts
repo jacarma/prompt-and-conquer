@@ -84,6 +84,8 @@ export interface Harness {
   /** Gives it the key for a provider. */
   setKey?(provider: string, key: string): Promise<void>;
   stop(): void;
+  /** Lets go of what the harness holds for these units' folders (a world going to sleep). */
+  release?(): Promise<void>;
 }
 
 export interface ProviderInfo {

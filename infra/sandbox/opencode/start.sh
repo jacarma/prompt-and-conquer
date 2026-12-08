@@ -1,11 +1,14 @@
 #!/bin/sh
-# The agent, in the world being played. The bridge writes the current world
-# to /ctl/world (read-only here); when it changes, the agent restarts there.
+# The agent: one OpenCode for every world at once (one instance per folder).
+# The bridge writes, in /ctl (read-only here):
+#   worlds   every world's id: each gets its repo and a clone per drone
+#   drones   how many drones each world has
+#   world    the world being looked at: the one the port serves
 #
 #   /repo/w/<world>       the world's repo (bare, main), what the game reads
-#   /repo/current         → w/<world>, for the port
+#   /repo/current         → w/<world> looked at, for the port
 #   /workspace/<world>    the first drone's clone of it, where it works
-#   /workspace/<world>--dron-N   the other drones' clones (as many as /ctl/drones says)
+#   /workspace/<world>--dron-N   the other drones' clones
 set -e
 
 world() {
@@ -43,9 +46,18 @@ setup() {
   # Each drone signs its commits: the game tells whose work is whose.
   git -C "$ws" config user.name dron-1
   git -C "$ws" config user.email dron-1@pac.local
-  # The port follows the world too (swapped in one step).
+}
+
+# The port serves the world looked at (swapped in one step).
+point() {
+  [ "$(readlink /repo/current 2>/dev/null)" = "w/$1" ] && return
   ln -sfn "w/$1" /repo/.current
   mv -Tf /repo/.current /repo/current
+}
+
+# Every world's id the bridge wrote (only what it would write: they become paths).
+all() {
+  cat /ctl/worlds 2>/dev/null | grep -E '^mundo-[0-9]{1,4}$' || true
 }
 
 # A clone for each drone beyond the first, as many as the bridge asks for.
@@ -66,15 +78,21 @@ drones() {
 
 pid=
 trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT
+# OpenCode from an empty folder: every world is reached by its own folder (?directory=).
+mkdir -p /tmp/pac-home
+seen=
 while :; do
-  w=$(world)
-  setup "$w"
-  echo "[pac] Agente en el mundo «$w»"
-  cd "/workspace/$w"
-  opencode serve --hostname 0.0.0.0 --port 4096 &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(world)" = "$w" ]; do drones "$w"; sleep 1; done
-  kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
-  pid=
+  # Repos and clones only when the worlds or the drones change.
+  now="$(all) $(world) / $(cat /ctl/drones 2>/dev/null)"
+  if [ "$now" != "$seen" ]; then
+    for w in $(all) $(world); do setup "$w"; drones "$w"; done
+    seen=$now
+  fi
+  point "$(world)"
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    echo "[pac] Agente para todos los mundos"
+    (cd /tmp/pac-home && exec opencode serve --hostname 0.0.0.0 --port 4096) &
+    pid=$!
+  fi
+  sleep 2
 done

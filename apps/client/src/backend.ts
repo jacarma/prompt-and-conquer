@@ -41,14 +41,6 @@ export interface Backend {
     /** The form's choices, or the whole text. An error message, or undefined. */
     save(body: { rules: Rules } | { text: string }): Promise<string | undefined>;
   };
-  /** The worlds, if this backend has them. */
-  worlds?: {
-    list(): Promise<WorldList | undefined>;
-    /** A new world, entered at once (the bridge restarts into it). An error message, or undefined. */
-    create(name: string): Promise<string | undefined>;
-    /** Moves to another world. An error message, or undefined. */
-    enter(id: string): Promise<string | undefined>;
-  };
   start(): void;
 }
 
@@ -64,18 +56,32 @@ export interface Rules { arch: 'modulos' | 'capas' | 'libre'; langs: string[]; s
 /** The file, the choices kept in it (or the defaults), and whether the form wrote it (or there is none yet). */
 export interface RulesInfo { text: string; rules: Rules; form: boolean }
 
-export interface WorldInfo { id: string; name: string; seed: number; created: string }
-export interface WorldList { current: string; worlds: WorldInfo[] }
+/** What the worlds' screen shows of a world without entering it. */
+export interface WorldSummary { buildings: number; working: number; decisions: number; queue: number; last?: string; awake: boolean }
+export interface WorldInfo { id: string; name: string; seed: number; created: string; summary?: WorldSummary }
+export interface WorldList { worlds: WorldInfo[] }
 
 /** The bridge's worlds; undefined if it can't say (unpaired, or an older bridge). */
-export async function fetchWorlds(base: string): Promise<WorldList | undefined> {
+export async function fetchWorlds(base: string): Promise<WorldList | 'unpaired' | undefined> {
   try {
     const r = await fetch(new URL('worlds', base), { headers: authHeaders(), cache: 'no-store' });
+    if (r.status === 401) return 'unpaired';
     if (!r.ok) return undefined;
     const v = (await r.json()) as WorldList;
-    return typeof v.current === 'string' && Array.isArray(v.worlds) ? v : undefined;
+    return Array.isArray(v.worlds) ? v : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** A new world: its id, or an error message. */
+export async function createWorld(base: string, name: string): Promise<{ id: string } | { error: string }> {
+  try {
+    const r = await fetch(new URL('worlds', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ name }) });
+    const b = (await r.json().catch(() => null)) as { world?: { id?: unknown } } | null;
+    return r.ok && typeof b?.world?.id === 'string' ? { id: b.world.id } : { error: t('No se pudo crear el mundo.') };
+  } catch {
+    return { error: t('No se pudo crear el mundo.') };
   }
 }
 
@@ -94,7 +100,7 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
  * `live`: the history has been replayed; what comes next is happening now.
  * `unpaired`: the bridge doesn't know this device (no token, or a wrong one).
  */
-export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live' | 'unpaired' | 'world-changed';
+export type BridgeStatus = 'connected' | 'disconnected' | 'answer-failed' | 'live' | 'unpaired';
 
 const TOKEN_KEY = 'pac.token';
 const SEAL_KEY = 'pac.seal';
@@ -170,8 +176,12 @@ export function splitSSE(buffer: string): { messages: { event?: string; id?: str
  * was missed), answers by POST. Read with fetch, not EventSource, because the
  * token goes in a header.
  */
-/** `world`: the one this page shows; if the bridge has moved to another, `world-changed`. */
-export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void = () => {}, opts: { world?: string } = {}): Backend {
+/**
+ * `world`: the one this page shows. Its routes (history, answers, orders,
+ * ports, rules) are under `/w/<world>/`; the game's own (settings, worlds) at the root.
+ */
+export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void = () => {}, opts: { world?: string } = {}): Backend {
+  const base = opts.world ? new URL(`w/${opts.world}/`, root).href : root;
   async function portCall(path: string, failed: string): Promise<string | undefined> {
     try {
       const r = await fetch(new URL(path, base), { method: 'POST', headers: authHeaders() });
@@ -206,7 +216,7 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       async enter(path = '/') {
         try {
           const [info, r] = await Promise.all([
-            fetch(new URL('backend.json', base), { cache: 'no-store' }).then((x) => x.json() as Promise<{ port?: { url?: string; port?: number } }>),
+            fetch(new URL('backend.json', root), { cache: 'no-store' }).then((x) => x.json() as Promise<{ port?: { url?: string; port?: number } }>),
             fetch(new URL('port/ticket', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ path }) }),
           ]);
           if (r.status === 401) onStatus('unpaired');
@@ -223,7 +233,7 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
     settings: {
       async get() {
         try {
-          const r = await fetch(new URL('settings', base), { headers: authHeaders(), cache: 'no-store' });
+          const r = await fetch(new URL('settings', root), { headers: authHeaders(), cache: 'no-store' });
           if (r.status === 401) onStatus('unpaired');
           const b = (await r.json().catch(() => null)) as (SettingsInfo & { message?: string }) | null;
           return r.ok && b ? b : { error: b?.message ?? t('No se pudieron leer los ajustes.') };
@@ -233,7 +243,7 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       },
       async save(body) {
         try {
-          const r = await fetch(new URL('settings', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+          const r = await fetch(new URL('settings', root), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
           if (r.status === 401) onStatus('unpaired');
           if (r.ok) return undefined;
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
@@ -293,27 +303,6 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
         }
       },
     },
-    worlds: {
-      list: () => fetchWorlds(base),
-      async create(name) {
-        try {
-          const r = await fetch(new URL('worlds', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ name }) });
-          if (r.status === 401) onStatus('unpaired');
-          return r.ok ? undefined : t('No se pudo crear el mundo.');
-        } catch {
-          return t('No se pudo crear el mundo.');
-        }
-      },
-      async enter(id) {
-        try {
-          const r = await fetch(new URL('worlds/enter', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ id }) });
-          if (r.status === 401) onStatus('unpaired');
-          return r.ok ? undefined : t('No se pudo ir a ese mundo.');
-        } catch {
-          return t('No se pudo ir a ese mundo.');
-        }
-      },
-    },
     async order(text, moduleId) {
       try {
         const r = await fetch(new URL('order', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(moduleId ? { text, moduleId } : { text }) });
@@ -334,15 +323,12 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       const connect = async () => {
         const url = new URL('events', base);
         if (lastId > 0) url.searchParams.set('since', String(lastId));
-        if (opts.world) url.searchParams.set('world', opts.world);
         const ac = new AbortController();
         let quiet: ReturnType<typeof setTimeout> | undefined;
         const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => ac.abort(), 60_000); };
         try {
           const r = await fetch(url, { headers: authHeaders({ accept: 'text/event-stream' }), cache: 'no-store', signal: ac.signal });
           if (r.status === 401) { status(false); onStatus('unpaired'); return; }
-          // The bridge is in another world now: this page's copy is of another history.
-          if (r.status === 409) { onStatus('world-changed'); return; }
           if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
           wait = 1000;
           status(true);

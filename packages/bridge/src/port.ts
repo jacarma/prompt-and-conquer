@@ -58,7 +58,7 @@ export function readPort(v: unknown): Port | undefined {
 }
 
 /** Polls the supervisor; `on` gets the port whenever it changes. A port never opened counts as closed. */
-export function watchPort(url: string, on: (p: Port) => void, opts: { every?: number; fetch?: typeof fetch; last?: Port } = {}): { open(): Promise<void>; close(): Promise<void>; stop(): void } {
+export function watchPort(url: string, on: (p: Port) => void, opts: { every?: number; fetch?: typeof fetch; last?: Port } = {}): { open(): Promise<void>; close(): Promise<void>; stop(): void; reset(last?: Port): void } {
   const get = opts.fetch ?? fetch;
   let last = JSON.stringify(opts.last ?? { state: 'closed' });
   let stopped = false;
@@ -87,5 +87,7 @@ export function watchPort(url: string, on: (p: Port) => void, opts: { every?: nu
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     },
     stop() { stopped = true; },
+    /** What was last told is forgotten (another world is listening now): the next status counts as new unless it is `last`. */
+    reset(l?: Port) { last = JSON.stringify(l ?? { state: 'closed' }); },
   };
 }

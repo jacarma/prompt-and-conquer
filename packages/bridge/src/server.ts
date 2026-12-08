@@ -16,9 +16,17 @@ import type { Rules } from './rules.ts';
 import { MAX_TEXT, readRules } from './rules.ts';
 
 export interface ServerOptions {
-  log: EventLog;
+  /** The world's history (in a world's routes). Without it, `/events` is 404. */
+  log?: EventLog;
   /** Called with a validated ResumeInput from the client. */
-  onResume: (input: ResumeInput) => void;
+  onResume?: (input: ResumeInput) => void;
+  /** Someone is looking at this world (its event stream is open): call what it returns when they stop. */
+  viewer?: () => () => void;
+  /**
+   * Each world's routes live under `/w/<id>/`: its history, orders, answers,
+   * rules and ports. Undefined if there is no such world.
+   */
+  world?: (id: string) => Promise<Partial<ServerOptions> | undefined> | Partial<ServerOptions> | undefined;
   /** The studio's building tuning (buildings.json). Without it, the path is 404. */
   tuningFile?: string;
   /** The player asks for something to be built. Without it, `/order` is 404. */
@@ -65,15 +73,30 @@ export interface ServerOptions {
     get: () => Promise<{ text: string; rules: Rules; form: boolean }>;
     save: (body: { rules: Rules } | { text: string }) => Promise<string | undefined>;
   };
+  /** Where the one preview is published (for `backend.json`, outside any world). */
+  previewAt?: { publicUrl?: string; publicPort?: number };
+  /** The worlds' screen: every world with a summary, and a new one. */
   worlds?: {
-    current: World;
-    list: () => World[];
+    list: () => (World & { summary: WorldSummary })[];
     create: (name: string) => World;
-    enter: (id: string) => boolean;
   };
 }
 
+/** What the worlds' screen shows of a world without entering it. */
+export interface WorldSummary {
+  buildings: number;
+  /** Works under way now (each with its drone). */
+  working: number;
+  decisions: number;
+  queue: number;
+  /** Its last event (ISO), if any. */
+  last?: string;
+  /** Whether its agents are on (awake) or it sleeps. */
+  awake: boolean;
+}
+
 const MAX_BODY = 64 * 1024;
+const WORLD_PATH = /^\/w\/(mundo-\d{1,4})(\/.*)$/;
 const MAX_ORDER = 4000;
 
 export type OrderResult = { ok: true } | { ok: false; status: 404 | 409 | 503; message: string };
@@ -133,18 +156,30 @@ export function rightToken(header: string | undefined, token: string): boolean {
  *
  * Every request needs a known Host (see allowedHost); the API, the token.
  */
-export function createBridgeServer(opts: ServerOptions): Server {
-  return createServer((req, res) => {
-    if (!allowedHost(req.headers.host, opts.hosts)) {
+export function createBridgeServer(base: ServerOptions): Server {
+  return createServer(async (req, res) => {
+    if (!allowedHost(req.headers.host, base.hosts)) {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter', '/github/open', '/github/close', '/settings', '/rules'].includes(url.pathname);
+    // A world's route: its own options over the shared ones, and the path inside it.
+    let opts = base;
+    const inWorld = WORLD_PATH.exec(url.pathname);
+    if (inWorld && base.world) {
+      if (base.token !== undefined && !rightToken(req.headers.authorization, base.token)) {
+        return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
+      }
+      const w = await base.world(inWorld[1]!);
+      if (!w) return void res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ message: tr('Ese mundo no existe.') }));
+      opts = { ...base, ...w };
+      url.pathname = inWorld[2]!;
+    }
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
-    if (url.pathname === '/events' && req.method === 'GET') return events(req, res, opts, url);
-    if (url.pathname === '/resume') return void resume(req, res, opts);
+    if (url.pathname === '/events' && req.method === 'GET' && opts.log) return events(req, res, opts, opts.log, url);
+    if (url.pathname === '/resume' && opts.onResume) return void resume(req, res, opts.onResume);
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
     if (url.pathname === '/settings' && opts.settings) return void settingsRoute(req, res, opts.settings);
@@ -154,7 +189,8 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
-      const port = opts.port ? { port: { ...(opts.port.publicUrl ? { url: opts.port.publicUrl } : { port: opts.port.publicPort ?? 8081 }) } } : {};
+      const at = opts.port ?? opts.previewAt;
+      const port = at ? { port: { ...(at.publicUrl ? { url: at.publicUrl } : { port: at.publicPort ?? 8081 }) } } : {};
       return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port, ...(opts.settings ? { lang: opts.settings.get().lang ?? 'es' } : {}) }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
@@ -162,12 +198,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
   });
 }
 
-function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, url: URL): void {
-  // A client still showing another world: its copy is of another log. It reloads.
-  const seen = url.searchParams.get('world');
-  if (seen && opts.worlds && seen !== opts.worlds.current.id) {
-    return void res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ world: opts.worlds.current.id }));
-  }
+function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, log: EventLog, url: URL): void {
   // Last-Event-ID or ?since=: where the client's copy ends.
   const last = Number(req.headers['last-event-id'] ?? url.searchParams.get('since'));
   const from = Number.isInteger(last) && last > 0 ? last : 0;
@@ -179,13 +210,15 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
     'x-accel-buffering': 'no',
   });
   const send = (e: unknown, index: number) => res.write(`id: ${index + 1}\ndata: ${JSON.stringify(e)}\n\n`);
-  opts.log.since(from).forEach((e, i) => send(e, from + i));
+  log.since(from).forEach((e, i) => send(e, from + i));
   // History ends here: what comes next is live (the client only notifies about that).
   res.write('event: live\ndata: {}\n\n');
-  const off = opts.log.on(send);
+  const off = log.on(send);
+  const gone = opts.viewer?.();
   const beat = setInterval(() => res.write(': ping\n\n'), opts.heartbeatMs ?? 25_000);
   req.on('close', () => {
     off();
+    gone?.();
     clearInterval(beat);
   });
 }
@@ -269,27 +302,19 @@ async function githubRoute(req: IncomingMessage, res: ServerResponse, url: URL, 
 }
 
 /**
- * - `GET /worlds` → `{ current, worlds: [{ id, name, seed, created }] }`.
- * - `POST /worlds` `{ "name"?: "…" }`: a new world, entered at once.
- * - `POST /worlds/enter` `{ "id": "mundo-2" }`: moves to that world.
- * Entering answers 202 and then the bridge restarts into the world.
+ * - `GET /worlds` → `{ worlds: [{ id, name, seed, created, summary }] }`.
+ * - `POST /worlds` `{ "name"?: "…" }` → `{ world }`: a new world (the client goes into it).
+ * Each world's own routes are under `/w/<id>/`; all of them run at once.
  */
 async function worldsRoute(req: IncomingMessage, res: ServerResponse, url: URL, w: NonNullable<ServerOptions['worlds']>): Promise<void> {
   const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
-  if (url.pathname === '/worlds' && req.method === 'GET') return void json(200, { current: w.current.id, worlds: w.list() });
+  if (url.pathname === '/worlds' && req.method === 'GET') return void json(200, { worlds: w.list() });
   if (url.pathname === '/worlds') {
     const body = await jsonBody(req, res);
     if (body === undefined) return;
     const name = (body as { name?: unknown } | null)?.name;
     const world = w.create(typeof name === 'string' ? name : '');
-    return void json(202, { world });
-  }
-  if (url.pathname === '/worlds/enter') {
-    const body = await jsonBody(req, res);
-    if (body === undefined) return;
-    const id = (body as { id?: unknown } | null)?.id;
-    if (typeof id !== 'string' || !w.enter(id)) return void json(404, { message: tr('Ese mundo no existe.') });
-    return void json(202, { id });
+    return void json(201, { world });
   }
   res.writeHead(404).end();
 }
@@ -309,11 +334,11 @@ async function jsonBody(req: IncomingMessage, res: ServerResponse): Promise<unkn
   }
 }
 
-async function resume(req: IncomingMessage, res: ServerResponse, opts: ServerOptions): Promise<void> {
+async function resume(req: IncomingMessage, res: ServerResponse, onResume: (input: ResumeInput) => void): Promise<void> {
   const input = await jsonBody(req, res);
   if (input === undefined) return;
   if (!isResumeInput(input)) return void res.writeHead(400).end();
-  opts.onResume(input);
+  onResume(input);
   res.writeHead(204).end();
 }
 
@@ -366,14 +391,15 @@ function doorPage(res: ServerResponse, status: number, text: string): void {
 
 async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, opts: ServerOptions): Promise<void> {
   const port = opts.port;
-  if (!port) return void res.writeHead(404).end();
+  // The door (asked by Caddy, outside any world) only needs the token; the rest, a world's port.
+  if (!port && !url.pathname.startsWith('/preview/')) return void res.writeHead(404).end();
   // Without pairing (tests, dev), the door is open.
   const secret = opts.token;
   switch (url.pathname) {
     case '/port/open':
       if (req.method !== 'POST') return void res.writeHead(405).end();
       try {
-        await port.open();
+        await port!.open();
         return void res.writeHead(202).end();
       } catch {
         return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"El puerto no contesta."}');
@@ -381,7 +407,7 @@ async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, op
     case '/port/close':
       if (req.method !== 'POST') return void res.writeHead(405).end();
       try {
-        await port.close();
+        await port!.close();
         return void res.writeHead(202).end();
       } catch {
         return void res.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"El puerto no contesta."}');

@@ -27,6 +27,13 @@ export interface OpenCodeOptions {
    * the server's own. OpenCode runs one instance per folder in the same server.
    */
   dirOf?: (unit: string) => string | undefined;
+  /**
+   * Whether an event from this folder is this harness's. One OpenCode serves
+   * every world, and each world's harness hears all of it: without this, a
+   * question in another world's folder would land here. Events without a
+   * folder always pass.
+   */
+  owns?: (directory: string) => boolean;
   /** Every unit that may work, to look for what is pending in their folders after a (re)connect. */
   units?: () => readonly string[];
   /** JSON file for the unit → session map. */
@@ -341,7 +348,11 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
             if (!data) continue;
             let e: Json | undefined;
             try { e = obj(JSON.parse(data)); } catch { continue; }
-            if (e && 'payload' in e) e = obj(e['payload']);
+            if (e && 'payload' in e) {
+              const dir = str(e['directory']);
+              if (dir && o.owns && !o.owns(dir)) continue;
+              e = obj(e['payload']);
+            }
             const type = str(e?.['type']);
             if (type) await handle(type, obj(e!['properties']) ?? {}).catch((err: unknown) => console.error('[opencode] evento', type, err));
           }
@@ -459,6 +470,11 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
     stop() {
       stopped = true;
       abort?.abort();
+    },
+    async release() {
+      // Each folder's OpenCode instance goes (it comes back, as it was, on the next request there).
+      const dirs = [...new Set((o.units?.() ?? []).map((u) => dirOf(u)).filter((d): d is string => !!d))];
+      await Promise.all(dirs.map((d) => api('POST', '/instance/dispose', {}, 15_000, d).catch(() => {})));
     },
   };
 }

@@ -228,3 +228,40 @@ test('only known host names: IP addresses, localhost and the listed ones', async
     await s.close();
   }
 });
+
+test('each world under /w/<id>/: its own history and orders, with the token; unknown worlds are 404', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pac-worlds-'));
+  const logs = { 'mundo-1': new EventLog(join(dir, '1.jsonl')), 'mundo-2': new EventLog(join(dir, '2.jsonl')) };
+  const orders: string[] = [];
+  let watching = 0;
+  const server = createBridgeServer({
+    token: 'secreto',
+    world: (id) => id in logs ? {
+      log: logs[id as keyof typeof logs],
+      onOrder: (text) => { orders.push(`${id}:${text}`); return { ok: true }; },
+      viewer: () => { watching++; return () => { watching--; }; },
+    } : undefined,
+    worlds: { list: () => [], create: () => ({ id: 'mundo-3', name: 'x', seed: 1, created: '' }) },
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const auth = { authorization: 'Bearer secreto' };
+  try {
+    logs['mundo-2'].append({ type: 'RUN_STARTED', threadId: 't', runId: 'en-2' });
+    logs['mundo-1'].append({ type: 'RUN_STARTED', threadId: 't', runId: 'en-1' });
+    const msgs = await readEvents(`${base}/w/mundo-2`, 1, auth);
+    assert.deepEqual(msgs.filter((m) => m.id > 0).map((m) => m.data.runId), ['en-2'], 'only that world\'s history');
+    assert.equal((await fetch(`${base}/w/mundo-2/events`)).status, 401);
+    assert.equal((await fetch(`${base}/w/mundo-9/events`, { headers: auth })).status, 404);
+    const r = await fetch(`${base}/w/mundo-1/order`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Un reloj' }) });
+    assert.equal(r.status, 202);
+    assert.deepEqual(orders, ['mundo-1:Un reloj']);
+    assert.equal((await fetch(`${base}/events`, { headers: auth })).status, 404, 'no history outside a world');
+    assert.equal((await fetch(`${base}/worlds`, { headers: auth })).status, 200);
+    await new Promise((res) => setTimeout(res, 50));
+    assert.equal(watching, 0, 'the viewer is let go when the stream closes');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

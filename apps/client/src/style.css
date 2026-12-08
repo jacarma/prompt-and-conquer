@@ -137,6 +137,27 @@ button:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
 .load .bar i { height: 6px; }
 .load small { color: var(--mute); }
 
+/* The worlds' screen (where the game opens) */
+body.worlds-on > :not(#worldsScreen):not(#toast):not(#pairCard) { display: none !important; }
+.worlds-screen { position: fixed; inset: 0; overflow-y: auto; background: #1d2a21; padding: calc(var(--top) + 8px) 16px calc(var(--bottom) + 16px); display: flex; flex-direction: column; gap: 16px; touch-action: pan-y; }
+.wtop { max-width: 960px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.wtitle { font-size: 11px; color: #ffcf7a; }
+.wtop h1 { margin: 0; font-size: 22px; }
+.wlist { max-width: 960px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.wcard { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px; min-height: 132px; text-align: left; background: rgba(22, 24, 20, 0.96); border: 2px solid #3a3d36; border-radius: 14px; color: var(--ink); font: 13px Inter, sans-serif; cursor: pointer; }
+button.wcard:hover, button.wcard:focus-visible { border-color: var(--gold); }
+.wcard .whead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wcard .whead b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wask { flex: none; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--gold); color: #1a0f0a; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.wstate { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.wstate .light { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #5fd07a; }
+.wstate.busy .light { background: #ffcf7a; box-shadow: 0 0 6px #ffcf7a; }
+.wstate.off { color: var(--mute); }
+.wstate.off .light { background: #8a8a86; }
+.wstats, .wlast { color: var(--mute); font-size: 12px; }
+.wnew { cursor: default; border-style: dashed; }
+.wnew .go { align-self: stretch; }
+
 /* `hidden` must win over any display rule (the studio's container is display:flex). */
 [hidden] { display: none !important; }
 

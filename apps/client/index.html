@@ -16,7 +16,7 @@
   </div>
 
   <header class="hud">
-    <div><button class="px project" id="project" type="button" aria-label="Mundos">[NUEVO PROYECTO]</button><small id="day">Día 1</small></div>
+    <div><button class="px project" id="project" type="button" aria-label="Volver a tus mundos">[NUEVO PROYECTO]</button><small id="day">Día 1</small></div>
     <button class="gear" id="bSettings" type="button" aria-label="Ajustes">⚙</button>
     <div class="res">
       <span><i class="dot gold"></i><span id="budget">0,00 €</span></span>
@@ -148,18 +148,6 @@
       <button class="go" id="ghGo" type="button">Conectar</button>
     </div>
   </section>
-  <section class="card" id="worldsCard" aria-label="Mundos">
-    <div class="k px">MUNDOS</div>
-    <h2>Tus mundos</h2>
-    <ul class="worlds" id="worldsList"></ul>
-    <p class="rh">Un mundo nuevo</p>
-    <input class="txt" id="worldName" maxlength="40" placeholder="Nombre (si quieres)" autocomplete="off">
-    <p class="risk">Empieza vacío: un proyecto nuevo, con su repo, su agente y su mapa. Los demás mundos se quedan como están, para volver cuando quieras.</p>
-    <div class="row">
-      <button class="ghost" id="worldsClose" type="button">Cerrar</button>
-      <button class="go" id="worldNew" type="button">Fundarlo y viajar</button>
-    </div>
-  </section>
   <section class="card" id="orderSheet" aria-label="Encargo nuevo">
     <div class="k px">CONSTRUIR</div>
     <h2 id="orderQ">¿Qué construimos?</h2>
@@ -177,6 +165,15 @@
     <p class="risk" data-lang="en" hidden>Open it with the pairing link: the bridge writes it when it starts. On the computer where it runs: <code>docker compose logs bridge | grep emparejar</code></p>
   </section>
   <div class="toast" id="toast" role="status"></div>
+
+  <main class="worlds-screen" id="worldsScreen" hidden>
+    <header class="wtop">
+      <div class="px wtitle">PROMPT &amp; CONQUER</div>
+      <h1>Tus mundos</h1>
+      <p class="risk">Cada mundo sigue trabajando mientras estás en otro.</p>
+    </header>
+    <div class="wlist" id="worldsList"></div>
+  </main>
 
   <main class="studio" id="studio" hidden>
     <header class="st-head">
