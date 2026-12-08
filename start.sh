@@ -44,7 +44,7 @@ set_bind() { set_env PAC_BIND "$1"; }
 touch squid/allowlist.active.txt
 signed_in() {
   docker compose run --rm -T --entrypoint node signin -e \
-    'try { console.log(Object.keys(require("/home/node/.local/share/opencode/auth.json")).join(" ")) } catch { console.log("") }' 2>/dev/null | tail -1
+    'try { console.log(Object.keys(require("/home/node/.local/share/opencode/auth.json")).join(" ")) } catch { console.log("") }' </dev/null 2>/dev/null | tail -1
 }
 rows() { grep -v '^#' providers.tsv | grep -v '^[[:space:]]*$'; }
 write_allowlist() {
@@ -60,14 +60,14 @@ write_allowlist() {
 # project to touch. (Turning tools or permissions off makes `opencode run`
 # hang.) If it doesn't answer, it is signed out, so it doesn't count.
 check() {
-  model=$(docker compose run --rm -T signin models "$1" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | tr -d '\r' | grep "^$1/" | head -1)
+  model=$(docker compose run --rm -T signin models "$1" </dev/null 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | tr -d '\r' | grep "^$1/" | head -1)
   if [ -z "$model" ]; then
     say "  ✗ $1: no tiene modelos." "  ✗ $1: no models."
     return 1
   fi
   say "  Probando ${model}…" "  Trying ${model}…"
   out=$(docker compose run --rm -T --entrypoint sh signin \
-    -c "cd /tmp && timeout 90 opencode run --print-logs --log-level INFO -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+    -c "cd /tmp && timeout 90 opencode run --print-logs --log-level INFO -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" </dev/null 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
   # OpenCode can print an error and still exit 0.
   if [ "$code" = 0 ] && printf '%s\n' "$out" | grep -q '^Error:'; then code=1; fi
@@ -85,7 +85,7 @@ check() {
   fi
   why=$(printf '%s\n' "$out" | grep -iE 'error' | grep -v 'level=INFO' | tail -1 | sed -E 's/.*error[.a-z]*=//' | cut -c1-200)
   say "  ✗ $1 no funciona: ${why:-$last}" "  ✗ $1 doesn't work: ${why:-$last}"
-  docker compose run --rm -T signin auth logout "$1" >/dev/null 2>&1 || true
+  docker compose run --rm -T signin auth logout "$1" </dev/null >/dev/null 2>&1 || true
   return 1
 }
 
@@ -99,10 +99,8 @@ sign_in() {
     say "" ""
     say "Proveedores con sesión: ${now:-ninguno}$extra_es" "Signed-in providers: ${now:-none}$extra_en"
     say "Elige uno para iniciar sesión (o volver a probarlo), o 0 para terminar:" "Pick one to sign in (or try it again), or 0 to finish:"
-    rows | while IFS="$(printf '\t')" read -r id method es_label en_label domains; do
-      n=$(( ${n:-0} + 1 ))
-      if [ -n "$es" ]; then printf '  %2d) %s\n' "$n" "$es_label"; else printf '  %2d) %s\n' "$n" "$en_label"; fi
-    done
+    # awk, not `read`: a tab-separated row with an empty column would shift the rest.
+    rows | awk -F '\t' -v col="$([ -n "$es" ] && echo 3 || echo 4)" '{ printf "  %2d) %s\n", NR, $col }'
     say "   g) Modelos gratis de OpenCode, sin cuenta (mira sus condiciones en opencode.ai)" "   f) OpenCode's free models, no account (see their terms at opencode.ai)"
     say "   0) Ya está" "   0) Done"
     printf '> '
