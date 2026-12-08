@@ -55,9 +55,10 @@ write_allowlist() {
   cat squid/.allowlist.new > squid/allowlist.active.txt
   rm -f squid/.allowlist.new
 }
-# Does the provider answer? A one-line question with every tool off, through
-# OpenCode itself (keys and subscriptions alike). If not, it is signed out, so
-# it doesn't count as signed in.
+# Does the provider answer? A one-line question through OpenCode itself (keys
+# and subscriptions alike), from an empty folder in the sign-in container: no
+# project to touch. (Turning tools or permissions off makes `opencode run`
+# hang.) If it doesn't answer, it is signed out, so it doesn't count.
 check() {
   model=$(docker compose run --rm -T signin models "$1" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | tr -d '\r' | grep "^$1/" | head -1)
   if [ -z "$model" ]; then
@@ -65,15 +66,15 @@ check() {
     return 1
   fi
   say "  Probando ${model}…" "  Trying ${model}…"
-  out=$(docker compose run --rm -T -e 'OPENCODE_CONFIG_CONTENT={"tools":{"*":false}}' --entrypoint sh signin \
-    -c "timeout 60 opencode run -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+  out=$(docker compose run --rm -T --entrypoint sh signin \
+    -c "cd /tmp && timeout 90 opencode run -m '$model' 'Responde solo: OK' 2>&1; echo \"exit=\$?\"" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   code=$(printf '%s\n' "$out" | sed -n 's/^exit=//p' | tail -1)
   if [ "$code" = 0 ]; then
     say "  ✓ $1 funciona." "  ✓ $1 works."
     return 0
   fi
   if [ "$code" = 124 ]; then
-    say "  ✗ $1 no contestó en un minuto." "  ✗ $1 didn't answer within a minute."
+    say "  ✗ $1 no contestó en minuto y medio." "  ✗ $1 didn't answer within a minute and a half."
   else
     why=$(printf '%s\n' "$out" | grep -i 'error' | head -1 | cut -c1-200)
     say "  ✗ $1 no funciona: ${why:-error}" "  ✗ $1 doesn't work: ${why:-error}"
@@ -86,11 +87,14 @@ sign_in() {
   docker compose stop opencode >/dev/null 2>&1 || true
   free=
   while :; do
+    now=$(signed_in)
+    extra_es=; extra_en=
+    if [ -n "$free" ]; then extra_es=" (y los gratis de OpenCode)"; extra_en=" (and OpenCode's free ones)"; fi
     say "" ""
-    say "¿Con qué proveedor de modelos va a trabajar el agente?" "Which model provider will the agent work with?"
-    n=0
+    say "Proveedores con sesión: ${now:-ninguno}$extra_es" "Signed-in providers: ${now:-none}$extra_en"
+    say "Elige uno para iniciar sesión (o volver a probarlo), o 0 para terminar:" "Pick one to sign in (or try it again), or 0 to finish:"
     rows | while IFS="$(printf '\t')" read -r id method es_label en_label domains; do
-      n=$((n + 1))
+      n=$(( ${n:-0} + 1 ))
       if [ -n "$es" ]; then printf '  %2d) %s\n' "$n" "$es_label"; else printf '  %2d) %s\n' "$n" "$en_label"; fi
     done
     say "   g) Modelos gratis de OpenCode, sin cuenta (mira sus condiciones en opencode.ai)" "   f) OpenCode's free models, no account (see their terms at opencode.ai)"
@@ -113,14 +117,7 @@ sign_in() {
             *) say "  No se inició la sesión." "  The sign-in didn't complete." ;;
           esac
         fi ;;
-      esac
-    now=$(signed_in)
-    extra_es=; extra_en=
-    if [ -n "$free" ]; then extra_es=" (y los gratis de OpenCode)"; extra_en=" (and OpenCode's free ones)"; fi
-    say "Con sesión: ${now:-ninguno}$extra_es" "Signed in: ${now:-none}$extra_en"
-    say "¿Otro proveedor, o volver a probar? [s/N]" "Another provider, or try again? [y/N]"
-    read -r more
-    case "$more" in [sSyY]*) ;; *) break ;; esac
+    esac
   done
   providers=$(signed_in)
   if [ -n "$free" ]; then providers="$providers opencode"; fi
