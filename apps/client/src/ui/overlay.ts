@@ -16,6 +16,7 @@ export function createOverlay(
   onMarker: (decisionId: string | null, incidentMessage?: string) => void,
   onModule: (moduleId: string) => void,
   onPort: (kind: PortKind) => void = () => {},
+  onShip: () => void = () => {},
 ) {
   const layout = world.layout;
   const els = new Map<string, HTMLElement>();
@@ -139,7 +140,14 @@ export function createOverlay(
       const spot = world.portTile(kind);
       at(tag, project(layout.abs(spot.x, spot.z, 1.9)), true);
     }
-    const ship = el('ship', div('tag px'));
+    // The ship's name opens the world's rules (the town hall's laws).
+    const ship = el('ship', () => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tag px pick';
+      b.addEventListener('click', onShip);
+      return b;
+    });
     text(ship, state.queue ? t('NAVE · {n} EN COLA', { n: state.queue }) : t('NAVE'));
     at(ship, project(world.shipLabelSpot()));
     const gate = el('way:pass', div('tag px fog'));

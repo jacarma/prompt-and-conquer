@@ -35,6 +35,12 @@ export interface Backend {
     /** Saves the model and language. An error message, or undefined. */
     save(s: { model?: string; lang?: 'es' | 'en'; drones?: number }): Promise<string | undefined>;
   };
+  /** The project's rules (AGENTS.md in the world's repo), if this backend has them. */
+  rules?: {
+    get(): Promise<RulesInfo | { error: string }>;
+    /** The form's choices, or the whole text. An error message, or undefined. */
+    save(body: { rules: Rules } | { text: string }): Promise<string | undefined>;
+  };
   /** The worlds, if this backend has them. */
   worlds?: {
     list(): Promise<WorldList | undefined>;
@@ -53,6 +59,10 @@ export const onThisMachine = (host = location.hostname): boolean => host === 'lo
 
 export interface ProviderInfo { id: string; name: string; connected: boolean; models: { id: string; name: string }[]; suggested?: string }
 export interface SettingsInfo { model?: string; lang?: 'es' | 'en'; drones?: number; providers: ProviderInfo[] }
+
+export interface Rules { arch: 'modulos' | 'capas' | 'libre'; langs: string[]; styles: string[]; tests: 'si' | 'no' | 'libre'; libs: string }
+/** The file, the choices kept in it (or the defaults), and whether the form wrote it (or there is none yet). */
+export interface RulesInfo { text: string; rules: Rules; form: boolean }
 
 export interface WorldInfo { id: string; name: string; seed: number; created: string }
 export interface WorldList { current: string; worlds: WorldInfo[] }
@@ -224,6 +234,29 @@ export function bridgeBackend(base: string, onStatus: (s: BridgeStatus) => void 
       async save(body) {
         try {
           const r = await fetch(new URL('settings', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+          if (r.status === 401) onStatus('unpaired');
+          if (r.ok) return undefined;
+          const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
+          return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+        } catch {
+          return t('No se pudo hablar con el bridge.');
+        }
+      },
+    },
+    rules: {
+      async get() {
+        try {
+          const r = await fetch(new URL('rules', base), { headers: authHeaders(), cache: 'no-store' });
+          if (r.status === 401) onStatus('unpaired');
+          const b = (await r.json().catch(() => null)) as RulesInfo | null;
+          return r.ok && b ? b : { error: t('No se pudieron leer las normas.') };
+        } catch {
+          return { error: t('No se pudo hablar con el bridge.') };
+        }
+      },
+      async save(body) {
+        try {
+          const r = await fetch(new URL('rules', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
           if (r.status === 401) onStatus('unpaired');
           if (r.ok) return undefined;
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;

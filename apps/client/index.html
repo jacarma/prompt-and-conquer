@@ -84,6 +84,49 @@
       <button class="go" id="setGo" type="button">Guardar</button>
     </div>
   </section>
+  <section class="card" id="rulesCard" aria-label="Normas">
+    <div class="dhead"><div class="k px">NORMAS</div><button class="icon" id="rulesClose" type="button" aria-label="Cerrar">✕</button></div>
+    <h2>Las normas de este mundo</h2>
+    <p class="risk">Los drones las siguen en todo el proyecto. Se guardan en el repo, en <code>AGENTS.md</code>.</p>
+    <div class="seg" role="group" aria-label="Cómo editarlas">
+      <button class="ghost" id="rulesSimpleTab" type="button" aria-pressed="true">Sencillo</button>
+      <button class="ghost" id="rulesTextTab" type="button" aria-pressed="false">Texto</button>
+    </div>
+    <div class="scroll" id="rulesSimple">
+      <p class="rh">Arquitectura</p>
+      <select class="txt" id="rulesArch">
+        <option value="modulos">Un módulo por funcionalidad</option>
+        <option value="capas">Por capas</option>
+        <option value="libre">Sin preferencia</option>
+      </select>
+      <p class="rh">Lenguaje</p>
+      <div class="chips" id="rulesLangs">
+        <label><input type="checkbox" value="typescript">TypeScript</label>
+        <label><input type="checkbox" value="javascript">JavaScript</label>
+        <label><input type="checkbox" value="python">Python</label>
+      </div>
+      <p class="rh">Linters y formato</p>
+      <div class="chips" id="rulesStyles">
+        <label><input type="checkbox" value="eslint">ESLint</label>
+        <label><input type="checkbox" value="prettier">Prettier</label>
+        <label><input type="checkbox" value="biome">Biome</label>
+        <label><input type="checkbox" value="ruff">Ruff</label>
+      </div>
+      <p class="rh">Tests</p>
+      <select class="txt" id="rulesTests">
+        <option value="libre">Sin preferencia</option>
+        <option value="si">Con cada cambio</option>
+        <option value="no">No hacen falta</option>
+      </select>
+      <p class="rh">Librerías</p>
+      <input class="txt" id="rulesLibs" maxlength="300" placeholder="Por ejemplo: Preact y Tailwind, sin jQuery" autocomplete="off">
+      <p class="risk" id="rulesMine"></p>
+    </div>
+    <textarea class="txt" id="rulesText" rows="12" maxlength="32768" spellcheck="false" hidden></textarea>
+    <div class="row">
+      <button class="go" id="rulesGo" type="button">Guardar</button>
+    </div>
+  </section>
   <section class="card" id="ghCard" aria-label="Puerto de GitHub">
     <div class="k px">PUERTO DE GITHUB</div>
     <h2>Copia este mundo en tu GitHub</h2>

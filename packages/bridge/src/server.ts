@@ -12,6 +12,8 @@ import type { ProviderInfo } from './harness.ts';
 import type { Lang } from './settings.ts';
 import { isDrones, isLang } from './settings.ts';
 import { tr } from './lang.ts';
+import type { Rules } from './rules.ts';
+import { MAX_TEXT, readRules } from './rules.ts';
 
 export interface ServerOptions {
   log: EventLog;
@@ -54,6 +56,14 @@ export interface ServerOptions {
     get: () => { model?: string; lang?: Lang; drones?: number };
     providers: () => Promise<ProviderInfo[]>;
     set: (s: { model?: string; lang?: Lang; drones?: number }) => void;
+  };
+  /**
+   * The project's rules (AGENTS.md in the world's repo): the form's choices
+   * or the whole text. Without it, `/rules` is 404.
+   */
+  rules?: {
+    get: () => Promise<{ text: string; rules: Rules; form: boolean }>;
+    save: (body: { rules: Rules } | { text: string }) => Promise<string | undefined>;
   };
   worlds?: {
     current: World;
@@ -129,7 +139,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
       return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter', '/github/open', '/github/close', '/settings'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/worlds/enter', '/github/open', '/github/close', '/settings', '/rules'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -138,6 +148,7 @@ export function createBridgeServer(opts: ServerOptions): Server {
     if (url.pathname === '/order' && opts.onOrder) return void order(req, res, opts.onOrder);
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
     if (url.pathname === '/settings' && opts.settings) return void settingsRoute(req, res, opts.settings);
+    if (url.pathname === '/rules' && opts.rules) return void rulesRoute(req, res, opts.rules);
     if (url.pathname.startsWith('/github/') && opts.github) return void githubRoute(req, res, url, opts.github);
     if (url.pathname.startsWith('/worlds') && opts.worlds) return void worldsRoute(req, res, url, opts.worlds);
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
@@ -214,6 +225,23 @@ async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonN
   }
   st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}), ...(isDrones(b.drones) ? { drones: b.drones } : {}) });
   return void json(200, st.get());
+}
+
+/**
+ * - `GET /rules` → `{ text, rules, form }`: the file, the choices in it (or the
+ *   defaults), and whether it has the form's block (or no file yet).
+ * - `POST /rules` `{ "rules": {…} }` (the form) or `{ "text": "…" }` (the whole file).
+ */
+async function rulesRoute(req: IncomingMessage, res: ServerResponse, r: NonNullable<ServerOptions['rules']>): Promise<void> {
+  const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+  if (req.method === 'GET') return void json(200, await r.get());
+  const body = await jsonBody(req, res);
+  if (body === undefined) return;
+  const b = (typeof body === 'object' && body !== null ? body : {}) as { rules?: unknown; text?: unknown };
+  if (typeof b.text === 'string' && b.text.length > MAX_TEXT) return void json(400, { message: tr('Demasiado largo.') });
+  if (typeof b.text !== 'string' && (typeof b.rules !== 'object' || b.rules === null)) return void res.writeHead(400).end();
+  const error = await r.save(typeof b.text === 'string' ? { text: b.text } : { rules: readRules(b.rules) });
+  return void json(error ? 503 : 200, error ? { message: error } : await r.get());
 }
 
 /**

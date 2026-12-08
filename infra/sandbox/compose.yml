@@ -15,8 +15,8 @@
 # cannot use it to reach anything else.
 #
 # The project is a bare git repo in a volume (`repo`): the agent pushes to it
-# from its clone (`workspace`), the bridge reads it, read-only, to know a
-# building is really built. No host folders, no Docker socket. See README.md.
+# from its clone (`workspace`), the bridge reads it to know a building is
+# really built (and commits the player's rules, AGENTS.md, to it). No host folders, no Docker socket. See README.md.
 
 name: pac-sandbox
 
@@ -154,7 +154,8 @@ services:
     volumes:
       # Event log, orders, sessions, pairing token, studio tuning.
       - bridge-data:/data
-      - repo:/repo:ro
+      # Read to know a building is built; written only for the player's rules (AGENTS.md, as «jugador»).
+      - repo:/repo
       - ctl:/ctl
     networks:
       # A fixed address: the proxy lets this one, and only this one, reach GitHub.

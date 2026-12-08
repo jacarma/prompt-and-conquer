@@ -73,6 +73,14 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .pcard .ask { flex-basis: 100%; font-size: 13px; color: #ffb48a; }
 .pcard.shut { border-color: #34362f; filter: grayscale(1); opacity: 0.75; }
 .pcard.shut .go { filter: none; }
+.seg { display: flex; gap: 6px; }
+.seg .ghost { flex: 1; }
+.seg .ghost[aria-pressed='true'] { border-color: var(--sel); background: #1f2c38; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips label { min-height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 2px solid #3a3d36; border-radius: 10px; font: 600 13px Inter, sans-serif; cursor: pointer; }
+.chips label:has(input:checked) { border-color: var(--sel); background: #1f2c38; }
+.chips input { accent-color: var(--sel); margin: 0; }
+#rulesText { font: 12px/1.45 ui-monospace, Menlo, monospace; }
 .textlink { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--sel); font: 13px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
 .card .scroll { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; touch-action: pan-y; }
 

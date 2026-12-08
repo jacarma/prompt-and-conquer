@@ -11,6 +11,7 @@ import { createModuleCard } from './ui/module.ts';
 import { createPortCard } from './ui/port.ts';
 import { createWorldsCard } from './ui/worlds.ts';
 import { createSettingsCard } from './ui/settings.ts';
+import { createRulesCard } from './ui/rules.ts';
 import { setLang, t, translatePage } from './i18n.ts';
 import { readTuning } from './scene/tuning.ts';
 
@@ -99,8 +100,9 @@ async function main() {
   };
   const overlay = createOverlay($('overlay'), world, store.get, (decisionId, incident) => {
     modCard.close();
+    rulesCard?.close();
     if (!card.open(decisionId) && incident) toast(incident);
-  }, openModule, (kind) => openPort(kind));
+  }, openModule, (kind) => openPort(kind), () => openRules());
   world.onPick = openModule;
 
   world.onProject = (project) => overlay.update(project);
@@ -134,6 +136,7 @@ async function main() {
   $('bQueue').addEventListener('click', () => {
     closeSheet();
     modCard.close();
+    rulesCard?.close();
     portCard.close();
     if (card.isOpen()) card.close();
     else if (!card.open()) toast(t('No hay decisiones pendientes.'));
@@ -141,6 +144,7 @@ async function main() {
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
     modCard.close();
+    rulesCard?.close();
     portCard.close();
     openSheet();
   });
@@ -163,6 +167,7 @@ async function main() {
     gear.addEventListener('click', () => {
       closeSheet();
       modCard.close();
+    rulesCard?.close();
       if (card.isOpen()) card.close();
       void setCard.open();
     });
@@ -176,6 +181,7 @@ async function main() {
     $('project').addEventListener('click', () => {
       closeSheet();
       modCard.close();
+    rulesCard?.close();
       if (card.isOpen()) card.close();
       portCard.close();
       void worldsCard.open();
@@ -188,16 +194,28 @@ async function main() {
   $('bExplore').addEventListener('click', () => {
     closeSheet();
     modCard.close();
+    rulesCard?.close();
     if (card.isOpen()) card.close();
     portCard.toggle();
   });
   const openPort = (kind: PortKind) => {
     closeSheet();
     modCard.close();
+    rulesCard?.close();
     if (card.isOpen()) card.close();
     portCard.open(kind);
   };
   world.onPickPort = openPort;
+  // Normas: the ship's name. The project's AGENTS.md, as choices or as text.
+  const rulesCard = backend.rules ? createRulesCard(backend.rules, toast) : undefined;
+  const openRules = () => {
+    if (!rulesCard) return;
+    closeSheet();
+    modCard.close();
+    if (card.isOpen()) card.close();
+    portCard.close();
+    void rulesCard.open();
+  };
 
   $('load').style.display = 'none';
   world.sync(store.get());

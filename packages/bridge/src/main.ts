@@ -18,7 +18,8 @@ import { watchPort } from './port.ts';
 import { WORLD_ID, addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import { gameEvent, isGameEvent } from '@pac/protocol';
 import type { Port, Remote } from '@pac/protocol';
-import { setBridgeLang, tr } from './lang.ts';
+import { bridgeLang, setBridgeLang, tr } from './lang.ts';
+import { DEFAULT_RULES, commitRules, ensureRepo, parseRules, readRulesFile, withRules } from './rules.ts';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -195,6 +196,20 @@ if (repoDir && repo) {
   });
 }
 
+// The project's rules (AGENTS.md, the player's). A brand-new world starts with the game's defaults.
+const rulesLock = { p: Promise.resolve() as Promise<unknown> };
+const saveRules = (text: string, message: string) => {
+  const p = rulesLock.p.then(() => commitRules(repoDir!, text, message));
+  rulesLock.p = p.catch(() => {});
+  return p;
+};
+if (repoDir) {
+  void ensureRepo(repoDir).then(() => readRulesFile(repoDir)).then((f) => {
+    if (!f.main) return saveRules(withRules('', DEFAULT_RULES, bridgeLang()), tr('Normas del proyecto, las de partida'));
+    return undefined;
+  }).catch((e: unknown) => console.error('[bridge] normas de partida', e));
+}
+
 // The port: the product's preview, rebuilt on every new commit (see packages/preview).
 const lastPort = log.since().filter((e) => isGameEvent(e) && e.name === 'game:port').at(-1) as { value: Port } | undefined;
 const preview = env['PAC_PREVIEW_URL']
@@ -240,6 +255,25 @@ const server = createBridgeServer({
     for (const c of calls) call(c);
     for (const a of local) applyLater(orders.answer(a));
   },
+  ...(repoDir ? { rules: {
+    get: async () => {
+      const f = await readRulesFile(repoDir).catch(() => ({ text: undefined }));
+      const kept = f.text === undefined ? undefined : parseRules(f.text);
+      return { text: f.text ?? '', rules: kept ?? DEFAULT_RULES, form: f.text === undefined || !!kept };
+    },
+    save: async (b) => {
+      try {
+        const now = (await readRulesFile(repoDir)).text ?? '';
+        const text = 'text' in b ? b.text : withRules(now, b.rules, bridgeLang());
+        const done = await saveRules(text, tr('Normas del proyecto, cambiadas desde el juego'));
+        if (done) publish([gameEvent('game:notice', { message: tr('Normas guardadas: los drones las siguen desde su próximo encargo.') })]);
+        return undefined;
+      } catch (e) {
+        console.error('[bridge] normas', e);
+        return tr('No se pudieron guardar las normas.');
+      }
+    },
+  } } : {}),
   ...(github ? { github: { open: github.open, close: github.close, seal } } : {}),
   ...(harness.providers ? { settings: {
     get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es', drones: drones() }),
