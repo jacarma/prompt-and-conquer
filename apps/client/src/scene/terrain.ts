@@ -63,7 +63,7 @@ function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: 
  * for rivers and the pass's path, and what grows. The ground itself (tops,
  * cliffs) is one mesh: landmesh.ts.
  */
-export function decorate(map: WorldMap): Placement[] {
+export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement[] {
   let seed = map.seed * 7919 + 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
@@ -74,15 +74,90 @@ export function decorate(map: WorldMap): Placement[] {
   const lv = (x: number, z: number) => levelAt(map, x, z);
   const cell = (x: number, z: number) => cellAt(map, x, z);
   // Bare earth (drawn apart, with soft edges: see earthPatches): nothing grows there.
-  const dirtAt = (x: number, z: number) => earthField(map, x, z) > 0;
+  const dirtAt = (x: number, z: number) => (opts.kit ? earthTile(x, z) : earthField(map, x, z) > 0);
+  // Bare earth as whole tiles (?land=kit): where the field says, on plain lowland, and only in patches
+  // the kit's path pieces can draw (no tile with grass on two opposite sides: those go back to grass).
+  const earth = new Uint8Array(map.w * map.d);
+  for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) earth[z * map.w + x] = earthy(map, x, z) && earthField(map, x, z) > 0 ? 1 : 0;
+  const earthTile = (x: number, z: number) => x >= 0 && z >= 0 && x < map.w && z < map.d && earth[z * map.w + x] === 1;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
+      if (!earthTile(x, z)) continue;
+      const g = SIDES.map(([dx, dz]) => !earthTile(x + dx, z + dz));
+      const n = g.filter(Boolean).length;
+      // Grass on two diagonals of an all-earth tile: no piece draws that either.
+      const diag = n === 0 ? [[1, 1], [1, -1], [-1, -1], [-1, 1]].filter(([cx, cz]) => !earthTile(x + cx!, z + cz!)).length : 0;
+      if (n >= 3 || (g[0] && g[2]) || (g[1] && g[3]) || diag >= 2) { earth[z * map.w + x] = 0; changed = true; }
+    }
+  }
+  /** The path piece for an earth tile, by its grass sides: all earth, one edge, or an outer corner. */
+  const earthPiece = (x: number, z: number): { name: ModelName; rot: number } => {
+    const g = SIDES.map(([dx, dz]) => !earthTile(x + dx, z + dz));
+    const i = g.indexOf(true);
+    if (i < 0) {
+      // All earth around, but grass on a diagonal: the inner corner (its grass is at (-x, +z) at rotation 0).
+      for (const [cx, cz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const) {
+        if (!earthTile(x + cx, z + cz)) return { name: 'nature/ground_pathCornerSmall', rot: Math.atan2(cx, cz) - Math.atan2(-1, 1) };
+      }
+      return { name: 'nature/ground_pathOpen', rot: 0 };
+    }
+    if (g.filter(Boolean).length === 1) {
+      // The edge's grass is at -z at rotation 0.
+      const [dx, dz] = SIDES[i]!;
+      return { name: 'nature/ground_pathSide', rot: Math.atan2(-dx, -dz) };
+    }
+    // Two neighbouring grass sides: the corner's grass is at -x and -z at rotation 0.
+    const j = g[(i + 1) % 4] ? i : 3;
+    const a = SIDES[j]!, b = SIDES[(j + 1) % 4]!;
+    return { name: 'nature/ground_pathCorner', rot: Math.atan2(a[0] + b[0], a[1] + b[1]) - Math.atan2(-1, -1) };
+  };
+
   for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
     const l = lv(x, z);
     const c = cell(x, z);
 
+    // The kit's own way (?land=kit, to compare). Its cliff pieces stand on the LOW tile, their flat back
+    // against the higher neighbour and their shaped face (rough, with the grass lip) towards this tile.
+    if (opts.kit) {
+      const hi = SIDES.map(([dx, dz]) => lv(x + dx, z + dz));
+      const top = Math.max(...hi, ...SIDES.map((a, i) => { const b = SIDES[(i + 1) % 4]!; return lv(x + a[0] + b[0], z + a[1] + b[1]); }));
+      // A piece that sits in the (-x, +z) corner at rotation 0, turned to the corner (cx, cz).
+      const corner = (cx: number, cz: number) => Math.atan2(cx, cz) - Math.atan2(-1, 1);
+      for (let k = l; k < top; k++) {
+        const y = k * STEP;
+        const walled = SIDES.map(() => false);
+        // A layer with another above it is a flat wall (as at the sample's beach); only the top layer
+        // is the bevelled one with the grass lip. Next to a river, always flat: it leaves the banks free.
+        const flat = (h: number) => h > k + 1 || c === Cell.River;
+        SIDES.forEach((a, i) => {
+          const b = SIDES[(i + 1) % 4]!;
+          const la = hi[i]!, lb = hi[(i + 1) % 4]!, ld = lv(x + a[0] + b[0], z + a[1] + b[1]);
+          const rot = corner(a[0] + b[0], a[1] + b[1]);
+          if (la > k && lb > k) {
+            put(flat(Math.min(la, lb)) ? 'nature/cliff_cornerInner_rock' : 'nature/cliff_halfCornerInner_rock', x, z, { y, rot, ...(flat(Math.min(la, lb)) ? { sy: STEP } : {}) });
+            walled[i] = walled[(i + 1) % 4] = true;
+          } else if (la <= k && lb <= k && ld > k) {
+            put(flat(ld) ? 'nature/cliff_corner_rock' : 'nature/cliff_halfCorner_rock', x, z, { y, rot, ...(flat(ld) ? { sy: STEP } : {}) });
+          }
+        });
+        SIDES.forEach((d, i) => {
+          const h = hi[i]!;
+          if (h <= k || walled[i]) return;
+          // The flat wall is a whole step tall in the kit: halved to one of ours.
+          put(flat(h) ? 'nature/cliff_rock' : 'nature/cliff_half_rock', x, z, { y, rot: Math.atan2(d[0], d[1]), ...(flat(h) ? { sy: STEP } : {}) });
+        });
+      }
+      if (l >= 1 && !(c === Cell.River || (c === Cell.Pass && x === map.pass.x))) {
+        const g = earthTile(x, z) ? earthPiece(x, z) : undefined;
+        put(g?.name ?? 'nature/ground_grass', x, z, { y: l * STEP, rot: g?.rot ?? 0 });
+      }
+    }
     if (l === 0) continue;
     // A tile with lower ground around it sits where the outline wanders (landmesh.ts): nothing stands there.
     let edge = false;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (lv(x + dx, z + dz) < l) edge = true;
+
 
     // The top: a river, the pass's path, or ground.
     const y = l * STEP;

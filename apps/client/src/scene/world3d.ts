@@ -224,14 +224,16 @@ export class World3D {
     this.scene.add(waterPlane(this.layout));
     const map = this.layout.map;
     // The land itself, then what stands on it (rivers and the pass's path are kit pieces: the land leaves them room).
-    this.scene.add(landMesh(map, {
+    // The ground from the Nature Kit's own tiles; ?land=mesh, the smooth mesh instead (to compare).
+    const kit = new URLSearchParams(location.search).get('land') !== 'mesh';
+    if (!kit) this.scene.add(landMesh(map, {
       step: STEP,
       floor: WATER_Y - 0.1,
       covered: (x, z) => cellAt(map, x, z) === Cell.River || (cellAt(map, x, z) === Cell.Pass && x === map.pass.x),
       at: (x, z, y) => this.layout.abs(x, z, y),
     }));
-    this.scene.add(buildChunks(models, decorate(this.layout.map), this.layout));
-    this.scene.add(earthPatches(this.layout.map, this.layout));
+    this.scene.add(buildChunks(models, decorate(this.layout.map, { kit }), this.layout));
+    if (!kit) this.scene.add(earthPatches(this.layout.map, this.layout));
     // The townhall ship, on the camp: where the agents' drones rest.
     const ship = makeShip();
     ship.obj.position.copy(this.layout.rel(0, 1.4, GROUND_Y));
