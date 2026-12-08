@@ -37,10 +37,38 @@ function moduleStack(m: Module): ModelName[] {
 const FLOOR_H = 0.5;
 /** The ports on the coast: what each one is made of, and how its state looks. */
 export type PortKind = 'preview' | 'github';
-const PORT_MODELS: Record<PortKind, [tower: string, ship: string]> = {
-  preview: ['pirate/tower-watch', 'watercraft/boat-sail-a'],
-  github: ['pirate/tower-watch', 'watercraft/ship-cargo-a'],
-};
+const PORT_SHIP: Record<PortKind, string> = { preview: 'watercraft/boat-sail-a', github: 'watercraft/ship-cargo-a' };
+/** The lighthouse's stripes: red for the preview, dark for GitHub. */
+const PORT_STRIPE: Record<PortKind, number> = { preview: 0xd2412f, github: 0x2f3437 };
+const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+const WOOD = mat(0x8a5a32), WHITE = mat(0xf1ede4), LAMP = mat(0xffe08a, { emissive: 0xffc23d, emissiveIntensity: 0.9 });
+
+/**
+ * A port, from simple shapes (no kit has one): a striped lighthouse on the
+ * shore and a wooden pier into the sea. Its base at y = 0, the shore at x = 0.
+ */
+function makePort(kind: PortKind): { obj: THREE.Group; top: number } {
+  const obj = new THREE.Group();
+  const stripe = mat(PORT_STRIPE[kind]);
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    obj.add(mesh);
+    return mesh;
+  };
+  // Lighthouse: a tapering tower in three bands, the lamp, a cone roof.
+  const bands = [[0.2, 0.17, WHITE], [0.17, 0.145, stripe], [0.145, 0.125, WHITE]] as const;
+  bands.forEach(([rb, rt, m], i) => add(new THREE.CylinderGeometry(rt, rb, 0.28, 12), m, 0, 0.14 + i * 0.28, 0));
+  add(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 12), stripe, 0, 0.86, 0);
+  add(new THREE.CylinderGeometry(0.1, 0.1, 0.14, 10), LAMP, 0, 0.95, 0);
+  add(new THREE.ConeGeometry(0.15, 0.16, 12), stripe, 0, 1.1, 0);
+  // Pier: planks out to sea on posts.
+  add(new THREE.BoxGeometry(1.8, 0.05, 0.36), WOOD, 1.25, -0.02, 0.25);
+  for (const x of [0.6, 1.2, 1.8]) for (const z of [0.1, 0.4]) add(new THREE.BoxGeometry(0.06, 0.25, 0.06), WOOD, x, -0.13, z);
+  return { obj, top: 1.18 };
+}
 /** A port's look: its ship docked, out at sea (working), listing (failed), absent, or the whole port closed. */
 export type PortLook = 'docked' | 'away' | 'listing' | 'empty' | 'closed';
 const WATER_Y = 0.06;
@@ -262,7 +290,7 @@ export class World3D {
     const cur = this.ports.get(kind);
     const sig = look ?? '';
     if (cur?.sig === sig) return;
-    const paths = PORT_MODELS[kind];
+    const paths = [PORT_SHIP[kind]];
     const pieces = look ? loadedPieces(paths) : undefined;
     if (look && !pieces) return this.load(paths);
     if (cur) {
@@ -274,28 +302,28 @@ export class World3D {
     const at = this.portTile(kind);
     const obj = new THREE.Group();
     obj.userData['port'] = kind;
-    const tower = fit(pieces.get(paths[0])!.clone(true), 1.1);
-    tower.position.copy(this.layout.abs(at.x, at.z, GROUND_Y));
-    obj.add(tower);
+    const port = makePort(kind);
+    port.obj.position.copy(this.layout.abs(at.x + 0.1, at.z, GROUND_Y));
+    obj.add(port.obj);
     if (look !== 'empty') {
-      const ship = fit(pieces.get(paths[1])!.clone(true), kind === 'github' ? 1.0 : 0.8);
-      ship.position.copy(this.layout.abs(at.x + (look === 'away' ? 3.5 : 1.2), at.z + 0.3, WATER_Y - 0.02));
+      const ship = fit(pieces.get(PORT_SHIP[kind])!.clone(true), kind === 'github' ? 1.0 : 0.8);
+      // Moored along the pier, or out at sea while the port works.
+      ship.position.copy(this.layout.abs(at.x + (look === 'away' ? 3.8 : 1.45), at.z + (look === 'away' ? 0.3 : 0.85), WATER_Y - 0.02));
       ship.rotation.y = look === 'away' ? -Math.PI / 2 : Math.PI / 2;
       if (look === 'listing') ship.rotation.z = 0.35;
       obj.add(ship);
     }
     if (look === 'closed') {
       obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = CLOSED; });
-      // A big red X over the tower, facing the camera.
-      const top = new THREE.Box3().setFromObject(tower).max.y;
+      // A big red X over the port, clear of the lighthouse, facing the camera.
       const x = new THREE.Group();
       for (const a of [Math.PI / 4, -Math.PI / 4]) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.05), CROSS);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.13, 0.05), CROSS);
         bar.rotation.z = a;
         x.add(bar);
       }
-      x.position.copy(this.layout.abs(at.x + 0.3, at.z, top + 0.2));
-      x.rotation.x = -(Math.PI / 2 - TILT) * 0.5;
+      x.position.copy(this.layout.abs(at.x + 0.7, at.z + 0.6, GROUND_Y + port.top + 0.55));
+      x.rotation.x = -TILT;
       obj.add(x);
     }
     this.scene.add(obj);
@@ -313,7 +341,7 @@ export class World3D {
     let d = this.drones.get(id);
     if (!working && !d) return;
     const at = this.portTile(kind);
-    const centre = this.layout.abs(at.x, at.z, GROUND_Y + 0.55);
+    const centre = this.layout.abs(at.x + 0.1, at.z, GROUND_Y + 0.6);
     if (!d) {
       const obj = this.models['enemy-ufo-a'].clone(true);
       obj.scale.setScalar(0.18);
