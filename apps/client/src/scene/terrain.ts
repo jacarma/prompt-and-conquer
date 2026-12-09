@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { ModelName, Models } from './models.ts';
 import { Cell, cellAt, fbm, levelAt } from './worldgen.ts';
 import type { WorldMap } from './worldgen.ts';
+import { heightAt } from './heightfield.ts';
+import type { HeightField } from './heightfield.ts';
 
 /** Height of one terrain step (a cliff piece is 1 tall: scaled to this). */
 export const STEP = 0.5;
@@ -32,7 +34,7 @@ export class Layout {
 
 /** `sy`: vertical scale on top of `s`. */
 /** `sy`, `sz`: extra scales along the piece's own height and depth (before turning it). */
-export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; sz?: number; debugColor?: number }
+export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; sz?: number }
 
 // The four sides, as offsets. Kenney's pieces face +z at rotation 0; a rotation
 // by θ turns +z into (sin θ, cos θ).
@@ -40,14 +42,12 @@ type Dir = readonly [number, number];
 const SIDES: readonly Dir[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
 /**
- * Ground pieces for paths and rivers, by the sides they open to at rotation 0
+ * Ground pieces for the path, by the sides they open to at rotation 0
  * (+z, +x, -z, -x as bits 1, 2, 4, 8). Read from the models' geometry.
  */
 const STRAIGHT = 1 | 4, BEND = 1 | 2, END = 1, SPLIT = 1 | 2 | 8, CROSS = 15;
-function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: number } | undefined {
-  const pieces: [number, ModelName][] = kind === 'river'
-    ? [[STRAIGHT, 'nature/ground_riverStraight'], [BEND, 'nature/ground_riverBend'], [END, 'nature/ground_riverEnd'], [SPLIT, 'nature/ground_riverSplit'], [CROSS, 'nature/ground_riverCross']]
-    : [[STRAIGHT, 'nature/ground_pathStraight'], [BEND, 'nature/ground_pathBend'], [END, 'nature/ground_pathEnd'], [SPLIT, 'nature/ground_pathCross'], [CROSS, 'nature/ground_pathCross']];
+function channel(open: number): { name: ModelName; rot: number } | undefined {
+  const pieces: [number, ModelName][] = [[STRAIGHT, 'nature/ground_pathStraight'], [BEND, 'nature/ground_pathBend'], [END, 'nature/ground_pathEnd'], [SPLIT, 'nature/ground_pathCross'], [CROSS, 'nature/ground_pathCross']];
   for (const [mask, name] of pieces) {
     let m = mask;
     for (let q = 0; q < 4; q++) {
@@ -60,151 +60,51 @@ function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: 
 }
 
 /**
- * What stands on each tile, deterministic per map: Kenney's Nature Kit pieces
- * for rivers and the pass's path, and what grows. The ground itself (tops,
- * cliffs) is one mesh: landmesh.ts.
+ * What stands on the land, deterministic per map: the path through the pass
+ * (Kenney's Nature Kit pieces) and what grows. The ground itself is one mesh
+ * (landmesh.ts); rivers are its own channels.
+ *
+ * Things stand where the height field (heightfield.ts) has a terrace under
+ * them, at its height: never in water or on a slope (the field's channels and
+ * slopes wander off the tile grid).
  */
-export function decorate(map: WorldMap, opts: { kit?: boolean; debug?: string } = {}): Placement[] {
+export function decorate(map: WorldMap, field: HeightField): Placement[] {
   let seed = map.seed * 7919 + 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const out: Placement[] = [];
-  const put = (name: ModelName, x: number, z: number, o: Partial<Omit<Placement, 'name' | 'x' | 'z'>> = {}) =>
-    (opts.debug === 'nowalls' && name.startsWith('nature/cliff_')) || (opts.debug === 'noground' && name.startsWith('nature/ground_')) ? 0 :
-    opts.debug === 'colors' && DEBUG_COLORS[name] !== undefined ? out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), debugColor: DEBUG_COLORS[name]! }) :
-    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.sz ? { sz: o.sz } : {}) });
+  const put = (name: ModelName, x: number, z: number, o: Partial<Omit<Placement, 'name' | 'x' | 'z'>> = {}) => {
+    let y = o.y ?? 0;
+    // The path lies on its own strip; everything else on a terrace, at its height.
+    if (!name.startsWith('nature/ground_path')) {
+      const h = heightAt(field, x, z);
+      if (h < 1 || h !== Math.round(h)) return;
+      y = h * STEP;
+    }
+    out.push({ name, x, z, y, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.sz ? { sz: o.sz } : {}) });
+  };
   const jitter = () => rnd() * 0.5 - 0.25;
   const lv = (x: number, z: number) => levelAt(map, x, z);
   const cell = (x: number, z: number) => cellAt(map, x, z);
   // Bare earth (drawn apart, with soft edges: see earthPatches): nothing grows there.
-  const dirtAt = (x: number, z: number) => (opts.kit ? earthTile(x, z) : earthField(map, x, z) > 0);
-  // Bare earth as whole tiles (?land=kit): where the field says, on plain lowland, and only in patches
-  // the kit's path pieces can draw (no tile with grass on two opposite sides: those go back to grass).
-  const earth = new Uint8Array(map.w * map.d);
-  for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) earth[z * map.w + x] = earthy(map, x, z) && earthField(map, x, z) > 0 ? 1 : 0;
-  const earthTile = (x: number, z: number) => x >= 0 && z >= 0 && x < map.w && z < map.d && earth[z * map.w + x] === 1;
-  for (let changed = true; changed;) {
-    changed = false;
-    for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
-      if (!earthTile(x, z)) continue;
-      const g = SIDES.map(([dx, dz]) => !earthTile(x + dx, z + dz));
-      const n = g.filter(Boolean).length;
-      // Grass on two diagonals of an all-earth tile: no piece draws that either.
-      const diag = n === 0 ? [[1, 1], [1, -1], [-1, -1], [-1, 1]].filter(([cx, cz]) => !earthTile(x + cx!, z + cz!)).length : 0;
-      if (n >= 3 || (g[0] && g[2]) || (g[1] && g[3]) || diag >= 2) { earth[z * map.w + x] = 0; changed = true; }
-    }
-  }
-  /** The path piece for an earth tile, by its grass sides: all earth, one edge, or an outer corner. */
-  const earthPiece = (x: number, z: number): { name: ModelName; rot: number } => {
-    const g = SIDES.map(([dx, dz]) => !earthTile(x + dx, z + dz));
-    const i = g.indexOf(true);
-    if (i < 0) {
-      // All earth around, but grass on a diagonal: the inner corner (its grass is at (-x, +z) at rotation 0).
-      for (const [cx, cz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const) {
-        if (!earthTile(x + cx, z + cz)) return { name: 'nature/ground_pathCornerSmall', rot: Math.atan2(cx, cz) - Math.atan2(-1, 1) };
-      }
-      return { name: 'nature/ground_pathOpen', rot: 0 };
-    }
-    if (g.filter(Boolean).length === 1) {
-      // The edge's grass is at -z at rotation 0.
-      const [dx, dz] = SIDES[i]!;
-      return { name: 'nature/ground_pathSide', rot: Math.atan2(-dx, -dz) };
-    }
-    // Two neighbouring grass sides: the corner's grass is at -x and -z at rotation 0.
-    const j = g[(i + 1) % 4] ? i : 3;
-    const a = SIDES[j]!, b = SIDES[(j + 1) % 4]!;
-    return { name: 'nature/ground_pathCorner', rot: Math.atan2(a[0] + b[0], a[1] + b[1]) - Math.atan2(-1, -1) };
-  };
-
-  /**
-   * Whether the wall on tile (x, z) facing `d` (towards higher ground) is straight rather than bevelled.
-   * A bevel needs room: a single step down, onto ground at least a tile deep, below a ledge at least a
-   * tile deep. Otherwise (a drop of more than one step, a terrace only a tile deep, or by a river,
-   * whose banks it would cover) every layer of it is straight.
-   */
-  const straightWall = (x: number, z: number, d: Dir) => {
-    const own = lv(x, z), next = lv(x + d[0], z + d[1]);
-    return next - own > 1 || cell(x, z) === Cell.River || lv(x + 2 * d[0], z + 2 * d[1]) > next || lv(x - d[0], z - d[1]) < own;
-  };
+  const dirtAt = (x: number, z: number) => earthField(map, x, z) > 0;
 
   for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
     const l = lv(x, z);
     const c = cell(x, z);
 
-    // The kit's own way (?land=kit, to compare). Its cliff pieces stand on the LOW tile, their flat back
-    // against the higher neighbour and their shaped face (rough, with the grass lip) towards this tile.
-    if (opts.kit) {
-      const hi = SIDES.map(([dx, dz]) => lv(x + dx, z + dz));
-      const top = Math.max(...hi, ...SIDES.map((a, i) => { const b = SIDES[(i + 1) % 4]!; return lv(x + a[0] + b[0], z + a[1] + b[1]); }));
-      // A piece that sits in the (-x, +z) corner at rotation 0, turned to the corner (cx, cz).
-      const corner = (cx: number, cz: number) => Math.atan2(cx, cz) - Math.atan2(-1, 1);
-      for (let k = l; k < top; k++) {
-        // Cliff pieces sit a hair low: their tops under the ground above (else their earth backs show along the
-        // edge as a thin brown line), their feet under the ground below.
-        const y = k * STEP - 0.006;
-        const walled = SIDES.map(() => false);
-        SIDES.forEach((a, i) => {
-          const b = SIDES[(i + 1) % 4]!;
-          const la = hi[i]!, lb = hi[(i + 1) % 4]!, ld = lv(x + a[0] + b[0], z + a[1] + b[1]);
-          const rot = corner(a[0] + b[0], a[1] + b[1]);
-          if (la > k && lb > k) {
-            // An inner corner joins this tile's own two walls: straight if either of them is.
-            const h = Math.min(la, lb);
-            const f = straightWall(x, z, a) || straightWall(x, z, b);
-            put(!f ? 'nature/cliff_halfCornerInner_rock' : k === h - 1 ? 'nature/cliff_cornerInnerTop_rock' : 'nature/cliff_cornerInner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
-            walled[i] = walled[(i + 1) % 4] = true;
-          } else if (la <= k && lb <= k && ld > k) {
-            // An outer corner joins the neighbours' walls (theirs face the diagonal): straight if either of them is.
-            const f = straightWall(x + a[0], z + a[1], b) || straightWall(x + b[0], z + b[1], a);
-            put(!f ? 'nature/cliff_halfCorner_rock' : k === ld - 1 ? 'nature/cliff_cornerTop_rock' : 'nature/cliff_corner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
-          }
-        });
-        SIDES.forEach((d, i) => {
-          const h = hi[i]!;
-          if (h <= k || walled[i]) return;
-          // Where the river is born: the water falls down the cliff behind it.
-          const source = c === Cell.River && !SIDES.some(([dx, dz]) => cell(x + dx, z + dz) === Cell.River && dz < 0) && d[1] < 0;
-          const f = straightWall(x, z, d);
-          // Straight walls are a whole step tall in the kit (halved to one of ours); the top layer has the grass edge.
-          const name = source ? 'nature/cliff_waterfall_rock' : !f ? 'nature/cliff_half_rock' : k === h - 1 ? 'nature/cliff_top_rock' : 'nature/cliff_rock';
-          put(name, x, z, { y, rot: Math.atan2(d[0], d[1]), ...(source || f ? { sy: STEP } : {}) });
-        });
-      }
-      if (l >= 1 && !(c === Cell.River || (c === Cell.Pass && x === map.pass.x))) {
-        const g = earthTile(x, z) ? earthPiece(x, z) : undefined;
-        // A touch bigger than a tile: neighbours overlap instead of leaving hairline cracks (each tile has its own
-        // transform, and rounding opens gaps along shared edges through which the walls or the sea show).
-        put(g?.name ?? 'nature/ground_grass', x, z, { y: l * STEP, rot: g?.rot ?? 0, s: 1.004 });
-        // Along each edge down to lower ground, a thin strip of grass over the joint with the cliff below:
-        // the kit's cliff tops end in a sliver of earth at the back, which shows from above as a brown line.
-        SIDES.forEach((d) => {
-          if (lv(x + d[0], z + d[1]) >= l) return;
-          put('nature/ground_grass', x + d[0] * 0.5, z + d[1] * 0.5, { y: l * STEP + 0.003, rot: Math.atan2(d[0], d[1]), sz: 0.16 });
-        });
-      }
-    }
     if (l === 0) continue;
-    // A tile with lower ground around it sits where the outline wanders (landmesh.ts): nothing stands there.
-    let edge = false;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (lv(x + dx, z + dz) < l) edge = true;
 
-
-    // The top: a river, the pass's path, or ground.
+    // The pass's path.
     const y = l * STEP;
-    if (c === Cell.River) {
-      let open = 0;
-      SIDES.forEach(([dx, dz], i) => { const o = cell(x + dx, z + dz); if (o === Cell.River || o === Cell.Sea || o === Cell.Lake) open |= 1 << i; });
-      const p = channel(open, 'river') ?? channel(STRAIGHT, 'river')!;
-      put(p.name, x, z, { y, rot: p.rot });
-    } else if (c === Cell.Pass && x === map.pass.x) {
+    if (c === Cell.Pass && x === map.pass.x) {
       let open = 0;
       SIDES.forEach(([dx, dz], i) => { if (dx === 0 && (cell(x, z + dz) === Cell.Pass || lv(x, z + dz) === 1)) open |= 1 << i; });
-      const p = channel(open, 'path') ?? channel(STRAIGHT, 'path')!;
+      const p = channel(open) ?? channel(STRAIGHT)!;
       put(p.name, x, z, { y, rot: p.rot });
     }
 
     // What grows there (the ground itself is landmesh.ts).
-    if (edge) continue;
     switch (c) {
       case Cell.Mountain: {
         const e = map.elevation[z * map.w + x] ?? 0;
@@ -245,14 +145,6 @@ export function decorate(map: WorldMap, opts: { kit?: boolean; debug?: string } 
   return out;
 }
 
-/** ?debug=colors: each kind of cliff piece in a colour of its own, to tell which one an artefact is. */
-const DEBUG_COLORS: Partial<Record<string, number>> = {
-  'nature/cliff_half_rock': 0xff0000, 'nature/cliff_halfCorner_rock': 0xff8800, 'nature/cliff_halfCornerInner_rock': 0xffff00,
-  'nature/cliff_top_rock': 0x0000ff, 'nature/cliff_cornerTop_rock': 0x00ffff, 'nature/cliff_cornerInnerTop_rock': 0xff00ff,
-  'nature/cliff_rock': 0x000000, 'nature/cliff_corner_rock': 0x888888, 'nature/cliff_cornerInner_rock': 0xffffff,
-  'nature/ground_grass': 0x00aa00,
-};
-
 // --- bare earth ------------------------------------------------------------
 
 /** Tiles bare earth can cover: flat lowland meadow or the camp, not next to a cliff. */
@@ -277,12 +169,14 @@ export function earthField(map: WorldMap, x: number, z: number): number {
  * squares over the field at the tiles' corners, cut where the field crosses
  * zero (so its outline curves, never in right angles).
  */
-export function earthPatches(map: WorldMap, layout: Layout): THREE.Mesh {
+export function earthPatches(map: WorldMap, layout: Layout, field: HeightField): THREE.Mesh {
   // The field at each tile corner; off-limits corners (touching a tile it can't cover) are negative.
   const W = map.w + 1, D = map.d + 1;
   const v = new Float32Array(W * D);
   for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
-    const ok = earthy(map, i - 1, j - 1) && earthy(map, i, j - 1) && earthy(map, i - 1, j) && earthy(map, i, j);
+    const ok = earthy(map, i - 1, j - 1) && earthy(map, i, j - 1) && earthy(map, i - 1, j) && earthy(map, i, j)
+      // and the land really is the lowlands there (its edges wander off the tiles).
+      && heightAt(field, i - 0.5, j - 0.5) === 1;
     v[j * W + i] = ok ? earthField(map, i - 0.5, j - 0.5) : -1;
   }
   const pos: number[] = [];
@@ -364,7 +258,7 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
     if (!chunk) { chunk = new Map(); chunks.set(key, chunk); }
     const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s * (p.sz ?? 1)));
     for (const part of ps) {
-      const material = p.debugColor !== undefined ? debugMaterial(p.debugColor) : part.material;
+      const material = part.material;
       const gk = `${material.uuid}|${attributeSignature(part.geometry)}`;
       let group = chunk.get(gk);
       if (!group) { group = { material, items: [] }; chunk.set(gk, group); }
@@ -392,9 +286,6 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   }
   return out;
 }
-
-const debugMats = new Map<number, THREE.Material>();
-const debugMaterial = (c: number) => { let m = debugMats.get(c); if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, metalness: 0 }); debugMats.set(c, m); } return m; };
 
 /** The kit's dirt (its paths and cliffs), for bare ground. */
 const DIRT = new THREE.Color().setRGB(0.886, 0.514, 0.341, THREE.SRGBColorSpace);

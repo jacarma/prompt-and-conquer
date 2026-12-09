@@ -9,6 +9,7 @@ import type { Tuning } from './tuning.ts';
 import { emptyTuning } from './tuning.ts';
 import { GROUND_Y, Layout, STEP, WATER_Y, buildChunks, decorate, earthPatches, waterPlane } from './terrain.ts';
 import { landMesh } from './landmesh.ts';
+import { heightField } from './heightfield.ts';
 import { Cell, cellAt, generateWorld } from './worldgen.ts';
 import type { WorldOpts } from './worldgen.ts';
 
@@ -152,6 +153,7 @@ interface Drone {
   home?: boolean;
 }
 const TAP_PX = 8; // a pointer that moved less than this is a tap, not a drag
+const LONG_PRESS_MS = 600;
 
 /**
  * The 3D map. Knows nothing about agents or protocols beyond WorldState:
@@ -166,6 +168,9 @@ export class World3D {
   readonly layout: Layout;
   /** Half the width of the map seen at the target, in world units: what pinching changes. */
   private zoom = 4.6;
+  /** The land mesh (a long press reports on it, in development). */
+  private land!: THREE.Mesh;
+  private probeMark?: THREE.LineLoop;
   /** From the target towards the camera (unit length; the distance follows the zoom). */
   private offset = new THREE.Vector3(Math.sin(YAW) * Math.cos(TILT), Math.sin(TILT), Math.cos(YAW) * Math.cos(TILT));
   private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
@@ -224,17 +229,12 @@ export class World3D {
 
     this.scene.add(waterPlane(this.layout));
     const map = this.layout.map;
-    // The land itself, then what stands on it (rivers and the pass's path are kit pieces: the land leaves them room).
-    // The ground from the Nature Kit's own tiles; ?land=mesh, the smooth mesh instead (to compare).
-    const kit = new URLSearchParams(location.search).get('land') !== 'mesh';
-    if (!kit) this.scene.add(landMesh(map, {
-      step: STEP,
-      floor: WATER_Y - 0.1,
-      covered: (x, z) => cellAt(map, x, z) === Cell.River || (cellAt(map, x, z) === Cell.Pass && x === map.pass.x),
-      at: (x, z, y) => this.layout.abs(x, z, y),
-    }));
-    this.scene.add(buildChunks(models, decorate(this.layout.map, { kit, debug: new URLSearchParams(location.search).get('debug') ?? '' }), this.layout));
-    if (!kit) this.scene.add(earthPatches(this.layout.map, this.layout));
+    // The land: one height field, meshed (landmesh.ts); on it the path through the pass, what grows and bare earth.
+    const field = heightField(map);
+    this.land = landMesh(field, { step: STEP, floor: WATER_Y - 0.1, at: (x, z, y) => this.layout.abs(x, z, y) });
+    this.scene.add(this.land);
+    this.scene.add(buildChunks(models, decorate(map, field), this.layout));
+    this.scene.add(earthPatches(map, this.layout, field));
     // The townhall ship, on the camp: where the agents' drones rest.
     const ship = makeShip();
     ship.obj.position.copy(this.layout.rel(0, 1.4, GROUND_Y));
@@ -633,11 +633,43 @@ export class World3D {
     else if (o) this.onPick(o.userData['moduleId'] as string);
   }
 
+  /**
+   * In development: what a long press on the land reports, to the dev server (POST /__terrain-report, see
+   * vite.config.ts): the triangle under the finger (its corners and colour) and the view, so the spot can
+   * be found again (?at=x,z&zoom=…). The triangle is outlined in red until the next report.
+   */
+  private reportTerrain(x: number, y: number): void {
+    const mesh = this.land;
+    this.raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), this.cam);
+    const hit = this.raycaster.intersectObject(mesh, false)[0];
+    if (hit?.faceIndex === undefined || hit.faceIndex === null) return;
+    const probe = (mesh.userData['probe'] as (face: number) => object)(hit.faceIndex);
+    const pos = mesh.geometry.getAttribute('position');
+    if (this.probeMark) { this.scene.remove(this.probeMark); this.probeMark.geometry.dispose(); }
+    const pts = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, hit.faceIndex! * 3 + k).add(new THREE.Vector3(0, 0.02, 0)));
+    this.probeMark = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xff2244, depthTest: false }));
+    this.probeMark.renderOrder = 10;
+    this.scene.add(this.probeMark);
+    this.wake();
+    const map = this.layout.map;
+    const view = { x: +(this.target.x + (map.w - 1) / 2).toFixed(2), z: +(this.target.z + (map.d - 1) / 2).toFixed(2), zoom: +this.zoom.toFixed(2) };
+    const report = { time: new Date().toISOString(), url: location.search, seed: map.seed, point: { x: +(hit.point.x + (map.w - 1) / 2).toFixed(3), z: +(hit.point.z + (map.d - 1) / 2).toFixed(3) }, view, ...probe };
+    const toast = document.createElement('div');
+    toast.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);background:#1d2b25;color:#f3ecd9;padding:8px 14px;border-radius:10px;font:14px system-ui;z-index:99;pointer-events:none';
+    toast.textContent = 'Enviando…';
+    document.body.append(toast);
+    fetch('/__terrain-report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report) })
+      .then((r) => { toast.textContent = r.ok ? 'Triángulo reportado ✓' : 'No se pudo reportar'; })
+      .catch(() => { toast.textContent = 'No se pudo reportar'; })
+      .finally(() => setTimeout(() => toast.remove(), 1800));
+  }
+
   private bindControls(): void {
     const cv = this.renderer.domElement;
     const ptrs = new Map<number, { x: number; y: number }>();
     let down: { x: number; y: number } | null = null;
     let pinch0 = 0, zoom0 = this.zoom;
+    let press: ReturnType<typeof setTimeout> | undefined, longPressed = false;
     const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
     const half = this.layout.half;
     cv.addEventListener('pointerdown', (e) => {
@@ -645,11 +677,15 @@ export class World3D {
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       down = ptrs.size === 1 ? { x: e.clientX, y: e.clientY } : null;
       if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a!.x - b!.x, a!.y - b!.y); zoom0 = this.zoom; }
+      // In development, a long, still press on the land reports the triangle under it.
+      clearTimeout(press);
+      if (down && import.meta.env.DEV) { const at = down; press = setTimeout(() => { longPressed = true; this.reportTerrain(at.x, at.y); }, LONG_PRESS_MS); }
       this.wake();
     });
     cv.addEventListener('pointermove', (e) => {
       const p = ptrs.get(e.pointerId);
       if (!p) return;
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= TAP_PX) clearTimeout(press);
       if (ptrs.size === 1) {
         // The ground under the finger follows it: sideways along the screen's right, and up the screen away from the camera.
         const k = (2 * this.zoom) / innerWidth;
@@ -665,14 +701,17 @@ export class World3D {
       this.resize();
       this.wake();
     });
-    const up = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
+    const up = (e: PointerEvent) => { clearTimeout(press); ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
     cv.addEventListener('pointerup', (e) => {
-      const tap = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_PX;
+      const tap = down && !longPressed && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_PX;
       down = null;
+      longPressed = false;
       up(e);
       if (tap) this.pick(e.clientX, e.clientY);
     });
     cv.addEventListener('pointercancel', up);
+    // A long press is ours (it reports the terrain), not the browser's menu.
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.zoom = clampZoom(this.zoom * (e.deltaY > 0 ? 1.1 : 0.9));

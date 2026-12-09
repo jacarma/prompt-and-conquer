@@ -7,3 +7,4 @@ dist/
 .env.*
 !.env.example
 infra/sandbox/squid/allowlist.active.txt
+.reports/

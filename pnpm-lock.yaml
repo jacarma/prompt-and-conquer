@@ -32,6 +32,9 @@ importers:
       '@pac/simulator':
         specifier: workspace:*
         version: link:../../packages/simulator
+      delatin:
+        specifier: ^0.2.0
+        version: 0.2.0
       three:
         specifier: ^0.170.0
         version: 0.170.0
@@ -386,6 +389,9 @@ packages:
   '@webgpu/types@0.1.74':
     resolution: {integrity: sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA==}
 
+  delatin@0.2.0:
+    resolution: {integrity: sha512-HvDx6I5Jju/mqFp58/qeSL1wx6rYxsLWpWVSCQvL1Ps8MhVlttwm+Ohl38dUSTN439uxag//vXJm09PqFz+/Og==}
+
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
     engines: {node: '>=18'}
@@ -683,6 +689,8 @@ snapshots:
   '@types/webxr@0.5.24': {}
 
   '@webgpu/types@0.1.74': {}
+
+  delatin@0.2.0: {}
 
   esbuild@0.28.2:
     optionalDependencies:

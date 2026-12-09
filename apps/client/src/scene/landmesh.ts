@@ -1,107 +1,128 @@
 import * as THREE from 'three';
-import { Cell, cellAt, fbm, levelAt } from './worldgen.ts';
-import type { WorldMap } from './worldgen.ts';
+import Delatin from 'delatin';
+import { PATH_DIP, SNAP } from './heightfield.ts';
+import type { HeightField } from './heightfield.ts';
 
 /**
- * The land as one mesh, in the colours of Kenney's Nature Kit: for every
- * height step, a grass top and earth walls down to the step below, with a
- * small grass lip over the edge.
- *
- * Outlines come from marching squares over the tiles' heights, nudged by a
- * little noise: they wander inside the tiles, so coasts and terraces are
- * never straight runs or right angles, and there are no seams between pieces.
+ * The land as one mesh: the height field (heightfield.ts) approximated by
+ * delatin (Garland–Heckbert) with as few triangles as MAX_ERROR allows,
+ * flat-shaded, one solid colour per triangle, in the Nature Kit's colours.
+ * Along the map's border a skirt of earth runs down below the water, so land
+ * that runs off the map ends in a cliff, not in a hole.
  */
 
 export interface LandOpts {
   /** Height of a step. */
   step: number;
-  /** Where the lowest walls end (below the water, out of sight). */
+  /** Where the lowest ground (and the skirt) ends: below the water. */
   floor: number;
-  /** Tiles whose top a kit piece draws (rivers, the pass's path): no top here. */
-  covered: (x: number, z: number) => boolean;
   /** Tile → world position. */
   at: (x: number, z: number, y: number) => THREE.Vector3;
 }
 
+/** Most a triangle may stray from the field, in steps. */
+const MAX_ERROR = 0.04;
+
 const srgb = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
-// The kit's own colours.
 const GRASS = srgb(0.173, 0.847, 0.722);
 const GRASS_HIGH = srgb(0.2, 0.8, 0.64);
 const DIRT = srgb(0.886, 0.514, 0.341);
-const DIRT_DARK = srgb(0.62, 0.33, 0.21);
+const SAND = srgb(0.93, 0.8, 0.6);
 
-const MAX_LEVEL = 4;
-/** How far outlines wander from the tile grid (in field units: ±0.5 is a whole tile's say). */
-const WOBBLE = 0.32;
-const LIP_OUT = 0.07, LIP_DOWN = 0.07;
+/** Steps → world height: whole steps from the lowlands up, the shore sloping down to the floor below the water. */
+// A hair under the path pieces that lie on the lowlands.
+const worldY = (h: number, o: LandOpts) => (h < 1 ? o.floor + h * (o.step - o.floor) : h * o.step) - 0.01;
 
-export function landMesh(map: WorldMap, o: LandOpts): THREE.Mesh {
-  const W = map.w + 1;
+/**
+ * One solid colour per triangle, from its corners' heights (no blending between corners, so nothing
+ * smears across the flats and every change of colour falls on a triangle edge, as in the flat shading):
+ * sand under the water; earth if it spans more than FLAT of a step (a slope) or lies between two terrace
+ * heights (a ledge partway up a slope); grass otherwise.
+ */
+// Between 0 (a terrace) and SNAP (the least a sample on a slope is off one): see heightfield.ts.
+const FLAT = SNAP / 2;
+function triangleColour(ha: number, hb: number, hc: number): THREE.Color {
+  const max = Math.max(ha, hb, hc), min = Math.min(ha, hb, hc);
+  if (max < 0.85) return SAND;
+  const dip = Math.fround(PATH_DIP);
+  if ((ha === dip || hb === dip || hc === dip) && max - min <= 0.2) return DIRT;
+  if (max - min > FLAT) return DIRT;
+  const mean = (ha + hb + hc) / 3;
+  if (Math.abs(mean - Math.round(mean)) > 0.05) return DIRT;
+  return Math.round(mean) >= 3 ? GRASS_HIGH : GRASS;
+}
+
+export function landMesh(f: HeightField, o: LandOpts): THREE.Mesh {
+  const tin = new Delatin(f.height, f.cols, f.rows);
+  tin.run(MAX_ERROR);
+  const { coords, triangles } = tin;
+  const count = triangles.length / 3;
+  const H = (k: number) => f.height[coords[2 * k + 1]! * f.cols + coords[2 * k]!]!;
+  const colours = Array.from({ length: count }, (_, i) => triangleColour(H(triangles[3 * i]!), H(triangles[3 * i + 1]!), H(triangles[3 * i + 2]!)));
+
+  // Triangles by their edges: for neighbours, and to find the border (an edge with one triangle).
+  const byEdge = new Map<number, number[]>();
+  const edgeKey = (p: number, q: number) => (p < q ? p * 1e7 + q : q * 1e7 + p);
+  for (let i = 0; i < count; i++) for (let e = 0; e < 3; e++) {
+    const key = edgeKey(triangles[3 * i + e]!, triangles[3 * i + (e + 1) % 3]!);
+    const list = byEdge.get(key);
+    if (list) list.push(i); else byEdge.set(key, [i]);
+  }
+
+  // No lone triangles: one whose three neighbours are all earth (or all grass) takes their colour.
+  // Any threshold leaves a few, at the edge of a slope, whose corners happen to lie close together.
+  const isGrass = (c: THREE.Color) => c === GRASS || c === GRASS_HIGH;
+  const flipped = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const own = colours[i]!;
+    if (own !== DIRT && !isGrass(own)) continue;
+    const nb: THREE.Color[] = [];
+    for (let e = 0; e < 3; e++) {
+      const other = byEdge.get(edgeKey(triangles[3 * i + e]!, triangles[3 * i + (e + 1) % 3]!))!.find((j) => j !== i);
+      if (other !== undefined) nb.push(colours[other]!);
+    }
+    if (nb.length < 3) continue;
+    if (isGrass(own) && nb.every((c) => c === DIRT)) { colours[i] = DIRT; flipped[i] = 1; }
+    else if (own === DIRT && nb.every(isGrass)) { colours[i] = nb[0]!; flipped[i] = 1; }
+  }
+
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   const push = (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b); };
-  const UP = new THREE.Vector3(0, 1, 0);
+  // For the long-press report (world3d.ts): each triangle's corners (tile x, z, height in steps).
+  const corners = new Float32Array(count * 9);
+  const vert = (k: number) => {
+    const x = coords[2 * k]! / f.res - 0.5, z = coords[2 * k + 1]! / f.res - 0.5, h = H(k);
+    return { p: o.at(x, z, worldY(h, o)), x, z, h };
+  };
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    let a = vert(triangles[3 * i]!), b = vert(triangles[3 * i + 1]!);
+    const c = vert(triangles[3 * i + 2]!);
+    n.crossVectors(e1.subVectors(b.p, a.p), e2.subVectors(c.p, a.p));
+    if (n.y < 0) { [a, b] = [b, a]; n.negate(); }
+    n.normalize();
+    [a, b, c].forEach((v, k) => corners.set([v.x, v.z, v.h], i * 9 + k * 3));
+    // Flat-shaded and flat-coloured (one normal, one colour per face).
+    for (const v of [a, b, c]) push(v.p, n, colours[i]!);
+  }
 
-  // Corners where a kit piece (river) meets the land: they must be land at the lowlands and nothing higher.
-  const nearCovered = (i: number, j: number) => o.covered(i - 1, j - 1) || o.covered(i, j - 1) || o.covered(i - 1, j) || o.covered(i, j);
-  const isRiverTile = (x: number, z: number) => cellAt(map, x, z) === Cell.River;
-  const nearRiver = (i: number, j: number) => isRiverTile(i - 1, j - 1) || isRiverTile(i, j - 1) || isRiverTile(i - 1, j) || isRiverTile(i, j);
-
-  for (let t = 1; t <= MAX_LEVEL; t++) {
-    // The field at each tile corner: > 0 inside this step's ground.
-    const v = new Float32Array(W * (map.d + 1));
-    for (let j = 0; j <= map.d; j++) for (let i = 0; i <= map.w; i++) {
-      let s = 0;
-      for (const [dx, dz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) s += levelAt(map, i + dx, j + dz) >= t ? 0.5 : -0.5;
-      s /= 4;
-      // A mixed corner wanders; one with all four tiles alike stays put.
-      if (Math.abs(s) < 0.5) s += fbm(i * 0.9, j * 0.9, map.seed + 61 + t * 7) * WOBBLE * 2;
-      if (nearCovered(i, j) || nearRiver(i, j)) s = t === 1 ? Math.max(s, 0.3) : Math.min(s, -0.3);
-      v[j * W + i] = s;
-    }
-    const y = t * o.step;
-    const bottom = t === 1 ? o.floor : (t - 1) * o.step;
-    const grass = t >= 3 ? GRASS_HIGH : GRASS;
-
-    for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
-      const cs: [number, number, number][] = [[x - 0.5, z - 0.5, v[z * W + x]!], [x + 0.5, z - 0.5, v[z * W + x + 1]!], [x + 0.5, z + 0.5, v[(z + 1) * W + x + 1]!], [x - 0.5, z + 0.5, v[(z + 1) * W + x]!]];
-      if (cs.every((c) => c[2] <= 0)) continue;
-      // The square's part inside (Sutherland–Hodgman against the field, cut where it crosses zero).
-      const poly: { p: [number, number]; cut: boolean }[] = [];
-      for (let k = 0; k < 4; k++) {
-        const a = cs[k]!, b = cs[(k + 1) % 4]!;
-        if (a[2] > 0) poly.push({ p: [a[0], a[1]], cut: false });
-        if ((a[2] > 0) !== (b[2] > 0)) {
-          const f = a[2] / (a[2] - b[2]);
-          poly.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], cut: true });
-        }
-      }
-      // Top (fan; the polygon goes around the square, so wound for an upward face when reversed).
-      if (!(t === 1 && o.covered(x, z))) {
-        for (let k = 1; k + 1 < poly.length; k++) {
-          for (const q of [poly[0]!, poly[k + 1]!, poly[k]!]) push(o.at(q.p[0], q.p[1], y), UP, grass);
-        }
-      }
-      // Walls: between two consecutive cut points runs the outline.
-      for (let k = 0; k < poly.length; k++) {
-        const a = poly[k]!, b = poly[(k + 1) % poly.length]!;
-        if (!a.cut || !b.cut || poly.length < 3) continue;
-        // Going a → b around the square (corners in the order (-,-) (+,-) (+,+) (-,+)), inside is at (-dz, dx): the wall faces (dz, -dx).
-        const dx = b.p[0] - a.p[0], dz = b.p[1] - a.p[1];
-        const len = Math.hypot(dx, dz);
-        if (len < 1e-4) continue;
-        const n = new THREE.Vector3(dz / len, 0, -dx / len);
-        const a0 = o.at(a.p[0], a.p[1], bottom), b0 = o.at(b.p[0], b.p[1], bottom);
-        const a1 = o.at(a.p[0], a.p[1], y), b1 = o.at(b.p[0], b.p[1], y);
-        push(a0, n, DIRT_DARK); push(b1, n, DIRT); push(b0, n, DIRT_DARK);
-        push(a0, n, DIRT_DARK); push(a1, n, DIRT); push(b1, n, DIRT);
-        // The grass lip: a little sloped band out over the wall.
-        const out = n.clone().multiplyScalar(LIP_OUT);
-        const a2 = a1.clone().add(out).setY(y - LIP_DOWN), b2 = b1.clone().add(out).setY(y - LIP_DOWN);
-        const ln = n.clone().add(new THREE.Vector3(0, 1, 0)).normalize();
-        push(a1, ln, grass); push(b1, ln, grass); push(b2, ln, grass);
-        push(a1, ln, grass); push(b2, ln, grass); push(a2, ln, grass);
-      }
-    }
+  // The skirt: down from every border edge to the floor, facing out of the map.
+  const maxI = f.cols - 1, maxJ = f.rows - 1;
+  for (const [key, tris] of byEdge) {
+    if (tris.length !== 1) continue;
+    const p = Math.floor(key / 1e7), q = key % 1e7;
+    const gi = coords[2 * p]!, gj = coords[2 * p + 1]!, hi = coords[2 * q]!, hj = coords[2 * q + 1]!;
+    const out = gi === 0 && hi === 0 ? [-1, 0] : gi === maxI && hi === maxI ? [1, 0] : gj === 0 && hj === 0 ? [0, -1] : gj === maxJ && hj === maxJ ? [0, 1] : undefined;
+    if (!out) continue;
+    const a = vert(p), b = vert(q);
+    if (a.h < 0.85 && b.h < 0.85) continue; // under the water: nobody sees it
+    const sn = new THREE.Vector3(out[0], 0, out[1]);
+    let a1 = a.p, b1 = b.p;
+    let a0 = o.at(a.x, a.z, o.floor), b0 = o.at(b.x, b.z, o.floor);
+    // Wound to face `sn`.
+    if (n.crossVectors(e1.subVectors(b1, a1), e2.subVectors(a0, a1)).dot(sn) < 0) { [a1, b1] = [b1, a1]; [a0, b0] = [b0, a0]; }
+    push(a1, sn, DIRT); push(b1, sn, DIRT); push(a0, sn, DIRT);
+    push(b1, sn, DIRT); push(b0, sn, DIRT); push(a0, sn, DIRT);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -111,5 +132,12 @@ export function landMesh(map: WorldMap, o: LandOpts): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  // face (a raycast's faceIndex; the skirt's are past `count`) → what the long-press report says about it.
+  mesh.userData['probe'] = (face: number) => face >= count ? { triangle: face, skirt: true } : {
+    triangle: face,
+    corners: [0, 1, 2].map((k) => ({ x: +corners[face * 9 + k * 3]!.toFixed(3), z: +corners[face * 9 + k * 3 + 1]!.toFixed(3), h: +corners[face * 9 + k * 3 + 2]!.toFixed(3) })),
+    colour: colours[face] === DIRT ? 'earth' : isGrass(colours[face]!) ? 'grass' : colours[face] === SAND ? 'sand' : 'other',
+    flipped: flipped[face] === 1,
+  };
   return mesh;
 }
