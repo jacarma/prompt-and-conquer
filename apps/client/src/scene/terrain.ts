@@ -113,6 +113,17 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
     return { name: 'nature/ground_pathCorner', rot: Math.atan2(a[0] + b[0], a[1] + b[1]) - Math.atan2(-1, -1) };
   };
 
+  /**
+   * Whether the wall on tile (x, z) facing `d` (towards higher ground) is straight rather than bevelled.
+   * A bevel needs room: a single step down, onto ground at least a tile deep, below a ledge at least a
+   * tile deep. Otherwise (a drop of more than one step, a terrace only a tile deep, or by a river,
+   * whose banks it would cover) every layer of it is straight.
+   */
+  const straightWall = (x: number, z: number, d: Dir) => {
+    const own = lv(x, z), next = lv(x + d[0], z + d[1]);
+    return next - own > 1 || cell(x, z) === Cell.River || lv(x + 2 * d[0], z + 2 * d[1]) > next || lv(x - d[0], z - d[1]) < own;
+  };
+
   for (let z = 0; z < map.d; z++) for (let x = 0; x < map.w; x++) {
     const l = lv(x, z);
     const c = cell(x, z);
@@ -127,33 +138,31 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
       for (let k = l; k < top; k++) {
         const y = k * STEP;
         const walled = SIDES.map(() => false);
-        // A layer with another above it is a flat wall (as at the sample's beach); only the top layer
-        // is the bevelled one with the grass lip. Next to a river, always flat: it leaves the banks free.
-        // And a terrace only one tile deep has straight walls, above and below: a bevel on a bevel can't hold.
-        const thin = (dx: number, dz: number) => lv(x + 2 * dx, z + 2 * dz) > lv(x + dx, z + dz) || lv(x - dx, z - dz) < l;
-        const flatSide = (h: number, d: Dir) => h > k + 1 || c === Cell.River || thin(d[0], d[1]);
-        const flat = (h: number, ...ds: Dir[]) => h > k + 1 || c === Cell.River || ds.some((d) => thin(d[0], d[1]));
         SIDES.forEach((a, i) => {
           const b = SIDES[(i + 1) % 4]!;
           const la = hi[i]!, lb = hi[(i + 1) % 4]!, ld = lv(x + a[0] + b[0], z + a[1] + b[1]);
           const rot = corner(a[0] + b[0], a[1] + b[1]);
           if (la > k && lb > k) {
-            const f = flat(Math.min(la, lb), a, b);
-            put(f ? 'nature/cliff_cornerInner_rock' : 'nature/cliff_halfCornerInner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
+            // An inner corner joins this tile's own two walls: straight if either of them is.
+            const h = Math.min(la, lb);
+            const f = straightWall(x, z, a) || straightWall(x, z, b);
+            put(!f ? 'nature/cliff_halfCornerInner_rock' : k === h - 1 ? 'nature/cliff_cornerInnerTop_rock' : 'nature/cliff_cornerInner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
             walled[i] = walled[(i + 1) % 4] = true;
           } else if (la <= k && lb <= k && ld > k) {
-            const f = flat(ld, [a[0] + b[0], a[1] + b[1]]);
-            put(f ? 'nature/cliff_corner_rock' : 'nature/cliff_halfCorner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
+            // An outer corner joins the neighbours' walls (theirs face the diagonal): straight if either of them is.
+            const f = straightWall(x + a[0], z + a[1], b) || straightWall(x + b[0], z + b[1], a);
+            put(!f ? 'nature/cliff_halfCorner_rock' : k === ld - 1 ? 'nature/cliff_cornerTop_rock' : 'nature/cliff_corner_rock', x, z, { y, rot, ...(f ? { sy: STEP } : {}) });
           }
         });
         SIDES.forEach((d, i) => {
           const h = hi[i]!;
           if (h <= k || walled[i]) return;
-          // The flat wall is a whole step tall in the kit: halved to one of ours.
           // Where the river is born: the water falls down the cliff behind it.
           const source = c === Cell.River && !SIDES.some(([dx, dz]) => cell(x + dx, z + dz) === Cell.River && dz < 0) && d[1] < 0;
-          const f = flatSide(h, d);
-          put(source ? 'nature/cliff_waterfall_rock' : f ? 'nature/cliff_rock' : 'nature/cliff_half_rock', x, z, { y, rot: Math.atan2(d[0], d[1]), ...(source || f ? { sy: STEP } : {}) });
+          const f = straightWall(x, z, d);
+          // Straight walls are a whole step tall in the kit (halved to one of ours); the top layer has the grass edge.
+          const name = source ? 'nature/cliff_waterfall_rock' : !f ? 'nature/cliff_half_rock' : k === h - 1 ? 'nature/cliff_top_rock' : 'nature/cliff_rock';
+          put(name, x, z, { y, rot: Math.atan2(d[0], d[1]), ...(source || f ? { sy: STEP } : {}) });
         });
       }
       if (l >= 1 && !(c === Cell.River || (c === Cell.Pass && x === map.pass.x))) {

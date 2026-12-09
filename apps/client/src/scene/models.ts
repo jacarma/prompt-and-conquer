@@ -11,7 +11,7 @@ export const MODEL_NAMES = [
   'tree_pineTallA', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'rock_tallA', 'rock_tallB', 'rock_tallD', 'rock_tallG',
   'tent_detailedOpen', 'campfire_logs', 'flower_yellowA', 'flower_redA', 'plant_bush', 'log_stack',
   // The land's details (Nature Kit): rivers, the pass's path, and what grows (the ground is landmesh.ts).
-  'nature/ground_grass', 'nature/cliff_half_rock', 'nature/cliff_halfCorner_rock', 'nature/cliff_halfCornerInner_rock', 'nature/cliff_rock', 'nature/cliff_corner_rock', 'nature/cliff_cornerInner_rock',
+  'nature/ground_grass', 'nature/cliff_half_rock', 'nature/cliff_halfCorner_rock', 'nature/cliff_halfCornerInner_rock', 'nature/cliff_rock', 'nature/cliff_corner_rock', 'nature/cliff_cornerInner_rock', 'nature/cliff_top_rock', 'nature/cliff_cornerTop_rock', 'nature/cliff_cornerInnerTop_rock',
   'nature/ground_pathOpen', 'nature/ground_pathSide', 'nature/ground_pathCorner', 'nature/ground_pathCornerSmall', 'nature/cliff_waterfall_rock',
   'nature/ground_riverStraight', 'nature/ground_riverBend', 'nature/ground_riverEnd', 'nature/ground_riverSplit', 'nature/ground_riverCross',
   'nature/ground_pathStraight', 'nature/ground_pathEnd', 'nature/ground_pathBend', 'nature/ground_pathCross',
