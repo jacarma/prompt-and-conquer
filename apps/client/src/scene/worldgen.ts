@@ -221,6 +221,30 @@ export function generateWorld(opts: WorldOpts = {}): WorldMap {
     level[i] = c === Cell.Sea || c === Cell.Lake ? 0 : c === Cell.Hill ? 2 : c === Cell.Mountain ? (high ? 4 : 3) : 1;
   }
 
+  // No saddles: where two diagonal tiles stand higher than the other two of their square, the low ones meet
+  // in a point that no cliff can draw (two inner corners touching). The lower of the two low tiles rises.
+  const L = (x: number, z: number) => (x < 0 || z < 0 || x >= w || z >= d ? 0 : level[z * w + x]!);
+  for (let changed = true, guard = 0; changed && guard < 20; guard++) {
+    changed = false;
+    for (let z = 0; z + 1 < d; z++) for (let x = 0; x + 1 < w; x++) {
+      const a = L(x, z), b = L(x + 1, z), c = L(x, z + 1), e = L(x + 1, z + 1);
+      for (const [p, q, lo1, lo2] of [[a, e, [x + 1, z], [x, z + 1]], [b, c, [x, z], [x + 1, z + 1]]] as const) {
+        const l1 = L(lo1[0], lo1[1]), l2 = L(lo2[0], lo2[1]);
+        if (Math.min(p, q) > Math.max(l1, l2)) {
+          // Raise the lower of the two (water stays water: a dry tile rises instead, or none).
+          const [tx, tz] = l1 <= l2 ? lo1 : lo2;
+          const [ox, oz] = l1 <= l2 ? lo2 : lo1;
+          const pick = L(tx, tz) === 0 && L(ox, oz) > 0 ? [ox, oz] : [tx, tz];
+          // The camp, the river and the pass stay at the lowlands (buildings, river pieces and the path assume it).
+          const kept = (x: number, z: number) => { const k = get(x, z); return k === Cell.Base || k === Cell.River || k === Cell.Pass; };
+          if (L(pick[0]!, pick[1]!) === 0 || kept(pick[0]!, pick[1]!)) continue;
+          level[pick[1]! * w + pick[0]!] = Math.min(p, q);
+          changed = true;
+        }
+      }
+    }
+  }
+
   return { w, d, seed, cells, elevation, level, base, pass, rangeEnd, harbor };
 }
 

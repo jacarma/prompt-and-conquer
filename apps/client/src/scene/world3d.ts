@@ -206,7 +206,8 @@ export class World3D {
     this.target = this.layout.rel(0, 1.5, 0);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
+    // ?debug=noshadow: to tell rendering artefacts from geometry.
+    this.renderer.shadowMap.enabled = new URLSearchParams(location.search).get('debug') !== 'noshadow';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     document.body.prepend(this.renderer.domElement);
@@ -232,7 +233,7 @@ export class World3D {
       covered: (x, z) => cellAt(map, x, z) === Cell.River || (cellAt(map, x, z) === Cell.Pass && x === map.pass.x),
       at: (x, z, y) => this.layout.abs(x, z, y),
     }));
-    this.scene.add(buildChunks(models, decorate(this.layout.map, { kit }), this.layout));
+    this.scene.add(buildChunks(models, decorate(this.layout.map, { kit, debug: new URLSearchParams(location.search).get('debug') ?? '' }), this.layout));
     if (!kit) this.scene.add(earthPatches(this.layout.map, this.layout));
     // The townhall ship, on the camp: where the agents' drones rest.
     const ship = makeShip();

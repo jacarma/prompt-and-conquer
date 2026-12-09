@@ -31,7 +31,8 @@ export class Layout {
 }
 
 /** `sy`: vertical scale on top of `s`. */
-export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number }
+/** `sy`, `sz`: extra scales along the piece's own height and depth (before turning it). */
+export interface Placement { name: ModelName; x: number; z: number; y: number; rot: number; s: number; sy?: number; sz?: number; debugColor?: number }
 
 // The four sides, as offsets. Kenney's pieces face +z at rotation 0; a rotation
 // by θ turns +z into (sin θ, cos θ).
@@ -63,13 +64,15 @@ function channel(open: number, kind: 'river' | 'path'): { name: ModelName; rot: 
  * for rivers and the pass's path, and what grows. The ground itself (tops,
  * cliffs) is one mesh: landmesh.ts.
  */
-export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement[] {
+export function decorate(map: WorldMap, opts: { kit?: boolean; debug?: string } = {}): Placement[] {
   let seed = map.seed * 7919 + 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const out: Placement[] = [];
   const put = (name: ModelName, x: number, z: number, o: Partial<Omit<Placement, 'name' | 'x' | 'z'>> = {}) =>
-    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}) });
+    (opts.debug === 'nowalls' && name.startsWith('nature/cliff_')) || (opts.debug === 'noground' && name.startsWith('nature/ground_')) ? 0 :
+    opts.debug === 'colors' && DEBUG_COLORS[name] !== undefined ? out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), debugColor: DEBUG_COLORS[name]! }) :
+    out.push({ name, x, z, y: o.y ?? 0, rot: o.rot ?? 0, s: o.s ?? 1, ...(o.sy ? { sy: o.sy } : {}), ...(o.sz ? { sz: o.sz } : {}) });
   const jitter = () => rnd() * 0.5 - 0.25;
   const lv = (x: number, z: number) => levelAt(map, x, z);
   const cell = (x: number, z: number) => cellAt(map, x, z);
@@ -136,7 +139,9 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
       // A piece that sits in the (-x, +z) corner at rotation 0, turned to the corner (cx, cz).
       const corner = (cx: number, cz: number) => Math.atan2(cx, cz) - Math.atan2(-1, 1);
       for (let k = l; k < top; k++) {
-        const y = k * STEP;
+        // Cliff pieces sit a hair low: their tops under the ground above (else their earth backs show along the
+        // edge as a thin brown line), their feet under the ground below.
+        const y = k * STEP - 0.006;
         const walled = SIDES.map(() => false);
         SIDES.forEach((a, i) => {
           const b = SIDES[(i + 1) % 4]!;
@@ -167,7 +172,15 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
       }
       if (l >= 1 && !(c === Cell.River || (c === Cell.Pass && x === map.pass.x))) {
         const g = earthTile(x, z) ? earthPiece(x, z) : undefined;
-        put(g?.name ?? 'nature/ground_grass', x, z, { y: l * STEP, rot: g?.rot ?? 0 });
+        // A touch bigger than a tile: neighbours overlap instead of leaving hairline cracks (each tile has its own
+        // transform, and rounding opens gaps along shared edges through which the walls or the sea show).
+        put(g?.name ?? 'nature/ground_grass', x, z, { y: l * STEP, rot: g?.rot ?? 0, s: 1.004 });
+        // Along each edge down to lower ground, a thin strip of grass over the joint with the cliff below:
+        // the kit's cliff tops end in a sliver of earth at the back, which shows from above as a brown line.
+        SIDES.forEach((d) => {
+          if (lv(x + d[0], z + d[1]) >= l) return;
+          put('nature/ground_grass', x + d[0] * 0.5, z + d[1] * 0.5, { y: l * STEP + 0.003, rot: Math.atan2(d[0], d[1]), sz: 0.16 });
+        });
       }
     }
     if (l === 0) continue;
@@ -231,6 +244,14 @@ export function decorate(map: WorldMap, opts: { kit?: boolean } = {}): Placement
   put('log_stack', b.x + 3, b.z + 3, { y: GROUND_Y, s: 0.5, rot: 1.2 });
   return out;
 }
+
+/** ?debug=colors: each kind of cliff piece in a colour of its own, to tell which one an artefact is. */
+const DEBUG_COLORS: Partial<Record<string, number>> = {
+  'nature/cliff_half_rock': 0xff0000, 'nature/cliff_halfCorner_rock': 0xff8800, 'nature/cliff_halfCornerInner_rock': 0xffff00,
+  'nature/cliff_top_rock': 0x0000ff, 'nature/cliff_cornerTop_rock': 0x00ffff, 'nature/cliff_cornerInnerTop_rock': 0xff00ff,
+  'nature/cliff_rock': 0x000000, 'nature/cliff_corner_rock': 0x888888, 'nature/cliff_cornerInner_rock': 0xffffff,
+  'nature/ground_grass': 0x00aa00,
+};
 
 // --- bare earth ------------------------------------------------------------
 
@@ -341,9 +362,9 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
     const key = `${Math.floor(p.x / CHUNK)},${Math.floor(p.z / CHUNK)}`;
     let chunk = chunks.get(key);
     if (!chunk) { chunk = new Map(); chunks.set(key, chunk); }
-    const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s));
+    const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s * (p.sz ?? 1)));
     for (const part of ps) {
-      const material = part.material;
+      const material = p.debugColor !== undefined ? debugMaterial(p.debugColor) : part.material;
       const gk = `${material.uuid}|${attributeSignature(part.geometry)}`;
       let group = chunk.get(gk);
       if (!group) { group = { material, items: [] }; chunk.set(gk, group); }
@@ -371,6 +392,9 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
   }
   return out;
 }
+
+const debugMats = new Map<number, THREE.Material>();
+const debugMaterial = (c: number) => { let m = debugMats.get(c); if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, metalness: 0 }); debugMats.set(c, m); } return m; };
 
 /** The kit's dirt (its paths and cliffs), for bare ground. */
 const DIRT = new THREE.Color().setRGB(0.886, 0.514, 0.341, THREE.SRGBColorSpace);
