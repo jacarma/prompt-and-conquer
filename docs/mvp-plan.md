@@ -1,6 +1,6 @@
 # Plan: MVP1, para que otros lo prueben
 
-Estado a 8 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
+Estado a 9 de diciembre de 2026. Sustituye a las decisiones de `sandbox-plan.md` donde choquen (OpenClaw, Forgejo, acceso por la LAN).
 
 ## Progreso
 
@@ -23,8 +23,12 @@ Estado a 8 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-
 - **Encargos en varias obras, hecho (sin probar con encargos de verdad).** El agente recibe la lista de edificios y puede partir su plan en «PARTES:», cada una en un edificio nuevo o existente; el juego las convierte en obras propias, ya acordadas, cada una con su dron (o en la cola). Los subagentes de un agente salen como drones ayudantes en su edificio. Cada clon firma sus commits como su dron, y una obra solo está construida con commits nuevos de su dron.
 - **Normas del mundo, hecho.** El `AGENTS.md` de la raíz del repo es del jugador (OpenCode lo lee solo); las normas del juego siguen aparte (`/etc/pac/AGENTS.md`). Se edita tocando la nave: «Sencillo» (arquitectura, lenguaje, linters, tests, librerías, escrito como un bloque entre marcadores que guarda las elecciones) o «Texto» (el fichero entero; lo de fuera del bloque no se toca). Cada cambio es un commit de «jugador» en `main` (el bridge escribe en el repo solo para esto). Un mundo nuevo empieza con las de partida: un módulo por funcionalidad, el escaparate, reorganizar solo lo que se toca y sale barato. El escaparate (la entrada: `index.html`, arranque, estilos globales) está en las normas del juego.
 - **Mundos en paralelo, hecho (sin probar con encargos de verdad).** Todos los mundos funcionan a la vez: un solo bridge con un `runtime` por mundo (su agente, encargos, cola, puerto de GitHub) y un solo OpenCode para todos (una instancia por carpeta; cada mundo solo atiende los eventos de sus carpetas). Las rutas de cada mundo van bajo `/w/<id>/`. Un mundo se despierta al mirarlo o si tiene encargos sin terminar, y se duerme tras 10 minutos sin nadie mirando y sin nada en marcha (OpenCode suelta sus carpetas con `/instance/dispose`). Límite de drones por mundo. El juego abre en la pantalla de mundos (una tarjeta por mundo con edificios, obras en marcha, decisiones y última actividad, y una para fundar uno nuevo); el nombre del mundo, arriba, vuelve a ella. Un solo puerto de vista previa: sigue al último mundo que se mira (y solo cuenta lo que diga de los commits de ese mundo).
-- **Cámara en perspectiva** (campo de visión de 30°) en lugar de ortográfica.
-- **Pendiente:** el mapa edificio ↔ ficheros (de los commits de cada dron; el escaparate como edificio propio; la lista con sus ficheros al planear las partes), cámara y vídeo (con la pantalla delante), el hito 4 (CI, con un repo de GitHub de verdad) y lo que salga de las preguntas abiertas.
+- **Cámara en perspectiva, hecho:** campo de visión de 22°, inclinada 40° y girada 45°, como el Starter Kit de Kenney.
+- **Terreno, hecho (se para aquí).** Mapa más pequeño (48×64, un cuarto del de antes). Las alturas de las casillas pasan a un campo continuo (`heightfield.ts`: núcleo plano, rampas rectas, ríos como cauces) que `delatin` convierte en una sola malla de triángulos de color liso (`landmesh.ts`), con una pared de tierra en el borde. Árboles y rocas del Nature Kit de Kenney (CC0) solo sobre terrazas. El río nace al pie de la cordillera. En `pnpm dev`, una pulsación larga reporta el triángulo a `apps/client/.reports/terrain.jsonl`. Muestras sin móvil: `scripts/shot.sh` (Chrome sin pantalla). Pendiente menor, fuera de MVP1: arena en la costa.
+- **Pendiente para MVP1:**
+  - **Por hacer:** el mapa edificio ↔ ficheros (de los commits de cada dron; el escaparate como edificio propio; la lista con sus ficheros al planear las partes); el hito 4 (CI en verde, con un repo de GitHub de verdad); la llegada del barco fundador a un mundo nuevo (hito 7); acabado de cámara y vídeo (hito 9, con la pantalla delante).
+  - **Hecho pero sin probar de verdad:** varios drones, encargos en varias obras y mundos en paralelo (solo con el OpenCode falso: basta una sesión real con 2 drones en 2 mundos); el puerto de GitHub (repo vacío y token del jugador); las suscripciones; instalar en una máquina limpia con `INSTALL.md` y `./start.sh` (solo se ha probado en el Mac de desarrollo).
+  - **Antes de que lo pruebe otro:** volver a escanear el QR en el móvil (clave de cifrado). `PAC_BIND` ya es `127.0.0.1` por defecto; solo el `.env` local lo abre a la Wi-Fi.
   - Lección: un «sigue» sin contexto a un agente en una sesión nueva lo pone a hacer cosas por su cuenta (empezó a pulir el Tetris sin que nadie se lo pidiera; se paró antes de subir nada). Reintentar manda ahora el mensaje original del encargo.
 
 ## Preguntas abiertas (para hablar)
@@ -32,8 +36,6 @@ Estado a 8 de diciembre de 2026 (noche). Sustituye a las decisiones de `sandbox-
 - **El puerto en el mapa, sin ver:** torre de vigía en la casilla de la costa y un velero (en el muelle con la versión lista, mar adentro mientras se construye, escorado si falla). Tamaños y posiciones a ojo; si la casilla de la costa es colina o bosque, la torre puede quedar hundida o tapada.
 - **Pases del puerto:** cerrar y volver a abrir el puerto no invalida las cookies de los móviles que ya entraron (se derivan del token de emparejamiento). ¿Bien así, o cerrar debe echar a todos?
 
-- **Mundos sin pantalla de inicio (resuelto: el juego abre en la pantalla de mundos):** al abrir, el juego entra en el mundo actual; los mundos están tras el nombre del proyecto, arriba («Continuar» es no hacer nada). ¿Basta, o quieres una pantalla de inicio con «Continuar / Nuevo mundo»?
-- **Cambiar de mundo con un encargo a medias:** el agente se para; al volver a ese mundo, el encargo sale como «no llegó» (reintentar o descartar). ¿Avisar antes de viajar si hay obras en marcha?
 - **Lo que sigue en español aunque elijas inglés:** el estudio de edificios (herramienta nuestra), la demo del simulador, lo que ya está en la historia de un mundo (se escribió en su idioma) y las instrucciones del agente (`AGENTS.md`). ¿Traducimos algo de esto?
 - **Suscripciones sin probar:** ChatGPT, Copilot, OpenCode Go y los planes de GLM, Kimi, Qwen y MiniMax entran por `./start.sh --provider`, pero no he podido iniciar sesión con ninguna (son tuyas). Los dominios de renovación de `providers.tsv` son los que conozco: si una falla al renovar, `./scripts/blocked.sh` dirá cuál falta.
 - **Puerto de GitHub sin probar de verdad:** necesito que crees un repo vacío y un token (yo no los manejo). Probado contra repos locales y la API con un token falso.
@@ -87,10 +89,10 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
   - nombre: «Explorar» o «Abrir el puerto», no «Abrir al mundo», hasta que haya destinos públicos.
 
 ### Producto
-- **Mundos:** al entrar, «Continuar» (el mundo de siempre) o «Nuevo mundo» (un repo local nuevo). **Uno activo a la vez**: cada mundo tiene su repo, el clon del agente, su historia de eventos y sus encargos; cambiar de mundo reinicia el agente apuntando al otro. Animación de llegada: el barco fundador atraca y se convierte en el puerto.
+- **Mundos:** el juego abre en la pantalla de mundos (una tarjeta por mundo y una para fundar otro). **Todos funcionan a la vez**: cada mundo tiene su repo, sus clones, su historia de eventos, sus encargos y su límite de drones; mirar otro mundo no para el anterior. Una sola vista previa, la del mundo que se mira. Animación de llegada: el barco fundador atraca y se convierte en el puerto.
 - **Idiomas:** inglés y español, a elegir en la configuración.
 - **Instalación:** `git clone` + `docker compose up` + pantalla de configuración. Docker obligatorio. Probado en macOS y Linux; Windows solo con WSL, sin prometerlo.
-- **Cámara:** arreglar el aspecto plano. Naturaleza, más adelante.
+- **Cámara y aspecto:** perspectiva y terreno con el estilo del Nature Kit de Kenney (hecho).
 - **Nombre:** Prompt & Conquer. **Licencia:** MIT (los modelos de Kenney son CC0).
 
 ## Hitos, en orden
@@ -102,7 +104,7 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 4. **CI en verde como condición de terminado**, con el log de vuelta al dron: solo con el puerto de GitHub abierto; si no da tiempo, más adelante.
 5. **El puerto:** contenedor de vista previa, supervisor, «Visitar», barcos.
 6. **Acceso:** emparejamiento por QR (Wi-Fi), con su aviso; la clave pública del bridge en el QR.
-7. **Configuración y mundos:** pantalla de configuración (clave y proveedor, acceso), «Continuar» o «Nuevo mundo», llegada del barco, inglés.
+7. **Configuración y mundos:** pantalla de configuración (clave y proveedor, acceso), pantalla de mundos, llegada del barco, inglés.
 8. **Arquitecto:** misma clave con JSON limitado, andamio inmediato, clasificador opcional.
 9. **Acabado:** cámara, README de instalación, `LICENSE` (MIT), vídeo de demostración.
 
@@ -122,4 +124,5 @@ Que alguien que no somos nosotros pruebe en su máquina, con su propia clave, la
 - **Operación:** salud e incidentes en el mapa, soporte (visitantes con peticiones; las respuestas siempre las aprueba el jugador), ventas (Stripe, el dinero nunca lo toca el agente), costes como mantenimiento de la ciudad.
 - **Jugar fuera de casa, con Tailscale:** HTTPS con certificado real (`ts.net`), y con él notificaciones push («el agente te pregunta algo» con el móvil bloqueado) y el juego instalable como app. Para que sea fácil: el contenedor arranca sin *auth key*, el bridge lee el enlace de inicio de sesión por el socket local de Tailscale y el juego lo muestra como un botón «Conectar con Tailscale». Al jugador le quedan tres pasos: pulsar «Conectar» en el ordenador, instalar la app en el móvil con la misma cuenta, y escanear el QR. Comprobar antes que el enlace sale así desde el contenedor.
 - **Decisiones de otros mundos, dentro de un mundo:** sin avisos emergentes; un punto pequeño delante del nombre del mundo (arriba) cuando otro mundo tiene preguntas pendientes, y al tocarlo, la pantalla de mundos.
-- **Otros harnesses** (Claude Code, Codex), naturaleza, Windows.
+- **Otros harnesses** (Claude Code, Codex), Windows.
+- **Terreno:** arena en la costa y más detalle; el trabajo de MVP1 se para en la malla de `delatin`.
