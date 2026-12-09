@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { initialWorld, reduce } from '@pac/protocol';
 import type { WorldState } from '@pac/protocol';
 import { EventLog } from './log.ts';
+import { migrateWorld } from './migrate.ts';
 import { createBridgeServer } from './server.ts';
 import type { WorldSummary } from './server.ts';
 import { closeStaleRuns } from './translate.ts';
@@ -92,6 +93,7 @@ const entries = new Map<string, Entry>();
 function entry(w: World): Entry {
   let e = entries.get(w.id);
   if (e) return e;
+  if (migrateWorld(worldDir(dataDir, w.id))) console.log(`[pac] ${w.id}: edificios con los ids nuevos (copia en *.v1)`);
   const log = new EventLog(join(worldDir(dataDir, w.id), 'events.jsonl'));
   for (const x of closeStaleRuns(log.since(), String(Date.now()))) log.append(x);
   let state = initialWorld();

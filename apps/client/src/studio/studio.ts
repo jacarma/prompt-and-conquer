@@ -42,13 +42,13 @@ export async function startStudio(root: HTMLElement): Promise<void> {
 
   const pick = <T extends string>(v: string | null, ok: Record<string, unknown>, d: T): T => (v && Object.hasOwn(ok, v) ? (v as T) : d);
   const design: Design = {
-    base: pick<BaseId>(params.get('base'), BASES, 'tienda'),
-    emblem: pick<EmblemId>(params.get('emblem'), EMBLEMS, 'tomate'),
-    facade: pick<FacadeId>(params.get('facade'), FACADES, 'reloj'),
+    base: pick<BaseId>(params.get('base'), BASES, 'shop'),
+    emblem: pick<EmblemId>(params.get('emblem'), EMBLEMS, 'tomato'),
+    facade: pick<FacadeId>(params.get('facade'), FACADES, 'clock'),
     size: (Math.min(4, Math.max(1, Number(params.get('size')) || 2)) as Design['size']),
   };
   let variant = Number(params.get('v')) || 0;
-  let street = false;
+  let street = params.get('street') === '1';
   let target: Target = 'emblem';
 
   // --- Scene: the map's light and camera, one tile, render on demand.

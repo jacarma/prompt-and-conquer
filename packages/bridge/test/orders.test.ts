@@ -107,7 +107,7 @@ test('an order: the site at once, the plan starts the building, done only with a
     summary: 'index.html con la lista; ábrelo en el navegador.',
     changes: [{ id: 'c1', message: 'Añadir la lista' }],
     url: 'http://localhost:3000/agente/proyecto/compare/c0...c1',
-    design: { base: 'tienda', emblem: 'nada', facade: 'nada', size: 2 },
+    design: { base: 'shop', emblem: 'none', facade: 'none', size: 2 },
   });
   assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
   assert.equal(h.world.agents[S]?.activity, 'En el campamento');
@@ -167,7 +167,7 @@ test('the architect designs the building when it starts; it grows with the lines
   const h = harness();
   h.order('Un temporizador pomodoro en una página web');
   await h.turn('PLAN: Pomodoro\n- 25/5 con descansos');
-  assert.deepEqual(h.world.modules['obra-1']?.report?.design, { base: 'tienda', emblem: 'tomate', facade: 'reloj', size: 1 });
+  assert.deepEqual(h.world.modules['obra-1']?.report?.design, { base: 'shop', emblem: 'tomato', facade: 'clock', size: 1 });
   h.head = 'c1';
   await h.turn('CONSTRUIDO: hecho');
   assert.equal(h.world.modules['obra-1']?.report?.design?.size, 2, '320 lines: a size-2 building');
@@ -175,7 +175,7 @@ test('the architect designs the building when it starts; it grows with the lines
 
   h.order('Que tenga estadísticas semanales', 'obra-1');
   await h.turn('PLAN: Estadísticas\n- Gráfica semanal');
-  assert.equal(h.world.modules['obra-1']?.report?.design?.base, 'tienda', 'same building, same body');
+  assert.equal(h.world.modules['obra-1']?.report?.design?.base, 'shop', 'same building, same body');
   h.head = 'c2';
   await h.turn('CONSTRUIDO: con estadísticas');
   assert.equal(h.world.modules['obra-1']?.report?.design?.size, 3, '640 lines in all: it grew');

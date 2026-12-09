@@ -1,4 +1,5 @@
-import type { BaseId, Design, EmblemId } from '@pac/protocol';
+import { EMBLEMS } from '@pac/protocol';
+import type { BaseId, Design } from '@pac/protocol';
 import type { Tuning } from './tuning.ts';
 import { bodyKey } from './tuning.ts';
 
@@ -40,6 +41,14 @@ const H: Record<string, number> = {
   'castle/tower-square-top-roof-high': 1.35,
   'castle/tower-square-top-roof-rounded': 0.95,
   'castle/tower-hexagon-roof': 0.83,
+  // Space kit: rockets, masts and round modules.
+  'space/rocket_finsA': 0.7, 'space/rocket_finsB': 0.7, 'space/rocket_fuelB': 1, 'space/rocket_sidesA': 1, 'space/rocket_sidesB': 1,
+  'space/rocket_topA': 0.8, 'space/rocket_topB': 1.1,
+  'space/structure_closed': 1, 'space/structure_detailed': 1, 'space/structure_diagonal': 1, 'space/satelliteDish_large': 0.81, 'space/satelliteDish_detailed': 0.62,
+  'space/corridor_cornerRound': 1, 'space/corridor_cornerRoundWindow': 1,
+  // Pirate kit: the stone watchtower.
+  'pirate/tower-base': 2, 'pirate/tower-base-door': 2, 'pirate/tower-middle': 2, 'pirate/tower-middle-windows': 2,
+  'pirate/tower-roof': 3.44, 'pirate/tower-top': 2.79, 'pirate/tower-watch': 2.79,
 };
 
 /** Kits whose buildings have their front (door, shop window) towards -z: turned round to face the camera. */
@@ -48,27 +57,15 @@ const FACES_AWAY = /^(commercial|suburban)\//;
 const range = (prefix: string, letters: string) => [...letters].map((l) => `${prefix}${l}`);
 
 /** Whole buildings by size (1–4), from short to tall. Several per size: the seed picks one. */
-const PREFABS: Record<Exclude<BaseId, 'torre' | 'castillo'>, string[][]> = {
-  tienda: [range('commercial/building-', 'ce'), range('commercial/building-', 'abdh'), range('commercial/building-', 'fgijk'), range('commercial/building-', 'lmn')],
-  casa: [range('suburban/building-type-', 'aghim'), range('suburban/building-type-', 'cjlpq'), range('suburban/building-type-', 'bdekort'), range('suburban/building-type-', 'fnsu')],
-  oficina: [['commercial/building-i'], ['commercial/building-l', 'commercial/building-skyscraper-a'], range('commercial/building-skyscraper-', 'bce'), ['commercial/building-skyscraper-d']],
-  bloque: [['modular/building-sample-house-a'], ['modular/building-sample-tower-b', 'modular/building-sample-house-b'], ['modular/building-sample-tower-a', 'modular/building-sample-house-c'], ['modular/building-sample-tower-c', 'modular/building-sample-tower-d']],
+type Stacked = 'tower' | 'castle' | 'rocket' | 'antenna' | 'lab' | 'watchtower';
+const PREFABS: Record<Exclude<BaseId, Stacked>, string[][]> = {
+  shop: [range('commercial/building-', 'ce'), range('commercial/building-', 'abdh'), range('commercial/building-', 'fgijk'), range('commercial/building-', 'lmn')],
+  house: [range('suburban/building-type-', 'aghim'), range('suburban/building-type-', 'cjlpq'), range('suburban/building-type-', 'bdekort'), range('suburban/building-type-', 'fnsu')],
+  office: [['commercial/building-i'], ['commercial/building-l', 'commercial/building-skyscraper-a'], range('commercial/building-skyscraper-', 'bce'), ['commercial/building-skyscraper-d']],
+  apartments: [['modular/building-sample-house-a'], ['modular/building-sample-tower-b', 'modular/building-sample-house-b'], ['modular/building-sample-tower-a', 'modular/building-sample-house-c'], ['modular/building-sample-tower-c', 'modular/building-sample-tower-d']],
+  hangar: [range('space/hangar_small', 'AB'), range('space/hangar_large', 'AB'), range('space/hangar_round', 'AB'), ['space/hangar_roundGlass']],
 };
 
-const EMBLEM_MODEL: Record<Exclude<EmblemId, 'nada'>, string> = {
-  tomate: 'food/tomato', manzana: 'food/apple', sandia: 'food/watermelon', zanahoria: 'food/carrot', seta: 'food/mushroom',
-  uvas: 'food/grapes', queso: 'food/cheese', pan: 'food/loaf-baguette', pizza: 'food/pizza', hamburguesa: 'food/burger',
-  sushi: 'food/sushi-salmon', tarta: 'food/cake-birthday', helado: 'food/ice-cream', donut: 'food/donut', huevo: 'food/egg',
-  pez: 'food/fish', cafe: 'food/cup-coffee', vino: 'food/glass-wine', olla: 'food/pot-stew', sarten: 'food/frying-pan',
-  barco_pirata: 'pirate/ship-pirate-large', cofre: 'pirate/chest', canon: 'pirate/cannon', barril: 'pirate/barrel',
-  botella: 'pirate/bottle-large', palmera: 'pirate/palm-straight', bote: 'pirate/boat-row-small', torre_vigia: 'pirate/tower-watch',
-  velero: 'watercraft/boat-sail-a', pesquero: 'watercraft/boat-fishing-small', carguero: 'watercraft/ship-cargo-a',
-  crucero: 'watercraft/ship-ocean-liner', boya: 'watercraft/buoy-flag',
-  ambulancia: 'car/ambulance', bomberos: 'car/firetruck', policia: 'car/police', taxi: 'car/taxi', furgoneta: 'car/delivery',
-  camion_basura: 'car/garbage-truck', tractor: 'car/tractor', coche_carreras: 'car/race', camion: 'car/truck', cono: 'car/cone',
-  locomotora: 'train/train-locomotive-a', tranvia: 'train/train-tram-classic', tren_bala: 'train/train-electric-bullet-a',
-  catapulta: 'castle/siege-catapult', trebuchet: 'castle/siege-trebuchet', bandera: 'castle/flag', puerta_castillo: 'pirate/castle-gate',
-};
 
 /** A small, stable number from a string (FNV-1a): same building, same look. */
 export function seedOf(id: string): number {
@@ -91,15 +88,32 @@ export function blueprint(d: Design, seed: number, tuning?: Tuning): Blueprint {
   const s = Math.max(1, Math.min(4, d.size)) - 1;
   let body: Piece[];
   let clockAt = 0.62;
-  if (d.base === 'torre') {
+  /** One of two by a bit of the seed. */
+  const either = (bit: number, a: string, b: string) => ((seed >> bit) & 1 ? b : a);
+  if (d.base === 'tower') {
     // Square tower: a floor more per size, up to three (taller dwarfs everything else); windows at random.
     const mids = Array.from({ length: Math.min(s, 2) }, (_, i) => ((seed >> i) & 1 ? 'castle/tower-square-mid-windows' : 'castle/tower-square-mid'));
     body = stack(['castle/tower-square-base', ...mids, seed & 4 ? 'castle/tower-square-top-roof-rounded' : 'castle/tower-square-top-roof-high']);
     // The clock goes in the middle of the last floor below the roof: a clock tower.
     const top = body.at(-1)!;
     clockAt = (body.at(-2)!.y + 0.55) / (top.y + H[top.model]!);
-  } else if (d.base === 'castillo') {
+  } else if (d.base === 'castle') {
     body = stack(['castle/tower-hexagon-base', ...Array.from({ length: s }, () => 'castle/tower-hexagon-mid'), 'castle/tower-hexagon-roof']);
+  } else if (d.base === 'rocket') {
+    // Fins, a tank more per size, a nose cone.
+    const tanks = ['space/rocket_fuelB', 'space/rocket_sidesA', 'space/rocket_sidesB'];
+    body = stack([either(0, 'space/rocket_finsA', 'space/rocket_finsB'), ...Array.from({ length: s }, (_, i) => tanks[(seed + i) % tanks.length]!), either(1, 'space/rocket_topA', 'space/rocket_topB')]);
+  } else if (d.base === 'antenna') {
+    // A lattice mast, a section more per size, the dish on top.
+    body = stack(['space/structure_closed', ...Array.from({ length: s }, (_, i) => either(i, 'space/structure_detailed', 'space/structure_diagonal')), s === 3 ? 'space/satelliteDish_detailed' : 'space/satelliteDish_large']);
+  } else if (d.base === 'lab') {
+    // Round modules, one more per size, some with windows.
+    body = stack(Array.from({ length: s + 1 }, (_, i) => either(i, 'space/corridor_cornerRound', 'space/corridor_cornerRoundWindow')));
+  } else if (d.base === 'watchtower') {
+    // Stone: a door, a floor more per size (two at most), a roof, battlements or a lookout.
+    const mids = Array.from({ length: Math.min(s, 2) }, (_, i) => either(i + 1, 'pirate/tower-middle', 'pirate/tower-middle-windows'));
+    const tops = ['pirate/tower-roof', 'pirate/tower-top', 'pirate/tower-watch'];
+    body = stack([either(0, 'pirate/tower-base-door', 'pirate/tower-base'), ...mids, tops[(seed >> 3) % tops.length]!]);
   } else {
     const all = PREFABS[d.base][s]!;
     const on = all.filter((m) => !tuning?.bodies[bodyKey([m])]?.off);
@@ -109,12 +123,12 @@ export function blueprint(d: Design, seed: number, tuning?: Tuning): Blueprint {
   }
   const b: Blueprint = { body };
   // Ids from an older catalog may have no model any more: no emblem, not a broken building.
-  const emblem = d.emblem !== 'nada' ? (EMBLEM_MODEL as Record<string, string | undefined>)[d.emblem] : undefined;
+  const emblem = Object.hasOwn(EMBLEMS, d.emblem) ? (EMBLEMS[d.emblem] as { model: string }).model : undefined;
   if (emblem) b.emblem = emblem;
-  else if (d.base === 'castillo') b.emblem = 'castle/flag-pennant';
-  if (d.facade === 'reloj') {
+  else if (d.base === 'castle') b.emblem = 'castle/flag-pennant';
+  if (d.facade === 'clock') {
     // A tower's face is made for a clock; anywhere else, the façade varies too much: on the roof instead.
-    if (d.base === 'torre') {
+    if (d.base === 'tower') {
       b.clockAt = clockAt;
       b.clockMax = 0.16;
     } else if (!b.emblem) {

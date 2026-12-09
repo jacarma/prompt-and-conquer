@@ -40,16 +40,19 @@ function matches(text: string, tag: string): number {
   return text.match(re)?.length ?? 0;
 }
 
+/** An entry's tags and its id's own words («ice_cream» → «ice cream»), so English orders match too. */
+const tagsOf = (id: string, e: CatalogEntry): string[] => (id === 'none' ? e.tags : [id.replace(/_/g, ' '), ...e.tags]);
+
 /** Entries by how many of their tags appear (the player's words count double); only those that match. */
 function ranked<K extends string>(catalog: Record<K, CatalogEntry>, order: string, rest: string): [K, number][] {
   return (Object.keys(catalog) as K[])
-    .map((id): [K, number] => [id, catalog[id].tags.reduce((n, tag) => n + 2 * matches(order, tag) + matches(rest, tag), 0)])
+    .map((id): [K, number] => [id, tagsOf(id, catalog[id]).reduce((n, tag) => n + 2 * matches(order, tag) + matches(rest, tag), 0)])
     .filter(([, s]) => s > 0)
     .sort((a, b) => b[1] - a[1]);
 }
 const best = <K extends string>(catalog: Record<K, CatalogEntry>, order: string, rest: string): K | undefined => ranked(catalog, order, rest)[0]?.[0];
 
-const BASE_FOR_KIND: Record<ModuleKind, BaseId> = { web: 'tienda', auth: 'castillo', api: 'oficina', data: 'bloque', payments: 'tienda', infra: 'torre' };
+const BASE_FOR_KIND: Record<ModuleKind, BaseId> = { web: 'shop', auth: 'castle', api: 'office', data: 'apartments', payments: 'shop', infra: 'hangar' };
 
 /** Always there: tags in the catalog. Knows «pomodoro» only because the tomato's tags say so. */
 export const keywordArchitect: Architect = {
@@ -62,8 +65,8 @@ export const keywordArchitect: Architect = {
     const fresh = emblems.find(([id]) => !b.inUse?.[id]);
     return {
       base: best(BASES, order, rest) ?? BASE_FOR_KIND[b.kind ?? 'web'],
-      emblem: (fresh ?? emblems[0])?.[0] ?? 'nada',
-      facade: best(FACADES, order, rest) ?? 'nada',
+      emblem: (fresh ?? emblems[0])?.[0] ?? 'none',
+      facade: best(FACADES, order, rest) ?? 'none',
     };
   },
 };
@@ -82,8 +85,11 @@ export interface ClassifierOptions {
   timeoutMs?: number;
 }
 
-const criteria = (c: Record<string, CatalogEntry>) => Object.fromEntries(Object.entries(c).map(([id, e]) => [id, e.description]));
-const withoutNothing = (c: Record<string, CatalogEntry>) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== 'nada'));
+/** What a classifier reads for each id: its description, or the id in words. */
+const criteria = (c: Record<string, CatalogEntry>) => Object.fromEntries(Object.entries(c).map(([id, e]) => [id, e.description ?? id.replace(/_/g, ' ')]));
+const withoutNothing = (c: Record<string, CatalogEntry>) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== 'none'));
+/** A classifier question takes at most this many candidates: more go through rounds. */
+export const CLASSIFIER_MAX = 50;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /**
@@ -113,25 +119,40 @@ export function classifierArchitect(o: ClassifierOptions, fallback: Architect = 
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return ((await r.json()) as { answers?: Record<string, Answer> }).answers ?? {};
   }
+  /**
+   * The emblem among any number of candidates: in groups of at most
+   * CLASSIFIER_MAX (in parallel), then a final among each group's pick.
+   * The final's confidence is the answer's: it is the one asked of all.
+   */
+  async function pickEmblem(state: string, question: string, candidates: Record<string, string>): Promise<Answer | undefined> {
+    const ids = Object.keys(candidates);
+    const ask1 = async (group: string[]) => (await ask(state, { emblem: { type: 'choice', instructions: question, criteria: Object.fromEntries(group.map((id) => [id, candidates[id]!])) } }))['emblem'];
+    if (ids.length <= CLASSIFIER_MAX) return ask1(ids);
+    const groups: string[][] = [];
+    const n = Math.ceil(ids.length / CLASSIFIER_MAX);
+    for (let g = 0; g < n; g++) groups.push(ids.filter((_, i) => i % n === g));
+    const winners = (await Promise.all(groups.map(ask1))).map((a) => a?.choice).filter((c): c is string => typeof c === 'string' && Object.hasOwn(candidates, c));
+    return winners.length ? pickEmblem(state, question, Object.fromEntries(winners.map((id) => [id, candidates[id]!]))) : undefined;
+  }
   return {
     name: `clasificador ${o.model}`,
     async design(b) {
-      const state = [`Encargo: ${clip(b.text, 500)}`, b.name ? `Nombre: ${b.name}` : '', b.plan ? `Plan:\n${clip(b.plan, 600)}` : ''].filter(Boolean).join('\n');
-      const all = withoutNothing(EMBLEMS);
-      const emblemQ = '¿Qué objeto, puesto en el tejado como emblema, recuerda mejor a esto?';
+      const state = [`Order: ${clip(b.text, 500)}`, b.name ? `Name: ${b.name}` : '', b.plan ? `Plan:\n${clip(b.plan, 600)}` : ''].filter(Boolean).join('\n');
+      const all = criteria(withoutNothing(EMBLEMS));
+      const emblemQ = 'Which object, standing on the roof as its emblem, best brings this to mind?';
       try {
         const kw = await fallback.design(b);
-        const fav = (await ask(state, { emblem: { type: 'choice', instructions: emblemQ, criteria: criteria(all) } }))['emblem'];
+        const fav = await pickEmblem(state, emblemQ, all);
         let emblem: EmblemId = kw.emblem;
         if (fav && isEmblem(fav.choice)) {
           const used = b.inUse?.[fav.choice] ?? 0;
-          emblem = conf(fav) >= min ? fav.choice : 'nada';
+          emblem = conf(fav) >= min ? fav.choice : 'none';
           if (used > 0) {
             // Already on the map: ask again without what the map has. The model spreads its
             // confidence over what's left, so the next-best gets a real score, not leftovers.
             const unused = Object.fromEntries(Object.entries(all).filter(([id]) => !b.inUse?.[id as EmblemId]));
             if (Object.keys(unused).length >= 2) {
-              const alt = (await ask(state, { emblem: { type: 'choice', instructions: emblemQ, criteria: criteria(unused) } }))['emblem'];
+              const alt = await pickEmblem(state, emblemQ, unused);
               // Its only bar is the variety bar, which drops with each repeat.
               if (alt && isEmblem(alt.choice) && conf(alt) >= varietyBar(used)) emblem = alt.choice;
             }
@@ -139,15 +160,15 @@ export function classifierArchitect(o: ClassifierOptions, fallback: Architect = 
         }
         // Body and clock together: they don't touch the emblem.
         const rest = await ask(state, {
-          base: { type: 'choice', instructions: 'Esto es algo que se va a construir en software. ¿Qué tipo de edificio lo representa mejor en el mapa de un juego?', criteria: criteria(BASES) },
+          base: { type: 'choice', instructions: 'This is something about to be built in software. Which kind of building best stands for it on a game map?', criteria: criteria(BASES) },
           // A yes/no apart from the emblem: offered as an emblem, the clock takes everything about time.
-          time: { type: 'noul', instructions: '¿Tiene que ver sobre todo con el tiempo, las horas, las fechas o los plazos?' },
+          time: { type: 'noul', instructions: 'Is it mostly about time, hours, dates or deadlines?' },
         });
         const time = rest['time']?.noul;
         return {
           base: isBase(rest['base']?.choice) ? rest['base']!.choice : kw.base,
           emblem,
-          facade: typeof time === 'number' ? (time >= 0.9 ? 'reloj' : 'nada') : kw.facade,
+          facade: typeof time === 'number' ? (time >= 0.9 ? 'clock' : 'none') : kw.facade,
         };
       } catch {
         return fallback.design(b);
@@ -164,7 +185,9 @@ export function classifierArchitect(o: ClassifierOptions, fallback: Architect = 
  * keywords, so a building always gets built.
  */
 export function modelArchitect(choose: (prompt: string, schema: object) => Promise<unknown>, fallback: Architect = keywordArchitect): Architect {
-  const list = (c: Record<string, CatalogEntry>) => Object.entries(c).map(([id, e]) => `- ${id}: ${e.description}`).join('\n');
+  // One line per entry; an emblem's id is its whole description unless it needs more.
+  const list = (c: Record<string, CatalogEntry>) => Object.entries(c).map(([id, e]) => `- ${id}${e.description ? `: ${e.description}` : ''}`).join('\n');
+  const plain = (c: Record<string, CatalogEntry>) => Object.entries(c).map(([id, e]) => (e.description ? `${id} (${e.description})` : id)).join(', ');
   const emblems = Object.keys(EMBLEMS);
   const schema = {
     type: 'object',
@@ -182,31 +205,31 @@ export function modelArchitect(choose: (prompt: string, schema: object) => Promi
     async design(b) {
       const inUse = Object.entries(b.inUse ?? {}).filter(([, n]) => n).map(([id, n]) => `${id} (${n})`).join(', ');
       const prompt = [
-        'Eres el arquitecto de un juego de estrategia: cada cosa que se construye en un proyecto de software es un edificio del mapa, y tú eliges cómo es. No escribes código ni texto: solo el JSON pedido.',
+        'You are the architect of a strategy game: everything built in a software project is a building on the map, and you choose how it looks. You write no code and no prose: only the JSON asked for.',
         '',
-        `Encargo: ${clip(b.text, 500)}`,
-        b.name ? `Nombre: ${b.name}` : '',
+        `Order (the player may write in any language): ${clip(b.text, 500)}`,
+        b.name ? `Name: ${b.name}` : '',
         b.plan ? `Plan:\n${clip(b.plan, 600)}` : '',
         '',
-        `base, el tipo de edificio:\n${list(BASES)}`,
+        `base, the kind of building:\n${list(BASES)}`,
         '',
-        `emblem, el objeto que va en el tejado y que mejor recuerda al encargo; «nada» si ninguno encaja de verdad:\n${list(EMBLEMS)}`,
+        `emblem, the object on the roof that best brings the order to mind; «none» if nothing really fits:\n${plain(EMBLEMS)}`,
         '',
-        'emblem2: tu segunda opción de emblema, distinta de la primera.',
-        inUse ? `Emblemas que ya hay en el mapa (y cuántas veces): ${inUse}. Mejor que no se repitan si hay otro que encaje.` : '',
-        'clock: true solo si tiene que ver sobre todo con el tiempo, las horas, las fechas o los plazos.',
+        'emblem2: your second choice of emblem, not the same as the first.',
+        inUse ? `Emblems already on the map (and how many times): ${inUse}. Better not to repeat them if another one fits.` : '',
+        'clock: true only if it is mostly about time, hours, dates or deadlines.',
       ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
       try {
         const r = (await choose(prompt, schema)) as { base?: unknown; emblem?: unknown; emblem2?: unknown; clock?: unknown };
         const kw = await fallback.design(b);
         let emblem: EmblemId = isEmblem(r.emblem) ? r.emblem : kw.emblem;
         const second = isEmblem(r.emblem2) ? r.emblem2 : undefined;
-        const used = (id: EmblemId) => (id === 'nada' ? 0 : b.inUse?.[id] ?? 0);
-        if (second && second !== 'nada' && used(emblem) > 0 && used(second) < used(emblem)) emblem = second;
+        const used = (id: EmblemId) => (id === 'none' ? 0 : b.inUse?.[id] ?? 0);
+        if (second && second !== 'none' && used(emblem) > 0 && used(second) < used(emblem)) emblem = second;
         return {
           base: isBase(r.base) ? r.base : kw.base,
           emblem,
-          facade: typeof r.clock === 'boolean' ? (r.clock ? 'reloj' : 'nada') : kw.facade,
+          facade: typeof r.clock === 'boolean' ? (r.clock ? 'clock' : 'none') : kw.facade,
         };
       } catch {
         return fallback.design(b);

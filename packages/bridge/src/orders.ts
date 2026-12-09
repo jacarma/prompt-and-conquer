@@ -657,7 +657,7 @@ export class Orders {
     const modules = new Set(this.orders.filter((x) => x.phase !== 'discarded').map(mod));
     for (const m of modules) {
       const e = m === except ? undefined : this.designOf(m)?.emblem;
-      if (e && e !== 'nada') out[e] = (out[e] ?? 0) + 1;
+      if (e && e !== 'none') out[e] = (out[e] ?? 0) + 1;
     }
     return out;
   }
@@ -684,7 +684,7 @@ export class Orders {
     };
     const looks = await this.architect.design(brief);
     const d: Design = before
-      ? { ...before, emblem: before.emblem !== 'nada' ? before.emblem : looks.emblem, facade: before.facade !== 'nada' ? before.facade : looks.facade }
+      ? { ...before, emblem: before.emblem !== 'none' ? before.emblem : looks.emblem, facade: before.facade !== 'none' ? before.facade : looks.facade }
       : { ...looks, size: 1 };
     o.design = d;
     this.save();

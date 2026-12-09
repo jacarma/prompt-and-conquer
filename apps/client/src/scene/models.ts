@@ -35,6 +35,8 @@ export function loadPiece(path: string): Promise<Object3D> {
       gltf.scene.traverse((o) => {
         if ('isMesh' in o && o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
       });
+      // The Nature and Space kits share the same metallic, sRGB-coloured materials.
+      if (/^(nature|space)\//.test(path)) naturalLook(gltf.scene);
       return gltf.scene;
     });
     // A failed load is retried next time instead of failing forever.
