@@ -10,8 +10,8 @@
  *
  * Pure: no three.js, testable in Node.
  */
-import { Cell, cellAt, fbm, levelAt } from './worldgen.ts';
-import type { WorldMap } from './worldgen.ts';
+import { Cell, cellAt, fbm, levelAt } from '@pac/protocol';
+import type { WorldMap } from '@pac/protocol';
 
 export interface HeightField {
   /** Samples per tile. */

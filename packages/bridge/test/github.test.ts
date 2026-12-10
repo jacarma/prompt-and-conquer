@@ -5,16 +5,21 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Remote } from '@pac/protocol';
-import { checkRepo, githubPort, isInMain, parseRepo, pushMain } from '../src/github.ts';
+import { checkRepo, githubPort, isInMain, listRepos, parseRepo, pushMain } from '../src/github.ts';
+import type { RepoRef } from '../src/github.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd }).toString().trim();
 
-test('GitHub repo addresses, in their usual spellings', () => {
-  for (const u of ['https://github.com/ana/tienda', 'github.com/ana/tienda.git', 'https://github.com/ana/tienda/', ' https://www.github.com/ana/tienda.git ']) {
+test('GitHub repo addresses, however they were copied', () => {
+  for (const u of [
+    'https://github.com/ana/tienda', 'github.com/ana/tienda.git', 'https://github.com/ana/tienda/', ' https://www.github.com/ana/tienda.git ',
+    'ana/tienda', 'https://github.com/ana/tienda/tree/main', 'http://github.com/ana/tienda', 'https://github.com/ana/tienda?tab=readme-ov-file#x',
+    'git@github.com:ana/tienda.git', 'ssh://git@github.com/ana/tienda.git',
+  ]) {
     assert.equal(parseRepo(u)?.web, 'https://github.com/ana/tienda', u);
   }
   assert.equal(parseRepo('https://github.com/ana/tienda')?.clone, 'https://github.com/ana/tienda.git');
-  for (const u of ['https://gitlab.com/ana/tienda', 'https://github.com/ana', 'https://github.com/ana/tienda/tree/main', 'http://github.com/ana/tienda', 'https://github.com/ana/..', 'https://evil.com/github.com/ana/x']) {
+  for (const u of ['https://gitlab.com/ana/tienda', 'git@gitlab.com:ana/tienda.git', 'https://github.com/ana', 'ana', 'https://github.com/ana/..', 'https://evil.com/github.com/ana/x', 'github.com.evil.com/ana/x']) {
     assert.equal(parseRepo(u), undefined, u);
   }
 });
@@ -96,11 +101,19 @@ test('the GitHub port copies each new main, keeps the token to itself, and close
     assert.equal(git(dir, `--git-dir=${github}`, 'rev-parse', 'main'), one);
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).pushed, one);
     assert.equal(statSync(file).mode & 0o777, 0o600);
-    assert.equal(await port.open('https://gitlab.com/ana/x', 'tok'), 'Eso no parece un repo de GitHub (github.com/usuario/repo).');
+    assert.equal(await port.open('https://gitlab.com/ana/x', 'github_pat_0123456789abcdefghij'), 'Eso no parece un repo de GitHub (usuario/repo, o su dirección).');
     port.close();
     assert.deepEqual(seen.at(-1), { state: 'closed' });
     assert.throws(() => statSync(file));
   } finally {
     port.stop();
   }
+});
+
+test('the repos a token reaches', async () => {
+  const answer = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  assert.deepEqual(((await listRepos('t', answer([{ full_name: 'ana/tienda' }]))) as RepoRef[]).map((r) => r.web), ['https://github.com/ana/tienda']);
+  assert.equal(((await listRepos('t', answer([{ full_name: 'ana/a' }, { full_name: 'ana/b' }]))) as RepoRef[]).length, 2);
+  assert.match((await listRepos('t', answer([]))) as string, /no llega a ningún repo/);
+  assert.match((await listRepos('t', answer({}, 401))) as string, /no acepta el token/);
 });

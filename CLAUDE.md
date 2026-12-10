@@ -4,12 +4,13 @@ Mobile-first RTS-style client for steering AI agents. See README.md for the idea
 
 ## Layout
 - `packages/protocol` — AG-UI subset, `game:*` events, pure `reduce()` → `WorldState`, `answer()` → `ResumeInput`. No runtime dependencies.
+  - `worldgen.ts` is pure: procedural peninsula from a seed, tested in Node. `toAscii()` previews a seed. Here so the bridge sees the same map the client draws.
+  - `sites.ts`: where each new building goes (`nextSite()`): free flat land nearest the camp, spaced out; the clearing first, then meadows and woods. The bridge picks, the client draws.
 - `packages/simulator` — scripted scenarios emitting AG-UI events; `Simulator.resume()` continues interrupted runs.
 - `apps/client` — Vite + Three.js PWA. `backend.ts` is the only place that knows where events come from.
-  - `scene/worldgen.ts` is pure (no three.js): procedural peninsula, tested in Node. `toAscii()` previews a seed.
   - `scene/heightfield.ts` is pure too: the tile levels as a continuous height field (flat tile cores, straight ramps, heights near a step snapped onto it, rivers as channels). The ground and everything standing on it read it.
   - `scene/landmesh.ts` meshes the field with `delatin`: one flat-shaded mesh, one solid colour per triangle by its corners' heights. Fix artefacts in the field, not with colour thresholds.
-  - `scene/terrain.ts` places the props (trees, rocks, the pass's path) as 16×16 chunks of BatchedMesh; add props there, never as loose meshes. A prop stands only where the field has a terrace under it.
+  - `scene/terrain.ts` places the props (trees, rocks, the pass's path) as 16×16 chunks of BatchedMesh; add props there, never as loose meshes. A prop stands only where the field has a terrace under it, and is hidden where a building stands.
   - In `pnpm dev`, a long press on the land writes the triangle under it to `apps/client/.reports/terrain.jsonl`: read it when the user reports terrain artefacts.
 - Event tiles are relative to the base centre; convert with `layout.rel()`, never with absolute map coordinates.
 

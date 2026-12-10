@@ -83,6 +83,8 @@ export interface WorldState {
   remote?: Remote;
   /** Orders waiting for a free drone. */
   queue?: number;
+  /** When the world was founded (ms since the epoch); worlds from before the event have none. */
+  founded?: number;
 }
 
 export function initialWorld(opts: { limitEur?: number } = {}): WorldState {
@@ -196,6 +198,8 @@ function reduceGame(state: WorldState, e: GameEvent): WorldState {
       return { ...state, remote: e.value };
     case 'game:queue':
       return { ...state, queue: e.value.waiting };
+    case 'game:world_founded':
+      return { ...state, founded: e.value.at };
     case 'game:port':
       // Closed without ever having been opened: there is no port at all (a new world starts so).
       if (e.value.state === 'closed' && !state.port) return state;

@@ -55,7 +55,7 @@ export interface ServerOptions {
    * The GitHub port: open it with a repo and a token (sealed with `seal`, or
    * plain from this machine only), or close it. Without it, `/github/*` is 404.
    */
-  github?: { open: (url: string, token: string) => Promise<string | undefined>; close: () => void; seal: SealKey };
+  github?: { open: (url: string, token: string) => Promise<undefined | string | { choose: string[] }>; close: () => void; seal: SealKey };
   /**
    * The settings card: the model (among the signed-in providers') and the
    * language. Providers are signed in with start.sh, not here. Without it, `/settings` is 404.
@@ -278,8 +278,9 @@ async function rulesRoute(req: IncomingMessage, res: ServerResponse, r: NonNulla
 }
 
 /**
- * - `POST /github/open` `{ "url": "…", "sealed": {…} }` (or `"token"`, from this
+ * - `POST /github/open` `{ "url"?: "owner/name", "sealed": {…} }` (or `"token"`, from this
  *   machine only): checks and opens the GitHub port. 400 with a message if not.
+ *   With no url and a token that reaches several repos: 200 `{ "choose": ["owner/name", …] }`.
  * - `POST /github/close`: stops copying and forgets the token.
  */
 async function githubRoute(req: IncomingMessage, res: ServerResponse, url: URL, gh: NonNullable<ServerOptions['github']>): Promise<void> {
@@ -296,9 +297,9 @@ async function githubRoute(req: IncomingMessage, res: ServerResponse, url: URL, 
   if (token === undefined) {
     return void json(400, { message: b.sealed !== undefined ? tr('No se pudo abrir el token cifrado: vuelve a emparejar este dispositivo con el QR.') : tr('Desde otro dispositivo, el token tiene que ir cifrado: vuelve a emparejarlo con el QR.') });
   }
-  if (typeof b.url !== 'string') return void json(400, { message: tr('Falta la dirección del repo.') });
-  const error = await gh.open(b.url, token);
-  return void json(error ? 400 : 200, error ? { message: error } : {});
+  const r = await gh.open(typeof b.url === 'string' ? b.url : '', token);
+  if (typeof r === 'string') return void json(400, { message: r });
+  return void json(200, r ?? {});
 }
 
 /**

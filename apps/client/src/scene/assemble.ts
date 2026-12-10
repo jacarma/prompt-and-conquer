@@ -28,7 +28,7 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
   const body = new THREE.Group();
   for (const p of bp.body) {
     const piece = pieces.get(p.model)!.clone(true);
-    piece.position.y = p.y;
+    piece.position.set(p.x ?? 0, p.y, p.z ?? 0);
     if (p.rotY) piece.rotation.y = p.rotY;
     body.add(piece);
   }
@@ -40,7 +40,12 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
   const obj = new THREE.Group();
   obj.add(body);
   const bodyH = size.y * k;
-  const centre = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
+  // Centred on its own box, wherever the pieces have their origin (the space kit's are two tiles off);
+  // from here on, its middle is x = z = 0 and its front is at z = front.
+  const mid = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
+  body.position.set(-mid.x, 0, -mid.z);
+  const centre = new THREE.Vector3(0, mid.y, 0);
+  const front = box.max.z * k - mid.z;
   const out: Assembled = { obj, height: bodyH };
 
   if (bp.emblem) {
@@ -55,13 +60,19 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
     const target = Math.max(EMBLEM_SIZE, Math.max(size.x, size.z) * k * EMBLEM_SHARE);
     const es = (target / Math.sqrt(a * b)) * (et.scale ?? 1);
     emblem.scale.setScalar(es);
+    // Centred on its own box, wherever the model has its origin (the space kit's are two tiles off),
+    // and turned about that centre: a pivot holds it.
+    const ec = ebox.getCenter(new THREE.Vector3());
+    emblem.position.set(-ec.x * es, 0, -ec.z * es);
+    const pivot = new THREE.Group();
+    pivot.add(emblem);
     const e = tune.emblem ?? {};
-    // Its lowest point on the roof, wherever the model has its origin.
-    emblem.position.set(centre.x + (e.dx ?? 0), bodyH - 0.02 - ebox.min.y * es + (e.dy ?? 0) + (et.dy ?? 0), centre.z + (e.dz ?? 0));
-    emblem.rotation.y = 0.5 + (et.rot ?? 0);
-    obj.add(emblem);
-    out.emblem = emblem;
-    out.height = Math.max(bodyH, emblem.position.y + ebox.max.y * es);
+    // Its lowest point on the roof.
+    pivot.position.set(centre.x + (e.dx ?? 0), bodyH - 0.02 - ebox.min.y * es + (e.dy ?? 0) + (et.dy ?? 0), centre.z + (e.dz ?? 0));
+    pivot.rotation.y = 0.5 + (et.rot ?? 0);
+    obj.add(pivot);
+    out.emblem = pivot;
+    out.height = Math.max(bodyH, pivot.position.y + ebox.max.y * es);
   }
   if (bp.roofClock) {
     // A clock on a short post, facing the camera, where an emblem would stand.
@@ -79,7 +90,7 @@ export function assembleBuilding(bp: Blueprint, pieces: Map<string, THREE.Object
     const c = tune.clock ?? {};
     // Sized to the front, never past the blueprint's cap: a sign on a shop, a big face on a tower.
     const clock = makeClock(c.r ?? Math.min(bp.clockMax ?? 0.1, size.x * k * 0.2, bodyH * 0.12));
-    clock.position.set(centre.x + (c.dx ?? 0), bodyH * bp.clockAt + (c.dy ?? 0), box.max.z * k + 0.02 + (c.dz ?? 0));
+    clock.position.set(centre.x + (c.dx ?? 0), bodyH * bp.clockAt + (c.dy ?? 0), front + 0.02 + (c.dz ?? 0));
     obj.add(clock);
     out.clock = clock;
   }

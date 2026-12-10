@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ModelName, Models } from './models.ts';
-import { Cell, cellAt, fbm, levelAt } from './worldgen.ts';
-import type { WorldMap } from './worldgen.ts';
+import { Cell, cellAt, fbm, levelAt } from '@pac/protocol';
+import type { WorldMap } from '@pac/protocol';
 import { heightAt } from './heightfield.ts';
 import type { HeightField } from './heightfield.ts';
 
@@ -245,9 +245,13 @@ function attributeSignature(g: THREE.BufferGeometry): string {
  * chunks off screen are culled whole. Cost per frame depends on what is
  * visible, not on the size of the map.
  */
-export function buildChunks(models: Models, placements: Placement[], layout: Layout): THREE.Group {
+/** A placed prop, to hide later: where it stands (absolute tiles) and its instances in the chunks. */
+export interface Prop { x: number; z: number; ids: [THREE.BatchedMesh, number][] }
+
+export function buildChunks(models: Models, placements: Placement[], layout: Layout): { obj: THREE.Group; props: Prop[] } {
   const parts = new Map<ModelName, Part[]>();
-  const chunks = new Map<string, Map<string, { material: THREE.Material; items: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[] }>>();
+  const chunks = new Map<string, Map<string, { material: THREE.Material; items: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; prop: Prop }[] }>>();
+  const props: Prop[] = [];
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), scale = new THREE.Vector3();
 
   for (const p of placements) {
@@ -256,13 +260,15 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
     const key = `${Math.floor(p.x / CHUNK)},${Math.floor(p.z / CHUNK)}`;
     let chunk = chunks.get(key);
     if (!chunk) { chunk = new Map(); chunks.set(key, chunk); }
+    const prop: Prop = { x: p.x, z: p.z, ids: [] };
+    props.push(prop);
     const base = new THREE.Matrix4().compose(layout.abs(p.x, p.z, p.y), q.setFromAxisAngle(up, p.rot), scale.set(p.s, p.s * (p.sy ?? 1), p.s * (p.sz ?? 1)));
     for (const part of ps) {
       const material = part.material;
       const gk = `${material.uuid}|${attributeSignature(part.geometry)}`;
       let group = chunk.get(gk);
       if (!group) { group = { material, items: [] }; chunk.set(gk, group); }
-      group.items.push({ geometry: part.geometry, matrix: base.clone().multiply(part.matrix) });
+      group.items.push({ geometry: part.geometry, matrix: base.clone().multiply(part.matrix), prop });
     }
   }
 
@@ -274,7 +280,11 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
       const indices = unique.reduce((n, g) => n + (g.index?.count ?? 0), 0);
       const bm = new THREE.BatchedMesh(items.length, vertices, indices, material);
       const ids = new Map(unique.map((g) => [g, bm.addGeometry(g)]));
-      for (const it of items) bm.setMatrixAt(bm.addInstance(ids.get(it.geometry)!), it.matrix);
+      for (const it of items) {
+        const id = bm.addInstance(ids.get(it.geometry)!);
+        bm.setMatrixAt(id, it.matrix);
+        it.prop.ids.push([bm, id]);
+      }
       bm.perObjectFrustumCulled = false; // the chunk is culled as a whole; skip per-instance work
       bm.sortObjects = false;
       bm.castShadow = true;
@@ -284,7 +294,7 @@ export function buildChunks(models: Models, placements: Placement[], layout: Lay
       out.add(bm);
     }
   }
-  return out;
+  return { obj: out, props };
 }
 
 /** The kit's dirt (its paths and cliffs), for bare ground. */

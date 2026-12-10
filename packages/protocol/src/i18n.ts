@@ -44,7 +44,6 @@ export const EN: Record<string, string> = {
   'Ver el repo en GitHub': 'See the repo on GitHub',
   'PUERTO DE GITHUB': 'GITHUB PORT',
   'Copia este mundo en tu GitHub': 'Copy this world to your GitHub',
-  'Pega aquí los dos.': 'Paste both here.',
   'Conectar': 'Connect',
   'MUNDOS': 'WORLDS',
   'Mundos': 'Worlds',
@@ -135,8 +134,6 @@ export const EN: Record<string, string> = {
   'El puerto no sabe qué enseñar': "The port doesn't know what to show",
   'Puerto abierto: el barco zarpa con la versión actual.': 'Port open: the ship sets sail with the current version.',
   'El token se queda en este ordenador, con el juego. El agente nunca lo ve.': 'The token stays on this computer, with the game. The agent never sees it.',
-  'El token viaja cifrado: solo el juego, en tu ordenador, puede leerlo. Aun así, en una Wi-Fi que no es tuya, mejor escríbelo en el ordenador.':
-    "The token travels encrypted: only the game, on your computer, can read it. Even so, on a Wi-Fi that isn't yours, better type it on the computer.",
   'Este móvil se emparejó sin la clave para cifrar el token: vuelve a escanear el QR del juego, o hazlo en el ordenador.':
     "This phone was paired without the key to encrypt the token: scan the game's QR again, or do it on the computer.",
   'Puerto de GitHub abierto: cada versión nueva se copiará allí.': 'GitHub port open: every new version will be copied there.',
@@ -201,7 +198,6 @@ export const EN: Record<string, string> = {
   'Emparejar este dispositivo': 'Pair this device',
   'Este dispositivo no está emparejado': "This device isn't paired",
   'Obra': 'Site',
-  'https://github.com/tu-usuario/tu-repo': 'https://github.com/your-user/your-repo',
   'github_pat_…': 'github_pat_…',
   // --- What the bridge says (decisions, notices, the drone's labels) ---
   'No se pudo hablar con GitHub. ¿Hay conexión?': "Couldn't talk to GitHub. Is there a connection?",
@@ -215,7 +211,11 @@ export const EN: Record<string, string> = {
   'El repo ya tiene ramas, pero no «main»: usa un repo vacío.': 'The repo already has branches, but no «main»: use an empty repo.',
   'GitHub tiene cambios que aquí no están: no se sobrescriben. Llévalos al juego o deshazlos en GitHub.': "GitHub has changes that aren't here: they aren't overwritten. Bring them into the game or undo them on GitHub.",
   'GitHub no deja subir cambios en .github/workflows con este token (a propósito: el agente no escribe workflows).': "GitHub won't take changes to .github/workflows with this token (on purpose: the agent doesn't write workflows).",
-  'Eso no parece un repo de GitHub (github.com/usuario/repo).': "That doesn't look like a GitHub repo (github.com/user/repo).",
+  'Eso no parece un repo de GitHub (usuario/repo, o su dirección).': "That doesn't look like a GitHub repo (user/repo, or its address).",
+  'El token no llega a ningún repo: en «Repository access», elige «Only select repositories» y el repo.':
+    "The token doesn't reach any repo: under «Repository access», choose «Only select repositories» and the repo.",
+  'Este token puede escribir en {n} repos, no solo en el que elijas: si se filtra, llega a todos. Mejor uno solo para ese repo. Si sigues, elige el repo y pulsa «Conectar».':
+    "This token can write to {n} repos, not only the one you choose: if it leaks, it reaches all of them. Better one for that repo only. To go on, choose the repo and press «Connect».",
   'Eso no parece un token de GitHub.': "That doesn't look like a GitHub token.",
   'El repo de GitHub tiene una historia que este mundo no tiene: usa un repo vacío.': "The GitHub repo has a history this world doesn't have: use an empty repo.",
   '{harness} no aceptó la respuesta: {why}': "{harness} didn't accept the answer: {why}",

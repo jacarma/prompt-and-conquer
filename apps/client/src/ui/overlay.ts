@@ -29,8 +29,20 @@ export function createOverlay(
     return e;
   };
   const div = (cls: string) => () => { const d = document.createElement('div'); d.className = cls; return d; };
-  const at = (e: HTMLElement, p: { x: number; y: number }, anchorBottom = false) => {
-    e.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${anchorBottom ? '-100%' : '0'})`;
+  /** The point is the label's top (default), its bottom, or its middle. */
+  const at = (e: HTMLElement, p: { x: number; y: number }, anchor: boolean | 'middle' = false) => {
+    e.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, ${anchor === 'middle' ? '-50%' : anchor ? '-100%' : '0'})`;
+  };
+  // Where buildings' names go: on their front like a shop sign; ?labels=floor | roof to compare.
+  const q = new URLSearchParams(location.search).get('labels');
+  const where = q === 'floor' || q === 'roof' ? q : 'facade';
+  /** Each label's size, measured again only when its text changes (measuring forces a layout). */
+  const sizes = new WeakMap<HTMLElement, { text: string; w: number; h: number }>();
+  const sizeOf = (e: HTMLElement) => {
+    const t = e.textContent ?? '';
+    let s = sizes.get(e);
+    if (s?.text !== t) { s = { text: t, w: e.offsetWidth, h: e.offsetHeight }; sizes.set(e, s); }
+    return s;
   };
   const text = (e: HTMLElement, t: string) => { if (e.firstChild?.textContent !== t) { e.replaceChildren(document.createTextNode(t)); } };
 
@@ -52,6 +64,8 @@ export function createOverlay(
   function update(project: Project) {
     const state = getState();
     seen = new Set();
+    // Buildings' names, to sort out after placing them: where on screen, and how far from the camera.
+    const names: { e: HTMLElement; x: number; y: number; dist: number }[] = [];
 
     for (const m of Object.values(state.modules)) {
       // A button: tapping a building's name opens what it is and what was done.
@@ -65,7 +79,13 @@ export function createOverlay(
       tag.className = `tag px pick${fire ? ' fire' : ''}${m.status === 'done' ? '' : ' wip'}`;
       // No percentage: an agent's work can't be measured honestly before it's done.
       text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · EN OBRA`);
-      at(tag, project(layout.rel(m.tile.x, m.tile.z + 0.55, 0.15)));
+      const spot = world.labelSpot(state, m.id, where) ?? layout.rel(m.tile.x, m.tile.z + 0.55, 0.15);
+      const p = project(spot);
+      const s = sizeOf(tag);
+      // Its box's middle, whatever point it hangs from.
+      const y = where === 'roof' ? p.y - s.h / 2 : where === 'facade' ? p.y : p.y + s.h / 2;
+      names.push({ e: tag, x: p.x, y, dist: world.camDistance(spot) });
+      at(tag, p, where === 'roof' ? true : where === 'facade' ? 'middle' : false);
 
       // Questions are shown on the unit that asks them; the building only shows fires.
       const top = world.moduleTop(state, m.id);
@@ -77,6 +97,15 @@ export function createOverlay(
         });
         at(mk, project(top), true);
       }
+    }
+
+    // Two names that overlap: only the nearer one shows (nearest first, each against those already shown).
+    const shown: { x: number; y: number; w: number; h: number }[] = [];
+    for (const n of names.sort((a, b) => a.dist - b.dist)) {
+      const { w, h } = sizeOf(n.e);
+      const hit = shown.some((r) => Math.abs(r.x - n.x) * 2 < r.w + w && Math.abs(r.y - n.y) * 2 < r.h + h);
+      n.e.classList.toggle('hid', hit);
+      if (!hit) shown.push({ x: n.x, y: n.y, w, h });
     }
 
     // Units: what each one is doing right now (so a long job visibly isn't stuck), and a «?» when it waits for you.
@@ -149,6 +178,7 @@ export function createOverlay(
       return b;
     });
     text(ship, state.queue ? t('NAVE · {n} EN COLA', { n: state.queue }) : t('NAVE'));
+    ship.classList.toggle('hid', world.landingNow);
     at(ship, project(world.shipLabelSpot()));
     const gate = el('way:pass', div('tag px fog'));
     text(gate, t('PASO · SIN DEFENSAS'));

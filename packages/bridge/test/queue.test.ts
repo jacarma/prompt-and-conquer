@@ -135,3 +135,58 @@ test('a plan whose only part is another building: the order moves there', async 
   const busy = c.orders.active('a') ?? c.orders.active('b');
   assert.equal(busy?.moduleId, 'obra-1', 'a drone improves the existing building');
 });
+
+test('an improvement whose plan names a building that does not exist stays on its own building', async () => {
+  const c = colony(['a', 'b']);
+  c.order('Un selector de tiempo');
+  await c.turn('a', 'PLAN: Selector\n- x');
+  c.head = 'c1';
+  await c.turn('a', 'CONSTRUIDO: selector');
+  c.order('Haz la animación más lenta', 'obra-1');
+  const asked = c.calls.at(-1);
+  assert.match(asked?.type === 'send' ? asked.text : '', /línea \[obra-1\]/, 'the agent is told the building\'s id');
+  await c.turn('a', 'PLAN: tiempo-lento\n- 3 s\nPARTES:\n- [obra-selector] Selector temporal: duración a 3 s');
+  assert.deepEqual(Object.keys(c.world.modules), ['obra-1'], 'no new building');
+  const o = c.orders.active('a');
+  assert.equal(o?.moduleId, 'obra-1');
+  assert.equal(o?.phase, 'building', 'the improvement goes ahead');
+});
+
+test('made-up ids in an improvement: by name to an existing building, else to the one improved; one part per building', async () => {
+  const c = colony(['a', 'b', 'c']);
+  c.order('Una vitrina');
+  await c.turn('a', 'PLAN: Vitrina de componentes\n- x');
+  c.head = 'c1';
+  await c.turn('a', 'CONSTRUIDO: vitrina');
+  c.order('Un selector de tiempo');
+  await c.turn('a', 'PLAN: Selector temporal animado\n- x');
+  c.head = 'c2';
+  await c.turn('a', 'CONSTRUIDO: selector');
+  c.order('Zoom total al hacer scroll', 'obra-2');
+  await c.turn('a', [
+    'PLAN: Zoom total por scroll',
+    '- zoom',
+    'PARTES:',
+    '- [obra-selector] Selector temporal animado: motor de zoom',
+    '- [obra-demo] Demo del selector: texto de la demo',
+    '- [obra-vitrina] Vitrina de componentes: nota del selector',
+  ].join('\n'));
+  assert.deepEqual(Object.keys(c.world.modules).sort(), ['obra-1', 'obra-2'], 'no new buildings');
+  const busy = c.orders.all().filter((o) => o.phase === 'building' || o.phase === 'queued');
+  assert.deepEqual(busy.map((o) => o.moduleId).sort(), ['obra-1', 'obra-2'], 'one drone per building');
+  assert.match(busy.find((o) => o.moduleId === 'obra-2')?.plan ?? '', /motor de zoom; texto de la demo/);
+});
+
+test('with the map, new buildings go on free flat land, spaced out, nearest the camp first', async () => {
+  const { generateWorld, nextSite, SITE_GAP } = await import('@pac/protocol');
+  const map = generateWorld({ seed: 7 });
+  let n = 0;
+  const orders = new Orders({ translator: new Translator(), units: () => ['a', 'b', 'c'], map, newId: () => String(++n) });
+  const tiles = ['Uno', 'Dos', 'Tres'].map((t) => {
+    const r = orders.order(t);
+    assert.ok(!('unknown' in r));
+    return orders.all().at(-1)!.tile!;
+  });
+  assert.deepEqual(tiles[0], nextSite(map, []));
+  for (const [i, a] of tiles.entries()) for (const b of tiles.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= SITE_GAP);
+});

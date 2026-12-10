@@ -27,8 +27,8 @@ export const BASES = {
   castle: { description: 'A castle: security, access, users, permissions, defence', tags: ['castillo', 'login', 'autentic', 'auth', 'contraseñ', 'password', 'permisos', 'permission', 'seguridad', 'security', 'acceso', 'access', 'roles', 'defensa', 'defense'] },
   apartments: { description: 'A block of flats: many parts together, data, storage, something big and orderly', tags: ['bloque', 'datos', 'data', 'base de datos', 'database', 'sql', 'almacén', 'almacen', 'storage', 'inventario', 'inventory', 'registro', 'archivo', 'archive'] },
   rocket: { description: 'A rocket on its pad: deploying, releasing, publishing, launching something', tags: ['cohete', 'despliegue', 'deploy', 'desplegar', 'release', 'publicar', 'publish', 'lanzamiento', 'launch', 'producción', 'produccion', 'production'] },
-  hangar: { description: 'A hangar: building and packaging, CI, pipelines, containers, compilers, workers and jobs', tags: ['build', 'compilar', 'compile', 'pipeline', 'ci', 'contenedor', 'container', 'docker', 'empaquetar', 'package', 'cola', 'queue', 'worker', 'tarea programada', 'cron', 'job'] },
-  antenna: { description: 'A radio mast with a dish: messages, notifications, email, chat, websockets, webhooks, talking to outside services', tags: ['antena', 'notificaci', 'notification', 'aviso', 'correo', 'email', 'mensaje', 'message', 'chat', 'websocket', 'webhook', 'integraci', 'integration', 'sms', 'push'] },
+  hangar: { description: 'A hangar, a workshop or factory: where things are made or processed. Automations, scripts and bots; converters, generators and importers; background processing, workers, jobs and queues; builds, CI, pipelines and containers', tags: ['hangar', 'taller', 'workshop', 'fábrica', 'fabrica', 'factory', 'automatiza', 'automation', 'script', 'bot', 'procesa', 'process', 'convert', 'generador', 'generator', 'importaci', 'importador', 'importer', 'lote', 'batch', 'build', 'compilar', 'compile', 'pipeline', 'ci', 'contenedor', 'container', 'docker', 'empaquetar', 'package', 'cola', 'queue', 'worker', 'tarea programada', 'cron', 'job'] },
+  tech_tower: { description: 'A technical tower, a lattice mast: messages, notifications, email, chat, websockets, webhooks, talking to outside services', tags: ['antena', 'torre técnica', 'mástil', 'mast', 'notificaci', 'notification', 'aviso', 'correo', 'email', 'mensaje', 'message', 'chat', 'websocket', 'webhook', 'integraci', 'integration', 'sms', 'push'] },
   lab: { description: 'A round research module: experiments, prototypes, AI and machine learning, analysis, science', tags: ['laboratorio', 'experimento', 'experiment', 'prototipo', 'prototype', 'ia', 'ai', 'llm', 'modelo', 'machine learning', 'análisis', 'analisis', 'analysis', 'ciencia', 'science', 'investigaci', 'research'] },
   watchtower: { description: 'A stone watchtower: watching over things, monitoring, logs, metrics, alerts, health checks', tags: ['vigía', 'vigia', 'vigila', 'monitor', 'log', 'métrica', 'metrica', 'metric', 'alerta', 'alert', 'salud', 'health', 'estado', 'status', 'observab', 'uptime'] },
 } as const satisfies Record<string, CatalogEntry>;
@@ -212,8 +212,8 @@ export const EMBLEMS = {
   astronaut: e('space/astronautA', 'astronauta, espacio, space, explorador, explorer, onboarding'),
   alien: e('space/alien', 'alienígena, extraterrestre, marciano, desconocido, unknown, invitado, guest'),
   rover: e('space/rover', 'vehículo explorador, explorar, explore, marte, mars, robot'),
-  satellite_dish: e('space/satelliteDish_detailed', 'antena parabólica, satélite, satellite, señal, signal, radar'),
-  radio_beacon: e('space/machine_wireless', 'baliza, radio, wifi, inalámbrico, wireless, iot, sensor'),
+  satellite_dish: e('space/satelliteDish_detailed', 'antena, antenna, antena parabólica, satélite, satellite, señal, signal, radar, emisión, broadcast, comunicaci, telecom'),
+  radio_beacon: e('space/machine_wireless', 'baliza, beacon, wifi, inalámbrico, wireless, iot, sensor'),
   rocket: e('space/rocket_topA', 'cohete, rocket, lanzar, despegue', 'The nose cone of a rocket'),
   cargo_spaceship: e('space/craft_cargoA', 'nave de carga, carguero espacial, transportar'),
   mining_spaceship: e('space/craft_miner', 'nave minera, minería, mining, extraer, extract, scraping'),
@@ -228,7 +228,24 @@ export const EMBLEMS = {
   generator: e('space/machine_generatorLarge', 'generador, energía, energy, electricidad, power, batería, battery'),
   fuel_tank: e('space/machine_barrelLarge', 'depósito, tanque, tank, combustible'),
   monorail: e('space/monorail_trainFront', 'monorraíl, monorail, tren futurista'),
-  computer: e('space/desk_computerCorner', 'ordenador, computer, pc, terminal, consola, console, escritorio, desk'),
+  computer: e('station/computer-screen', 'ordenador, computer, pc, terminal, consola, console, pantalla, screen, monitor'),
+  // Furniture: home and everyday life. No tags that start common words in orders («planta» is «plantilla», «compra» any shop).
+  laptop: e('furniture/laptop', 'portátil, laptop, notebook, teletrabajo, remote work, oficina en casa'),
+  double_bed: e('furniture/bedDouble', 'cama de matrimonio, habitación, room, reserva, booking, airbnb, casa rural'),
+  bunk_bed: e('furniture/bedBunk', 'litera, albergue, hostel, campamento, habitación compartida'),
+  bathtub: e('furniture/bathtub', 'bañera, baño, spa, relax, bienestar, wellness, higiene'),
+  books: e('furniture/books', 'libro, libros, books, lectura, biblioteca, library, documentación, docs, wiki'),
+  potted_plant: e('furniture/pottedPlant', 'maceta, plantas, houseplant, riego, jardinería de interior'),
+  radio: e('furniture/radio', 'radio, podcast, emisora, noticias, news'),
+  speaker: e('furniture/speaker', 'altavoz, speaker, audio, música, musica, music, sonido, playlist'),
+  retro_tv: e('furniture/televisionVintage', 'tele, televisión, television, tv, vídeo, video, streaming, series, cine, películas, movies'),
+  washing_machine: e('furniture/washer', 'lavadora, colada, laundry, lavandería, tintorería'),
+  fridge: e('furniture/kitchenFridge', 'nevera, frigorífico, fridge, despensa, caducidad, inventario de comida'),
+  sofa: e('furniture/loungeSofa', 'sofá, sofa, salón, hogar, home, descanso, muebles, furniture'),
+  office_chair: e('furniture/chairDesk', 'silla, oficina, office, coworking, empleo, jobs, rrhh, recursos humanos'),
+  trash_can: e('furniture/trashcan', 'papelera, borrar, eliminar, delete, trash, deshacer, undo'),
+  table_lamp: e('furniture/lampSquareTable', 'lámpara, lampara, lamp, luz, light, iluminación, modo oscuro, dark mode, noche'),
+  ceiling_fan: e('furniture/ceilingFan', 'ventilador, ventilación, refrigeración, cooling, aire acondicionado, clima'),
   stargate: e('space/gate_complex', 'portal, puerta estelar, teletransporte, teleport, redirección, redirect, proxy'),
   fossil: e('space/bones', 'huesos, fósil, dinosaurio, dinosaur, arqueología, antiguo'),
   // Nature
@@ -277,7 +294,7 @@ export const FACADES = {
  * the change are migrated once by the bridge (see bridge/src/migrate.ts).
  */
 export const OLD_IDS = {
-  base: { tienda: 'shop', casa: 'house', oficina: 'office', torre: 'tower', castillo: 'castle', bloque: 'apartments' },
+  base: { tienda: 'shop', casa: 'house', oficina: 'office', torre: 'tower', castillo: 'castle', bloque: 'apartments', antenna: 'tech_tower' },
   emblem: {
     nada: 'none', tomate: 'tomato', manzana: 'apple', sandia: 'watermelon', zanahoria: 'carrot', seta: 'mushroom', uvas: 'grapes', queso: 'cheese',
     pan: 'baguette', pizza: 'pizza', hamburguesa: 'burger', sushi: 'sushi', tarta: 'birthday_cake', helado: 'ice_cream', donut: 'donut', huevo: 'egg',

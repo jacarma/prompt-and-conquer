@@ -26,7 +26,8 @@ export interface Backend {
   /** The GitHub port, if this backend has it. */
   github?: {
     /** Checks and opens it. The token is sealed for the bridge (or plain, on this machine). An error message, or undefined. */
-    open(url: string, token: string): Promise<string | undefined>;
+    /** Done (undefined), an error message, or the repos to choose from (the token reaches several). */
+    open(url: string, token: string): Promise<string | undefined | { choose: string[] }>;
     close(): Promise<string | undefined>;
   };
   /** The setup card's data, if this backend has it. */
@@ -286,7 +287,11 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
         try {
           const r = await fetch(new URL('github/open', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ url, ...secret }) });
           if (r.status === 401) onStatus('unpaired');
-          if (r.ok) return undefined;
+          if (r.ok) {
+            const ok = (await r.json().catch(() => null)) as { choose?: unknown } | null;
+            const choose = Array.isArray(ok?.choose) ? ok.choose.filter((x): x is string => typeof x === 'string') : [];
+            return choose.length ? { choose } : undefined;
+          }
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
           return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
         } catch {

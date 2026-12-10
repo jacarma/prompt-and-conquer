@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { AguiEvent, DecisionOption, Interrupt, ModuleKind, Tile } from '@pac/protocol';
-import { decisionInterrupt, gameEvent, sizeFor } from '@pac/protocol';
+import { decisionInterrupt, gameEvent, nextSite, sizeFor } from '@pac/protocol';
+import type { WorldMap } from '@pac/protocol';
 import type { Design, EmblemId } from '@pac/protocol';
 import type { Architect } from './architect.ts';
 import { keywordArchitect } from './architect.ts';
@@ -102,6 +103,11 @@ export interface OrdersOptions {
    * repo, a building is built only when its own drone has pushed something.
    */
   authorOf?: (unit: string) => string | undefined;
+  /**
+   * The world's map, to put each new building on free flat land nearest the
+   * camp (see nextSite). Without it, a fixed list of sites (tests).
+   */
+  map?: WorldMap;
   /** For tests. */
   newId?: () => string;
 }
@@ -119,7 +125,7 @@ export interface Step {
   calls: HarnessCall[];
 }
 
-/** Building sites in the base clearing (radius 5), away from the camp. */
+/** Building sites without a map (tests): in the base clearing (radius 5), away from the camp. */
 const SITES: readonly Tile[] = [
   { x: -2, z: -2 }, { x: 2, z: -2 }, { x: 0, z: -3 }, { x: -3, z: 0 }, { x: 3, z: 0 }, { x: -3, z: -3 },
   { x: 3, z: -3 }, { x: -3, z: 3 }, { x: 2, z: 3 }, { x: -1, z: -4 }, { x: 1, z: -4 }, { x: 4, z: -1 }, { x: -4, z: -1 },
@@ -189,6 +195,7 @@ export class Orders {
   private later: (s: Step) => void;
   private units: () => readonly string[];
   private authorOf: (unit: string) => string | undefined;
+  private map: WorldMap | undefined;
   /** The architect's answers still on the way, for tests. */
   designing: Promise<unknown> = Promise.resolve();
 
@@ -201,6 +208,7 @@ export class Orders {
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
     this.repo = opts.repo;
+    this.map = opts.map;
     this.newId = opts.newId ?? (() => randomUUID().slice(0, 8));
     if (this.file && existsSync(this.file)) this.orders = JSON.parse(readFileSync(this.file, 'utf8')) as Order[];
   }
@@ -291,7 +299,7 @@ export class Orders {
         ...(fromQueue ? [gameEvent('game:notice', { message: o.improves ? tr('Sale de la cola la mejora de «{name}»', { name: o.name }) : tr('Sale de la cola: «{text}»', { text: clip(o.text, 80) }) })] : []),
         ...this.t.goTo(unit, o.tile, o.improves ? tr('Pensando la mejora') : tr('Pensando el encargo')),
       ],
-      calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), true)],
+      calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url, this.buildings()) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), true)],
     };
   }
 
@@ -349,7 +357,7 @@ export class Orders {
         gameEvent('game:notice', { message: tr('Mejora de «{name}»: «{text}»', { name: o.name, text: clip(text, 80) }) }),
         ...this.t.goTo(sessionKey, o.tile, tr('Pensando la mejora')),
       ],
-      calls: [this.say(o, improveMessage(this.player, o.name, last, text, this.repo?.url), true)],
+      calls: [this.say(o, improveMessage(this.player, o.name, last, text, this.repo?.url, this.buildings()), true)],
     };
   }
 
@@ -360,7 +368,8 @@ export class Orders {
     if (!o || o.decision) return none();
     const text = e.state === 'final' ? (e.text ?? '') : tr('Se ha parado: {why}', { why: e.error ?? (e.state === 'aborted' ? tr('cancelado') : 'error') });
     if (o.phase === 'talking') {
-      const plan = e.state === 'final' ? readPlan(text) : undefined;
+      const read = e.state === 'final' ? readPlan(text) : undefined;
+      const plan = read && { ...read, parts: this.resolveParts(o, read.parts) };
       if (plan) {
         // Several buildings (new ones, existing ones): each part on its own, with its own drone.
         if (plan.parts.length > 1 || (plan.parts.length === 1 && plan.parts[0]!.target !== 'new' && plan.parts[0]!.target !== mod(o))) {
@@ -466,7 +475,7 @@ export class Orders {
         const last = this.orders.filter((x) => mod(x) === mod(o) && x.phase === 'done').at(-1);
         const m = o.lastMessage
           ?? (o.phase === 'building' ? { text: buildMessage(o.name, this.repo?.url) }
-            : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), fresh: true });
+            : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url, this.buildings()) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), fresh: true });
         this.save();
         return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')), calls: [this.say(o, m.text, m.fresh)] };
       }
@@ -518,14 +527,36 @@ export class Orders {
   }
 
   /**
+   * A part in brackets with an id means an existing building, even when the
+   * agent got the id wrong: an unknown id goes to the building of that name,
+   * or else to the one being improved (in a new order there is none: it's new).
+   * Parts that land on the same building become one, so it gets one drone.
+   */
+  private resolveParts(o: Order, parts: PlanPart[]): PlanPart[] {
+    const buildings = this.buildings();
+    const norm = (s: string) => s.trim().toLowerCase();
+    const resolved = parts.map((p): PlanPart => {
+      if (p.target === 'new' || p.target === mod(o) || buildings.some((b) => b.id === p.target)) return p;
+      const named = buildings.find((b) => norm(b.name) === norm(p.name));
+      return { ...p, target: named?.id ?? (o.improves ? mod(o) : 'new') };
+    });
+    const out: PlanPart[] = [];
+    for (const p of resolved) {
+      const same = p.target !== 'new' ? out.find((q) => q.target === p.target) : undefined;
+      if (same) same.text = `${same.text}; ${p.text}`;
+      else out.push({ ...p });
+    }
+    return out;
+  }
+
+  /**
    * An order agreed as several parts: the first one that fits it (a new
    * building, or the building it already improves) stays with its drone; the
    * rest become orders of their own, agreed already, for free drones or the queue.
    */
   private async split(o: Order, plan: { name: string; plan: string; parts: PlanPart[] }): Promise<Step> {
     const built = (id: string) => this.orders.filter((x) => mod(x) === id && x.phase === 'done').at(-1);
-    // Parts for buildings that don't exist go as new ones.
-    const parts = plan.parts.map((p) => (p.target !== 'new' && p.target !== mod(o) && !built(p.target) ? { ...p, target: 'new' } : p));
+    const parts = plan.parts;
     const mineIndex = parts.findIndex((p) => (o.improves ? p.target === mod(o) : p.target === 'new'));
     const names = parts.map((p) => p.name);
     const others = (i: number) => names.filter((_, j) => j !== i);
@@ -732,6 +763,8 @@ export class Orders {
 
   private freeSite(): Tile {
     const used = this.orders.filter((o) => o.tile && o.phase !== 'discarded').map((o) => o.tile!);
+    const site = this.map ? nextSite(this.map, used) : undefined;
+    if (site) return site;
     const free = SITES.find((s) => !used.some((u) => u.x === s.x && u.z === s.z));
     if (free) return free;
     // Past the clearing: a spiral outwards, best effort.
@@ -753,9 +786,9 @@ const none = (): Step => ({ events: [], calls: [] });
 /** The building an order works on. */
 const mod = (o: Order): string => o.moduleId ?? o.id;
 
-function improveMessage(player: string, name: string, last: Order, text: string, repo: string | undefined): string {
+function improveMessage(player: string, name: string, last: Order, text: string, repo: string | undefined, buildings: { id: string; name: string }[] = []): string {
   return [
-    `[Prompt & Conquer] Mejora de «${name}», que ya está construido${repo ? ` en ${repo} (rama main)` : ''}.`,
+    `[Prompt & Conquer] Mejora de «${name}» [${mod(last)}], que ya está construido${repo ? ` en ${repo} (rama main)` : ''}.`,
     last.plan ? `Lo que se acordó entonces:\n${last.plan}` : '',
     last.summary ? `Lo que se dijo al terminar: ${last.summary}` : '',
     '',
@@ -764,6 +797,8 @@ function improveMessage(player: string, name: string, last: Order, text: string,
     'Mira cómo está ahora, y pregunta lo que necesites con tu herramienta de preguntas (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
     'Cuando no te quede nada por preguntar, termina tu turno con una línea «PLAN:» con un nombre corto para la mejora y, debajo, de 3 a 5 líneas con lo que vas a cambiar. Te diré adelante enseguida.',
     PARTS_HELP.replace('3. ', ''),
+    `   Lo que cambia en «${name}» va en una línea [${mod(last)}].`,
+    ...(buildings.length ? [`Edificios que ya existen: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.`] : []),
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 

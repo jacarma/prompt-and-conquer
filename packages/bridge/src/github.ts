@@ -14,15 +14,38 @@ import { tr } from './lang.ts';
 
 export interface RepoRef { owner: string; name: string; web: string; clone: string }
 
-/** github.com/owner/name in its usual spellings; anything else, no. */
+/**
+ * A GitHub repo however it was copied: «owner/name», its page (any page of
+ * it: …/tree/main, …?tab=readme), its clone URL, or its SSH address. Other hosts, no.
+ */
 export function parseRepo(input: string): RepoRef | undefined {
-  const m = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]{1,39})\/([\w.-]{1,100}?)(?:\.git)?\/?$/.exec(input.trim());
+  const s = input.trim().replace(/[?#].*$/, '');
+  const m = /^(?:(?:(?:https?|ssh|git):\/\/)?(?:git@)?(?:www\.)?github\.com[/:])?([A-Za-z0-9-]{1,39})\/([\w.-]{1,100}?)(?:\.git)?(?:\/.*)?$/.exec(s);
   if (!m || m[2] === '.' || m[2] === '..') return undefined;
   const [, owner, name] = m as unknown as [string, string, string];
   return { owner, name, web: `https://github.com/${owner}/${name}`, clone: `https://github.com/${owner}/${name}.git` };
 }
 
 type Check = { ok: true; main?: string } | { ok: false; message: string };
+
+/** The repos a token reaches (the first 100), or what to tell the player. */
+export async function listRepos(token: string, get: typeof fetch = fetch): Promise<RepoRef[] | string> {
+  let r: Response;
+  try {
+    r = await get('https://api.github.com/user/repos?per_page=100&sort=updated', {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'prompt-and-conquer' },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    return tr('No se pudo hablar con GitHub. ¿Hay conexión?');
+  }
+  if (r.status === 401) return tr('GitHub no acepta el token: ¿caducado, o mal copiado?');
+  if (!r.ok) return `GitHub contestó ${r.status}.`;
+  const repos = ((await r.json()) as { full_name?: unknown }[])
+    .map((x) => (typeof x.full_name === 'string' ? parseRepo(x.full_name) : undefined))
+    .filter((x): x is RepoRef => !!x);
+  return repos.length ? repos : tr('El token no llega a ningún repo: en «Repository access», elige «Only select repositories» y el repo.');
+}
 
 /**
  * Whether `token` is right for `repo`: it reaches it, it is fine-grained (a
@@ -93,9 +116,16 @@ export async function pushMain(gitDir: string, clone: string, token: string, sha
 
 interface Saved { url: string; clone: string; token: string; pushed?: string }
 
+/** Opening the port: done (undefined), an error message, or the repos to choose from (the token reaches several). */
+export type OpenResult = undefined | string | { choose: string[] };
+
 export interface GithubPort {
-  /** Opens it with this repo and token, after checking them. An error message, or undefined. */
-  open(url: string, token: string): Promise<string | undefined>;
+  /**
+   * Opens it with this repo and token, after checking them. With no repo
+   * (`url` empty), the one the token reaches; if it reaches several, they
+   * come back to choose from (owner/name).
+   */
+  open(url: string, token: string): Promise<OpenResult>;
   close(): void;
   stop(): void;
 }
@@ -151,10 +181,19 @@ export function githubPort(opts: {
 
   return {
     async open(url, token) {
-      const repo = parseRepo(url);
-      if (!repo) return tr('Eso no parece un repo de GitHub (github.com/usuario/repo).');
       const t = token.trim();
       if (!/^[\w-]{20,255}$/.test(t)) return tr('Eso no parece un token de GitHub.');
+      // No repo chosen: the token knows (a fine-grained token for one repo reaches only that one).
+      let repo: RepoRef | undefined;
+      if (url.trim()) {
+        repo = parseRepo(url);
+        if (!repo) return tr('Eso no parece un repo de GitHub (usuario/repo, o su dirección).');
+      } else {
+        const all = await listRepos(t, opts.fetch);
+        if (typeof all === 'string') return all;
+        if (all.length > 1) return { choose: all.map((r) => `${r.owner}/${r.name}`) };
+        repo = all[0]!;
+      }
       const c = await checkRepo(repo, t, opts.fetch);
       if (!c.ok) return c.message;
       if (c.main && !(await isInMain(opts.gitDir, c.main))) {

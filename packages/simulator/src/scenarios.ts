@@ -12,10 +12,12 @@ import type { SimContext } from './simulator.ts';
 export async function firstWeek(ctx: SimContext): Promise<void> {
   const { fact, wait, ask } = ctx;
 
+  // A world just founded: the mothership lands first (about 5 s), then the work starts.
+  fact('game:world_founded', { name: 'Demo', at: Date.now() });
   fact('game:clock', { day: 1 });
   fact('game:agent_moved', { agentId: 'builder', role: 'builder', tile: { x: 0, z: 1 }, activity: 'En el campamento' });
   fact('game:agent_moved', { agentId: 'scout', role: 'scout', tile: { x: -1, z: 1 }, activity: 'En el campamento' });
-  await wait(1500);
+  await wait(6000);
 
   // Landing
   fact('game:module_planned', { moduleId: 'landing', name: 'Landing', kind: 'web', tile: { x: -2, z: -2 } });

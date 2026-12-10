@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
-import { gameEvent, isGameEvent } from '@pac/protocol';
+import { gameEvent, generateWorld, isGameEvent } from '@pac/protocol';
 import type { Port, Remote } from '@pac/protocol';
 import type { EventLog } from './log.ts';
 import { Translator } from './translate.ts';
@@ -101,6 +101,8 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
   const orders = new Orders({
     translator, architect, units, authorOf: (u) => (sh.workspace ? `dron-${units().indexOf(u) + 1}` : undefined), file: join(worldData, 'orders.json'), ...(repo ? { repo } : {}), ...(sh.player ? { player: sh.player } : {}),
     later: (step) => apply(step),
+    // The same peninsula the client draws from the seed: buildings go on free flat land.
+    map: generateWorld({ seed: world.seed }),
   });
   publish(orders.reopen());
   void orders.backfill().then(publish);

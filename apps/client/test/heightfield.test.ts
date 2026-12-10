@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Cell, cellAt, generateWorld } from '../src/scene/worldgen.ts';
+import { Cell, cellAt, generateWorld } from '@pac/protocol';
 import { PATH_DIP, SNAP, heightAt, heightField } from '../src/scene/heightfield.ts';
 
 const seeds = [7, 11, 42];

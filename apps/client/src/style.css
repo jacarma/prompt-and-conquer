@@ -23,6 +23,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .ghsteps { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
 .ghsteps li { margin-bottom: 6px; }
 #ghCard .txt { margin-bottom: 8px; }
+#ghPickWarn { color: var(--alert); margin-bottom: 8px; }
 .worlds { list-style: none; margin: 8px 0 12px; padding: 0; }
 .worlds li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid #3a3d36; }
 .worlds li small { color: var(--mute); font-size: 12px; }
@@ -41,6 +42,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .tag.fire { background: rgba(120, 30, 10, 0.9); color: #ffd2bd; }
 .tag.fog { color: var(--mute); }
 .tag.pick { pointer-events: auto; border: 0; color: var(--ink); font-family: inherit; cursor: pointer; padding: 6px 8px; }
+/* A hidden label takes no taps (they go to whatever is under it): more specific than .tag.pick. */
+.tag.hid, .tag.pick.hid { opacity: 0; pointer-events: none; }
 .tag.two { white-space: pre-line; text-align: center; line-height: 1.35; }
 .tag.shut { color: #ff9b8a; }
 .tag.wip { color: #ffcf7a; }

@@ -131,17 +131,20 @@
     <div class="k px">PUERTO DE GITHUB</div>
     <h2>Copia este mundo en tu GitHub</h2>
     <ol class="ghsteps" data-lang="es">
-      <li>Crea un repo <b>nuevo y vacío</b>, solo para esto: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>. Nunca uno que te importe.</li>
-      <li>Crea un token <i>fine-grained</i>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">nuevo token</a>. En <b>Repository access</b>, «Only select repositories» y ese repo. En <b>Permissions</b>, solo <b>Contents: Read and write</b>. Caducidad corta.</li>
-      <li>Pega aquí los dos.</li>
+      <li>Crea un repo <b>nuevo y vacío</b>, solo para esto: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>.</li>
+      <li>Crea un token <i>fine-grained</i>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">nuevo token</a>. En <b>Repository access</b>, «Only select repositories» y ese repo. En <b>Permissions</b>, solo <b>Contents: Read and write</b> (GitHub añade solo <b>Metadata</b>, de lectura). Caducidad corta.</li>
+      <li>Pega aquí el token. El repo lo encuentra el juego.</li>
     </ol>
     <ol class="ghsteps" data-lang="en" hidden>
-      <li>Create a <b>new, empty</b> repo, just for this: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>. Never one you care about.</li>
-      <li>Create a <i>fine-grained</i> token: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">new token</a>. Under <b>Repository access</b>, «Only select repositories» and that repo. Under <b>Permissions</b>, only <b>Contents: Read and write</b>. A short expiration.</li>
-      <li>Paste both here.</li>
+      <li>Create a <b>new, empty</b> repo, just for this: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>.</li>
+      <li>Create a <i>fine-grained</i> token: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">new token</a>. Under <b>Repository access</b>, «Only select repositories» and that repo. Under <b>Permissions</b>, only <b>Contents: Read and write</b> (GitHub adds <b>Metadata</b>, read-only, by itself). A short expiration.</li>
+      <li>Paste the token here. The game finds the repo.</li>
     </ol>
-    <input class="txt" id="ghUrl" placeholder="https://github.com/tu-usuario/tu-repo" autocomplete="off" autocapitalize="off" spellcheck="false">
     <input class="txt" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="ghPick" hidden>
+      <p class="risk" id="ghPickWarn"></p>
+      <select class="txt" id="ghRepo"></select>
+    </div>
     <p class="risk" id="ghWarn"></p>
     <div class="row">
       <button class="ghost" id="ghClose" type="button">Cancelar</button>

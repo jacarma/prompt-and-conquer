@@ -23,7 +23,7 @@ export function createPortCard(
 ) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const dialog = $('portCard'), list = $('portList');
-  const gh = { card: $('ghCard'), url: $<HTMLInputElement>('ghUrl'), token: $<HTMLInputElement>('ghToken'), warn: $('ghWarn'), go: $<HTMLButtonElement>('ghGo') };
+  const gh = { card: $('ghCard'), pick: $('ghPick'), pickWarn: $('ghPickWarn'), repo: $<HTMLSelectElement>('ghRepo'), token: $<HTMLInputElement>('ghToken'), warn: $('ghWarn'), go: $<HTMLButtonElement>('ghGo') };
   /** Only this port's card (opened from the map), or all of them. */
   let only: PortKind | undefined;
   /** The port whose «close» is waiting for a yes. */
@@ -173,30 +173,46 @@ export function createPortCard(
 
   function openGithub() {
     close();
-    gh.url.value = '';
     gh.token.value = '';
+    choosing(undefined);
     // Where the token goes, and how: said before it is typed.
     const sealed = !!pairing.sealKey();
     gh.go.disabled = !sealed && !onThisMachine();
     gh.warn.textContent = onThisMachine()
       ? t('El token se queda en este ordenador, con el juego. El agente nunca lo ve.')
       : sealed
-        ? t('El token viaja cifrado: solo el juego, en tu ordenador, puede leerlo. Aun así, en una Wi-Fi que no es tuya, mejor escríbelo en el ordenador.')
+        ? ''
         : t('Este móvil se emparejó sin la clave para cifrar el token: vuelve a escanear el QR del juego, o hazlo en el ordenador.');
     gh.card.classList.add('on');
   }
   gh.go.addEventListener('click', async () => {
     if (!github) return;
     gh.go.disabled = true;
-    const error = await github.open(gh.url.value, gh.token.value);
+    const r = await github.open(gh.pick.hidden ? '' : gh.repo.value, gh.token.value);
     gh.go.disabled = false;
-    if (error) return toast(error);
+    if (typeof r === 'string') return toast(r);
+    if (r) return choosing(r.choose);
     gh.token.value = '';
     gh.card.classList.remove('on');
     onAction('github', true);
     toast(t('Puerto de GitHub abierto: cada versión nueva se copiará allí.'));
   });
   $('ghClose').addEventListener('click', () => { gh.token.value = ''; gh.card.classList.remove('on'); });
+  // A token for several repos: which one, said plainly that it can write to all of them.
+  function choosing(repos: string[] | undefined) {
+    gh.pick.hidden = !repos;
+    gh.repo.replaceChildren(...(repos ?? []).map((name) => {
+      const o = document.createElement('option');
+      o.value = name;
+      o.textContent = name;
+      return o;
+    }));
+    gh.pickWarn.textContent = repos
+      ? t('Este token puede escribir en {n} repos, no solo en el que elijas: si se filtra, llega a todos. Mejor uno solo para ese repo. Si sigues, elige el repo y pulsa «Conectar».', { n: repos.length })
+      : '';
+  }
+  // A different token: its repos, asked again.
+  gh.token.addEventListener('input', () => { if (!gh.pick.hidden) choosing(undefined); });
 
   function close() {
     dialog.classList.remove('on');

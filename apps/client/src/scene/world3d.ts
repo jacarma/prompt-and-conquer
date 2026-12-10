@@ -8,16 +8,20 @@ import { assembleBuilding } from './assemble.ts';
 import type { Tuning } from './tuning.ts';
 import { emptyTuning } from './tuning.ts';
 import { GROUND_Y, Layout, STEP, WATER_Y, buildChunks, decorate, earthPatches, waterPlane } from './terrain.ts';
+import type { Prop } from './terrain.ts';
 import { landMesh } from './landmesh.ts';
 import { heightField } from './heightfield.ts';
-import { Cell, cellAt, generateWorld } from './worldgen.ts';
-import type { WorldOpts } from './worldgen.ts';
+import { Cell, cellAt, generateWorld, portTiles } from '@pac/protocol';
+import type { WorldOpts } from '@pac/protocol';
 
-// As in Kenney's own scenes: looking at the map along a diagonal, from above, through a narrow lens.
+// Looking at the map nearly from the front, from above, through a narrow lens.
 const TILT = THREE.MathUtils.degToRad(40); // camera pitch above the horizon
-const YAW = THREE.MathUtils.degToRad(45); // turned to see the map corner-on
+/** Turn around the vertical: a little, so buildings show a side as well as their front; ?yaw=0 face-on, ?yaw=45 corner-on as in Kenney's scenes. */
+const YAW = THREE.MathUtils.degToRad(Number(new URLSearchParams(location.search).get('yaw') ?? 15));
 /** Vertical field of view: narrow, so the perspective adds depth without bending the map much. */
 const FOV = 22;
+/** How far (in tiles, each way) from a building's centre trees and rocks are cleared: its tile and a little of the next. */
+const PROP_CLEAR = 0.9;
 const IDLE_MS = 12000; // stop rendering after this long without anything to show
 const FRAME_MS = 33; // animation cap: 30 fps
 const ZOOM_MIN = 1.2, ZOOM_MAX = 9; // close enough to read an emblem on a phone
@@ -54,7 +58,7 @@ const WOOD = mat(0x8a5a32), WHITE = mat(0xf1ede4), LAMP = mat(0xffe08a, { emissi
  * rest and from which they set out. From simple shapes: a disc on three legs,
  * a dome, a ring of lights, a ramp down towards the camera. Base at y = 0.
  */
-function makeShip(): { obj: THREE.Group; top: number } {
+function makeShip(): { obj: THREE.Group; top: number; ramp: THREE.Object3D; lights: THREE.MeshStandardMaterial } {
   const obj = new THREE.Group();
   const hull = mat(0xc9ccd1, { metalness: 0.35, roughness: 0.5 });
   const band = mat(0x3c7bd9, { metalness: 0.2 });
@@ -83,11 +87,28 @@ function makeShip(): { obj: THREE.Group; top: number } {
     leg.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
     add(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 10), band, Math.cos(a) * 0.8, 0.015, Math.sin(a) * 0.8);
   }
-  // The ramp, down to the ground on the camera's side.
-  const ramp = add(new THREE.BoxGeometry(0.34, 0.03, 0.62), band, 0, 0.15, 0.8);
-  ramp.rotation.x = 0.46;
-  return { obj, top: 1.04 };
+  // The ramp, down to the ground on the camera's side: hinged at the hull, so it can open.
+  const ramp = new THREE.Group();
+  ramp.position.set(0, 0.29, 0.52);
+  ramp.rotation.x = RAMP_DOWN;
+  obj.add(ramp);
+  const plank = add(new THREE.BoxGeometry(0.34, 0.03, 0.62), band, 0, 0, 0.31);
+  obj.remove(plank);
+  ramp.add(plank);
+  return { obj, top: 1.04, ramp, lights: light };
 }
+/** The ramp's angle: down to the ground, or shut against the hull. */
+const RAMP_DOWN = 0.46, RAMP_UP = -1.1;
+
+/**
+ * The landing, when a world is founded: the mothership comes down from the
+ * sky, slowing, turning less and less; dust when it touches down; then its
+ * lights come on and the ramp opens. In ms from the start.
+ */
+const LAND = { from: 9, down: 3200, dust: 900, lights: 3500, ramp: [3700, 4600], end: 4800 } as const;
+/** A world founded this long ago (or less) lands when it is first shown: right after founding, not later. */
+const LAND_RECENT_MS = 120_000;
+const easeOut = (x: number) => 1 - (1 - x) ** 3;
 
 /**
  * A port, from simple shapes (no kit has one): a striped lighthouse on the
@@ -135,8 +156,19 @@ function fit(o: THREE.Object3D, size: number): THREE.Object3D {
 }
 
 /**
- * A unit. At a building site it works: it hops between points around the
- * building, turns to it, and welds (a flickering spark and a warm light).
+ * Where a drone works: the building's box (world units), from its foot to
+ * the top of its body. Drones fly around it, a little off its walls.
+ */
+interface Site { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number }
+/** How far off the walls drones fly (their own size, and a little air). */
+const WALL_GAP = 0.2;
+const sameSite = (a: Site | undefined, b: Site | undefined) =>
+  !!a && !!b && a.x0 === b.x0 && a.x1 === b.x1 && a.z0 === b.z0 && a.z1 === b.z1 && a.y0 === b.y0 && a.y1 === b.y1;
+
+/**
+ * A unit. At a building site it works: it goes round the building's walls
+ * (never through it) from spot to spot, mostly on the sides the camera
+ * sees, turns to the wall and welds (a flickering spark and a warm light).
  */
 interface Drone {
   obj: THREE.Object3D;
@@ -144,10 +176,13 @@ interface Drone {
   phase: number;
   spark: THREE.Mesh;
   light: THREE.PointLight;
-  /** The middle of the building it works on, if any. */
-  work?: THREE.Vector3 | undefined;
-  /** Current point around the building, and when to move on. */
-  spot: THREE.Vector3;
+  /** The building it works on, if any. */
+  work?: Site | undefined;
+  /** Where it is along the walls (a distance round the building's outline, from its front-left corner), where it's going, and at what height. */
+  s?: number | undefined;
+  sTo: number;
+  yTo: number;
+  /** When to move on to another spot. */
   nextSpot: number;
   /** A crew drone: it lives in the townhall ship and is hidden there. */
   home?: boolean;
@@ -173,7 +208,10 @@ export class World3D {
   private probeMark?: THREE.LineLoop;
   /** From the target towards the camera (unit length; the distance follows the zoom). */
   private offset = new THREE.Vector3(Math.sin(YAW) * Math.cos(TILT), Math.sin(TILT), Math.cos(YAW) * Math.cos(TILT));
-  private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number }>();
+  private modules = new Map<string, { sig: string; obj: THREE.Object3D; top: number; box: THREE.Box3 }>();
+  /** Trees and rocks, to clear where buildings stand; and the building tiles they were last cleared for. */
+  private props: Prop[] = [];
+  private cleared = '';
   private lastState: WorldState | null = null;
   private tuning: Tuning = emptyTuning();
   private loading = new Set<string>();
@@ -199,6 +237,10 @@ export class World3D {
   private shipTop!: THREE.Vector3;
   /** A camera move under way (zoom out, then in to a spot). */
   private fly: { t0: number; from: THREE.Vector3; to: THREE.Vector3; zoom0: number; zoomTo: number } | undefined;
+  /** The mothership landing (see LAND), while it lasts; and whether this world was checked for it. */
+  private landing: { t0: number; dust: THREE.Group } | undefined;
+  private landChecked = false;
+  private shipParts!: { ramp: THREE.Object3D; lights: THREE.MeshStandardMaterial; ground: THREE.Vector3 };
   private raycaster = new THREE.Raycaster();
   /** Called after each render, to place HTML overlays. */
   onProject: (project: (p: THREE.Vector3) => { x: number; y: number }) => void = () => {};
@@ -233,7 +275,9 @@ export class World3D {
     const field = heightField(map);
     this.land = landMesh(field, { step: STEP, floor: WATER_Y - 0.1, at: (x, z, y) => this.layout.abs(x, z, y) });
     this.scene.add(this.land);
-    this.scene.add(buildChunks(models, decorate(map, field), this.layout));
+    const chunks = buildChunks(models, decorate(map, field), this.layout);
+    this.props = chunks.props;
+    this.scene.add(chunks.obj);
     this.scene.add(earthPatches(map, this.layout, field));
     // The townhall ship, on the camp: where the agents' drones rest.
     const ship = makeShip();
@@ -241,6 +285,11 @@ export class World3D {
     ship.obj.rotation.y = 0.2;
     ship.obj.userData['ship'] = true;
     this.ship = ship.obj;
+    this.shipParts = { ramp: ship.ramp, lights: ship.lights, ground: ship.obj.position.clone() };
+    // Unseen until the world's history comes in: a world just founded lands it, any other shows it.
+    // (A world with no history at all, from before founding was an event, shows it after a moment.)
+    ship.obj.visible = false;
+    setTimeout(() => { if (!this.ship!.visible && !this.landing) { this.ship!.visible = true; this.wake(); } }, 2000);
     this.scene.add(ship.obj);
     this.shipTop = this.layout.rel(0, 1.4, GROUND_Y + ship.top);
     this.resize();
@@ -252,6 +301,13 @@ export class World3D {
   /** Makes the scene match the world state. Cheap to call on every change. */
   sync(state: WorldState): void {
     this.lastState = state;
+    // A world just founded: the mothership lands, once (the first time its founding is seen, if recent).
+    if (!this.landChecked && state.founded !== undefined) {
+      this.landChecked = true;
+      if (Date.now() - state.founded < LAND_RECENT_MS) this.startLanding();
+    }
+    const known = state.founded !== undefined || state.log.length > 0 || Object.keys(state.agents).length > 0 || Object.keys(state.modules).length > 0;
+    if (known && !this.landing) this.ship!.visible = true;
     for (const [id, cur] of this.modules) {
       if (state.modules[id]) continue;
       // Gone (an order discarded before it was built).
@@ -287,9 +343,11 @@ export class World3D {
       }
       obj.userData['moduleId'] = m.id;
       this.scene.add(obj);
-      this.modules.set(m.id, { sig, obj, top });
+      obj.updateMatrixWorld(true);
+      this.modules.set(m.id, { sig, obj, top, box: new THREE.Box3().setFromObject(obj) });
       this.shadowsDirty = true;
     }
+    this.clearProps(state);
     for (const a of Object.values(state.agents)) {
       // A building under construction where the unit stands: it works on it,
       // unless it is waiting for the player (then it just hovers, with a «?»).
@@ -297,7 +355,7 @@ export class World3D {
       const site = Object.values(state.modules).find((m) => m.tile.x === a.tile.x && m.tile.z === a.tile.z);
       const asking = state.decisions.some((d) => d.threadId === a.id);
       const top = site ? this.modules.get(site.id)?.top ?? GROUND_Y + moduleStack(site).length * FLOOR_H : undefined;
-      const work = site && !asking ? this.layout.rel(site.tile.x, site.tile.z, (GROUND_Y + top!) / 2) : undefined;
+      const work = site && !asking ? this.siteOf(site, top!) : undefined;
       this.syncAgent(a, work, top);
       this.syncHelpers(a.id, work, a.helpers ?? 0);
     }
@@ -310,7 +368,16 @@ export class World3D {
     this.wake();
   }
 
-  private syncAgent(a: Agent, work: THREE.Vector3 | undefined, siteTop?: number): void {
+  /** A building's box for drones to work around: its walls, from the ground to the top of its body (not its emblem). */
+  private siteOf(m: Module, top: number): Site {
+    const b = this.modules.get(m.id)?.box;
+    const c = this.layout.rel(m.tile.x, m.tile.z);
+    return b
+      ? { x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, y0: GROUND_Y, y1: top }
+      : { x0: c.x - 0.35, x1: c.x + 0.35, z0: c.z - 0.35, z1: c.z + 0.35, y0: GROUND_Y, y1: top };
+  }
+
+  private syncAgent(a: Agent, work: Site | undefined, siteTop?: number): void {
     // Hover beside the building, above it if it is tall.
     const target = this.layout.rel(a.tile.x, a.tile.z, Math.max(1.5, (siteTop ?? 0) + 0.3)).add(new THREE.Vector3(0.35, 0, 0.25));
     let d = this.drones.get(a.id);
@@ -324,12 +391,11 @@ export class World3D {
       // Always in the scene (intensity 0 when idle): adding lights later would recompile every material.
       const light = new THREE.PointLight(0xffb84d, 0, 1.6, 2);
       this.scene.add(obj, spark, light);
-      d = { obj, target, phase: this.drones.size * 1.7, spark, light, spot: target.clone(), nextSpot: 0 };
+      d = { obj, target, phase: this.drones.size * 1.7, spark, light, sTo: 0, yTo: 0, nextSpot: 0 };
       this.drones.set(a.id, d);
     }
     d.target.copy(target);
-    d.work = work;
-    if (!work) { d.spark.visible = false; d.light.intensity = 0; }
+    this.setWork(d, work);
   }
 
   private tuningSig = '';
@@ -355,12 +421,7 @@ export class World3D {
 
   /** Where each port stands: the harbor, and the next stretch of coast for GitHub's. */
   portTile(kind: PortKind): { x: number; z: number } {
-    const m = this.layout.map;
-    if (kind === 'preview') return m.harbor;
-    const z = Math.min(m.d - 1, m.harbor.z + 3);
-    let x = m.base.x;
-    while (x < m.w - 1 && cellAt(m, x + 1, z) !== Cell.Sea) x++;
-    return { x, z };
+    return portTiles(this.layout.map)[kind];
   }
 
   /** The middle of a port, for the camera. */
@@ -425,11 +486,13 @@ export class World3D {
   /** A port's crew drone (yellow): it works at the tower while the port really works. */
   private syncCrew(kind: PortKind, working: boolean): void {
     const at = this.portTile(kind);
-    this.syncMini(`crew:${kind}`, working ? this.layout.abs(at.x + 0.1, at.z, GROUND_Y + 0.6) : undefined, 0xf2c230, kind === 'github' ? 4.1 : 3.1);
+    // The tower: a thin box, low down.
+    const c = this.layout.abs(at.x + 0.1, at.z, GROUND_Y);
+    this.syncMini(`crew:${kind}`, working ? { x0: c.x - 0.2, x1: c.x + 0.2, z0: c.z - 0.2, z1: c.z + 0.2, y0: GROUND_Y + 0.3, y1: GROUND_Y + 0.9 } : undefined, 0xf2c230, kind === 'github' ? 4.1 : 3.1);
   }
 
   /** An agent's helpers (its subagents, light blue): small drones working at its building with it. */
-  private syncHelpers(agentId: string, work: THREE.Vector3 | undefined, count: number): void {
+  private syncHelpers(agentId: string, work: Site | undefined, count: number): void {
     for (let i = 0; i < 3; i++) this.syncMini(`helper:${agentId}:${i}`, work && i < count ? work : undefined, 0x6ec6ff, 1.3 + i * 2.1);
   }
 
@@ -437,7 +500,7 @@ export class World3D {
    * A small drone that isn't an agent of its own: it comes out of the
    * townhall ship to work at `work`, and goes back in (hidden there) without it.
    */
-  private syncMini(id: string, work: THREE.Vector3 | undefined, color: number, phase: number): void {
+  private syncMini(id: string, work: Site | undefined, color: number, phase: number): void {
     let d = this.drones.get(id);
     if (!work && !d) return;
     if (!d) {
@@ -450,12 +513,18 @@ export class World3D {
       spark.visible = false;
       const light = new THREE.PointLight(0xffb84d, 0, 1.4, 2);
       this.scene.add(obj, spark, light);
-      d = { obj, target: this.shipTop.clone(), phase, spark, light, spot: this.shipTop.clone(), nextSpot: 0, home: true };
+      d = { obj, target: this.shipTop.clone(), phase, spark, light, sTo: 0, yTo: 0, nextSpot: 0, home: true };
       this.drones.set(id, d);
     }
     if (work) d.obj.visible = true;
-    d.target.copy(work ?? this.shipTop);
-    d.work = work?.clone();
+    d.target.copy(work ? new THREE.Vector3((work.x0 + work.x1) / 2, (work.y0 + work.y1) / 2, (work.z0 + work.z1) / 2) : this.shipTop);
+    this.setWork(d, work);
+  }
+
+  /** A drone's site: a new one starts it off again, from the nearest wall. */
+  private setWork(d: Drone, work: Site | undefined): void {
+    if (!sameSite(d.work, work)) { d.s = undefined; d.nextSpot = 0; }
+    d.work = work;
     if (!work) { d.spark.visible = false; d.light.intensity = 0; }
   }
 
@@ -511,6 +580,114 @@ export class World3D {
     return this.layout.rel(m.tile.x, m.tile.z, top + 0.3);
   }
 
+  /**
+   * Where a building's name goes: on the ground at the foot of its front,
+   * on its front like a shop sign, or above its roof. The front is the side
+   * that faces the camera; the height is the body's, not its emblem's.
+   */
+  labelSpot(state: WorldState, moduleId: string, where: 'floor' | 'facade' | 'roof'): THREE.Vector3 | null {
+    const m = state.modules[moduleId];
+    const b = this.modules.get(moduleId);
+    if (!m || !b) return null;
+    const c = b.box.getCenter(new THREE.Vector3());
+    const front = new THREE.Vector3(this.offset.x, 0, this.offset.z).normalize();
+    // From the centre out to the box's side, along the camera's direction on the ground.
+    const half = b.box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const reach = Math.min(half.x / Math.max(1e-6, Math.abs(front.x)), half.z / Math.max(1e-6, Math.abs(front.z)));
+    const at = c.addScaledVector(front, reach + 0.05);
+    if (where === 'roof') return at.set(c.x, b.top + 0.1, c.z);
+    if (where === 'facade') return at.setY(GROUND_Y + (b.top - GROUND_Y) * 0.65);
+    return at.setY(GROUND_Y + 0.15);
+  }
+
+  /**
+   * Trees and rocks give way to buildings: what stands on a building's tile
+   * is hidden (and back if the building goes). Only when the tiles change.
+   */
+  private clearProps(state: WorldState): void {
+    const sites = Object.values(state.modules).map((m) => ({ x: this.layout.map.base.x + m.tile.x, z: this.layout.map.base.z + m.tile.z }));
+    const key = sites.map((s) => `${s.x},${s.z}`).sort().join(';');
+    if (key === this.cleared) return;
+    this.cleared = key;
+    for (const p of this.props) {
+      const show = !sites.some((s) => Math.abs(p.x - s.x) < PROP_CLEAR && Math.abs(p.z - s.z) < PROP_CLEAR);
+      for (const [bm, id] of p.ids) if (bm.getVisibleAt(id) !== show) bm.setVisibleAt(id, show);
+    }
+    this.shadowsDirty = true;
+  }
+
+  /** Whether the mothership is not down yet (unseen, or landing): its label waits. */
+  get landingNow(): boolean {
+    return !!this.landing || !this.ship?.visible;
+  }
+
+  /** Starts the landing: the ship up in the sky, lights off, ramp shut. */
+  private startLanding(): void {
+    const dust = new THREE.Group();
+    const puff = new THREE.MeshStandardMaterial({ color: 0xe2c9a0, roughness: 1, transparent: true, opacity: 0 });
+    for (let i = 0; i < 10; i++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), puff);
+      const a = (i / 10) * Math.PI * 2;
+      p.userData['dir'] = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      dust.add(p);
+    }
+    dust.position.copy(this.shipParts.ground);
+    dust.visible = false;
+    this.scene.add(dust);
+    this.landing = { t0: performance.now(), dust };
+    this.ship!.visible = true;
+    this.stepLanding(this.landing.t0);
+    this.wake();
+  }
+
+  /** One frame of the landing. */
+  private stepLanding(now: number): void {
+    const l = this.landing!;
+    const t = now - l.t0;
+    const ship = this.ship!, { ramp, lights, ground } = this.shipParts;
+    const k = Math.min(1, t / LAND.down);
+    ship.position.copy(ground).setY(ground.y + LAND.from * (1 - easeOut(k)));
+    ship.rotation.y = 0.2 + (1 - easeOut(k)) * 3;
+    // Dust: puffs from under the ship, outwards, fading.
+    const d = (t - LAND.down) / LAND.dust;
+    l.dust.visible = d > 0 && d < 1;
+    if (l.dust.visible) {
+      for (const p of l.dust.children) {
+        p.position.copy(p.userData['dir'] as THREE.Vector3).multiplyScalar(0.7 + d * 0.9).setY(0.08 + d * 0.15);
+        p.scale.setScalar(0.6 + d * 1.2);
+      }
+      ((l.dust.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 0.7 * (1 - d);
+    }
+    lights.emissiveIntensity = t < LAND.lights ? 0.15 : 1;
+    const r = Math.min(1, Math.max(0, (t - LAND.ramp[0]) / (LAND.ramp[1] - LAND.ramp[0])));
+    ramp.rotation.x = RAMP_UP + (RAMP_DOWN - RAMP_UP) * easeOut(r);
+    this.shadowsDirty = true;
+    // The drones wait inside until it is down.
+    for (const dr of this.drones.values()) if (!dr.home) dr.obj.visible = false;
+    if (t >= LAND.end) this.endLanding();
+  }
+
+  /** The landing is over (or skipped with a tap): everything where it stays. */
+  private endLanding(): void {
+    const l = this.landing;
+    if (!l) return;
+    this.landing = undefined;
+    const ship = this.ship!, { ramp, lights, ground } = this.shipParts;
+    ship.position.copy(ground);
+    ship.rotation.y = 0.2;
+    ramp.rotation.x = RAMP_DOWN;
+    lights.emissiveIntensity = 1;
+    this.scene.remove(l.dust);
+    for (const dr of this.drones.values()) if (!dr.home) dr.obj.visible = true;
+    this.shadowsDirty = true;
+    this.wake();
+  }
+
+  /** How far a point is from the camera: nearer labels win. */
+  camDistance(p: THREE.Vector3): number {
+    return this.cam.position.distanceTo(p);
+  }
+
   wake(): void {
     this.lastInteract = performance.now();
     this.dirty = true;
@@ -522,10 +699,11 @@ export class World3D {
     const moving = drones.some((d) => d.obj.visible && d.obj.position.distanceToSquared(d.target) > 0.0004);
     // Working drones keep the scene alive; nothing else animates without input.
     const working = drones.some((d) => d.work);
-    const animating = moving || working || !!this.fly || now - this.lastInteract < IDLE_MS;
+    const animating = moving || working || !!this.fly || !!this.landing || now - this.lastInteract < IDLE_MS;
     if (animating && now - this.lastRender >= FRAME_MS) {
       const t = now / 1000;
       if (this.fly) this.stepFly(now);
+      if (this.landing) this.stepLanding(now);
       for (const d of drones) {
         if (d.work) this.weld(d, now, t);
         else {
@@ -560,30 +738,72 @@ export class World3D {
     requestAnimationFrame(this.loop);
   };
 
-  /** One frame of work: fly to a spot around the building, then weld there for a while. */
+  /**
+   * One frame of work. The drone's path is the outline of the building's box
+   * pushed out by WALL_GAP: it slides along it (the short way round, corners
+   * included) to a spot on a wall, eased, and welds there for a while. A
+   * drone coming from elsewhere joins the outline at its nearest point.
+   */
   private weld(d: Drone, now: number, t: number): void {
-    const c = d.work!;
+    const w = d.work!;
+    const x0 = w.x0 - WALL_GAP, x1 = w.x1 + WALL_GAP, z0 = w.z0 - WALL_GAP, z1 = w.z1 + WALL_GAP;
+    const W = x1 - x0, D = z1 - z0, P = 2 * (W + D);
+    // The four walls, going round: front (+z), right (+x), back (-z), left (-x); each one's start along the outline.
+    const walls = [
+      { nx: 0, nz: 1, s0: 0, len: W },
+      { nx: 1, nz: 0, s0: W, len: D },
+      { nx: 0, nz: -1, s0: W + D, len: W },
+      { nx: -1, nz: 0, s0: 2 * W + D, len: D },
+    ];
+    const along = (s: number): [number, number] => {
+      s = ((s % P) + P) % P;
+      if (s < W) return [x0 + s, z1];
+      if ((s -= W) < D) return [x1, z1 - s];
+      if ((s -= D) < W) return [x1 - s, z0];
+      return [x0, z0 + (s - W)];
+    };
+    const p = d.obj.position;
+    if (d.s === undefined) {
+      // The nearest point of the outline to where the drone is now.
+      const cx = THREE.MathUtils.clamp(p.x, x0, x1), cz = THREE.MathUtils.clamp(p.z, z0, z1);
+      const options: [number, number][] = [
+        [cx - x0, Math.hypot(p.x - cx, p.z - z1)],
+        [W + (z1 - cz), Math.hypot(p.x - x1, p.z - cz)],
+        [W + D + (x1 - cx), Math.hypot(p.x - cx, p.z - z0)],
+        [2 * W + D + (cz - z0), Math.hypot(p.x - x0, p.z - cz)],
+      ];
+      d.s = options.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+      d.sTo = d.s;
+      d.yTo = THREE.MathUtils.clamp(p.y, w.y0 + 0.15, Math.max(w.y0 + 0.15, w.y1 - 0.1));
+    }
     if (now >= d.nextSpot) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 0.5 + Math.random() * 0.2;
-      // Anywhere from the bottom to the top of the building (c is its middle).
-      const half = Math.max(0.3, c.y - GROUND_Y);
-      d.spot.set(c.x + Math.cos(a) * r, c.y + (Math.random() * 2 - 1) * half * 0.8 + 0.1, c.z + Math.sin(a) * r);
+      // A wall, mostly one the camera sees (and longer walls more), then a spot on it, away from the corners.
+      const look = new THREE.Vector2(this.offset.x, this.offset.z).normalize();
+      const weights = walls.map((f) => Math.max(0.1, f.nx * look.x + f.nz * look.y) * f.len);
+      let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+      const f = walls.find((_, i) => (r -= weights[i]!) <= 0) ?? walls[0]!;
+      d.sTo = f.s0 + f.len * (0.15 + Math.random() * 0.7);
+      d.yTo = w.y0 + 0.15 + Math.random() * Math.max(0, w.y1 - w.y0 - 0.25);
       d.nextSpot = now + 1600 + Math.random() * 1800;
     }
-    const p = d.obj.position;
-    p.lerp(d.spot, 0.06);
-    p.y += Math.sin(t * 9 + d.phase) * 0.004;
-    // Face the building and lean into the work.
-    d.obj.rotation.y = Math.atan2(c.x - p.x, c.z - p.z);
-    const arrived = p.distanceToSquared(d.spot) < 0.004;
+    // Round the outline the short way, eased; the drone follows the point there.
+    const left = ((d.sTo - d.s) % P + P * 1.5) % P - P / 2;
+    d.s += Math.sign(left) * Math.min(Math.abs(left), Math.max(Math.abs(left) * 0.06, 0.004));
+    const [tx, tz] = along(d.s);
+    p.x += (tx - p.x) * 0.15;
+    p.z += (tz - p.z) * 0.15;
+    p.y += (d.yTo - p.y) * 0.06 + Math.sin(t * 9 + d.phase) * 0.004;
+    // Face the wall (the nearest point of the building) and lean into the work.
+    const wall = new THREE.Vector3(THREE.MathUtils.clamp(p.x, w.x0, w.x1), p.y, THREE.MathUtils.clamp(p.z, w.z0, w.z1));
+    d.obj.rotation.y = Math.atan2(wall.x - p.x, wall.z - p.z);
+    const arrived = Math.abs(left) < 0.02 && Math.abs(d.yTo - p.y) < 0.05 && Math.hypot(tx - p.x, tz - p.z) < 0.05;
     d.obj.rotation.z = THREE.MathUtils.lerp(d.obj.rotation.z, arrived ? 0.25 : 0, 0.1);
     // Welding: a spark between the drone and the wall, flickering.
     const on = arrived && Math.sin(t * 37 + d.phase) + Math.sin(t * 23) > 0.3;
     d.spark.visible = on;
     d.light.intensity = on ? 0.8 + Math.random() * 1.2 : 0;
     if (on) {
-      d.spark.position.lerpVectors(p, c, 0.55).setY(p.y - 0.12);
+      d.spark.position.lerpVectors(p, wall, 0.6).setY(p.y - 0.12);
       d.spark.scale.setScalar(0.6 + Math.random() * 0.8);
       d.light.position.copy(d.spark.position);
     }
@@ -672,7 +892,10 @@ export class World3D {
     let press: ReturnType<typeof setTimeout> | undefined, longPressed = false;
     const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
     const half = this.layout.half;
+    let skipped = false;
     cv.addEventListener('pointerdown', (e) => {
+      // A tap during the landing skips it (and does nothing else).
+      if (this.landing) { this.endLanding(); skipped = true; return; }
       cv.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       down = ptrs.size === 1 ? { x: e.clientX, y: e.clientY } : null;
@@ -703,6 +926,7 @@ export class World3D {
     });
     const up = (e: PointerEvent) => { clearTimeout(press); ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
     cv.addEventListener('pointerup', (e) => {
+      if (skipped) { skipped = false; return; }
       const tap = down && !longPressed && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_PX;
       down = null;
       longPressed = false;

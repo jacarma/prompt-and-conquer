@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { initialWorld, reduce } from '@pac/protocol';
+import { gameEvent, initialWorld, reduce } from '@pac/protocol';
 import type { WorldState } from '@pac/protocol';
 import { EventLog } from './log.ts';
 import { migrateWorld } from './migrate.ts';
@@ -284,7 +284,10 @@ const server = createBridgeServer({
       const w = addWorld(worlds, name);
       saveWorlds(dataDir, worlds, ctlDir);
       tellWorlds();
-      wake(entry(w));
+      const e = entry(w);
+      // Its first event: the mothership lands (the client plays it if it comes in soon after).
+      e.log.append(gameEvent('game:world_founded', { name: w.name, at: Date.parse(w.created) }));
+      wake(e);
       return w;
     },
   },

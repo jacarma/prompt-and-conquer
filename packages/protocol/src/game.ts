@@ -94,6 +94,8 @@ export interface GameEventMap {
   'game:remote': Remote;
   /** Orders waiting on the townhall ship for a free drone. */
   'game:queue': { waiting: number };
+  /** The world was founded: its first event. `at` in ms since the epoch (the mothership lands then). */
+  'game:world_founded': { name: string; at: number };
 }
 
 export type GameEventName = keyof GameEventMap;
