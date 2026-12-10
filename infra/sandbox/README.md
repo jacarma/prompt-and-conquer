@@ -1,152 +1,153 @@
-# Sandbox local para agentes reales
+# Local sandbox for real agents
 
-Montaje del MacBook dedicado: el agente (OpenCode) en una red sin salida, con un proxy de lista blanca como única puerta hacia fuera, y el juego (`pac-bridge`) como única puerta hacia dentro. El porqué está en [`docs/sandbox-plan.md`](../../docs/sandbox-plan.md) y en [`docs/mvp-plan.md`](../../docs/mvp-plan.md).
+The setup on the dedicated MacBook: the agent (OpenCode) on a network with no way out, with an allowlist proxy as its only door outwards, and the game (`pac-bridge`) as the only door inwards. The reasons are in [`docs/sandbox-plan.md`](../../docs/sandbox-plan.md) and [`docs/mvp-plan.md`](../../docs/mvp-plan.md) (both in Spanish).
 
 ```
-                      Mac (usuario dedicado)
-  móvil ──Tailscale──► 127.0.0.1:8080
+                      Mac (dedicated user)
+  phone ──Tailscale──► 127.0.0.1:8080
                            │
-                     ┌─────▼─────┐  pac-edge (entrada)
-                     │   edge    │  Caddy: solo reenvía al bridge
+                     ┌─────▼─────┐  pac-edge (way in)
+                     │   edge    │  Caddy: only forwards to the bridge
                      └─────┬─────┘
-  ─────────────────────────┼─────────────────────────── pac-control (internal: Caddy y el bridge)
-                           │ API solo aquí
+  ─────────────────────────┼─────────────────────────── pac-control (internal: Caddy and the bridge)
+                           │ API only here
                      ┌─────▼─────┐
-                     │ pac-bridge│──── cliente, sin API ────┐   lee /repo (solo lectura)
+                     │ pac-bridge│──── client, no API ──────┐   reads /repo (read-only)
                      └───────────┘                          │
-  ──────────────────────────────────────────────────────────┼── pac-agents (internal: sin ruta fuera)
+  ──────────────────────────────────────────────────────────┼── pac-agents (internal: no route out)
                                                       ┌─────▼─────┐
                                                       │ OpenCode  │──HTTPS_PROXY──┐
                                                       └───────────┘               │
-                                                 /workspace (su clon)        ┌────▼────┐
-                                                 /repo (el proyecto)         │  proxy  │  Squid: lista blanca,
-                                                                             └────┬────┘  solo HTTPS, sin IPs privadas
-                                                                                  │ pac-egress (salida)
+                                                 /workspace (its clone)      ┌────▼────┐
+                                                 /repo (the project)         │  proxy  │  Squid: allowlist,
+                                                                             └────┬────┘  HTTPS only, no private IPs
+                                                                                  │ pac-egress (way out)
                                                                                   ▼
                                                   api.deepseek.com, models.opencode.ai, registry.npmjs.org…
 ```
 
-- **`proxy`** es el único contenedor con salida. Solo acepta `CONNECT` al puerto 443 de los dominios de `squid/allowlist.txt` (npm, el catálogo de OpenCode) y de `squid/allowlist.active.txt` (los proveedores con sesión, paso 3), y rechaza cualquier destino que resuelva a una IP privada.
-- **`edge`** es la única entrada. Docker no publica puertos de contenedores que solo están en una red interna, así que Caddy publica un destino fijo y nada más.
-- **`opencode`** es el agente: `opencode serve`, con contraseña (`OPENCODE_SERVER_PASSWORD`), sin carpetas del Mac ni socket de Docker. Trabaja en `/workspace`, un clon del proyecto, y sube a `/repo`.
-- **El proyecto** es un repo git desnudo en el volumen `repo`. El bridge lo lee en solo lectura: un edificio solo se termina cuando hay un commit nuevo en `main`.
-- **`pac-bridge`** está en `pac-agents` solo como cliente de OpenCode: su API escucha únicamente en su dirección de `pac-control` (`HOST`). El agente no puede darse órdenes ni leer el historial. `check-isolation.sh` lo comprueba.
-- **El juego pide emparejar cada dispositivo** (un token, ver el paso 5) y solo atiende a nombres conocidos: direcciones IP, `localhost` y los de `PAC_HOSTS` (contra *DNS rebinding*).
-- **`preview`** es el puerto: construye el último `main` del proyecto y lo sirve en `:8081`, su propio origen, para que su código no toque el del juego. Ejecuta código del agente, así que vive como él: en `pac-agents`, sin secretos, saliendo solo por el proxy (para `npm install`). Caddy lo publica tras la misma puerta que el juego: solo entran los dispositivos emparejados (ver el paso 7).
+- **`proxy`** is the only container with a way out. It only accepts `CONNECT` to port 443 of the domains in `squid/allowlist.txt` (npm, OpenCode's catalog) and `squid/allowlist.active.txt` (the signed-in providers, step 3), and rejects any destination that resolves to a private IP.
+- **`edge`** is the only way in. Docker doesn't publish ports of containers that are only on an internal network, so Caddy publishes one fixed destination and nothing else.
+- **`opencode`** is the agent: `opencode serve`, with a password (`OPENCODE_SERVER_PASSWORD`), no Mac folders and no Docker socket. It works in `/workspace`, a clone of the project, and pushes to `/repo`.
+- **The project** is a bare git repo in the `repo` volume. The bridge reads it read-only: a building only finishes when there is a new commit on `main`.
+- **`pac-bridge`** is on `pac-agents` only as an OpenCode client: its API listens only on its `pac-control` address (`HOST`). The agent can't give itself orders or read the history. `check-isolation.sh` checks this.
+- **The game asks to pair each device** (a token, see step 5) and only answers known host names: IP addresses, `localhost` and those in `PAC_HOSTS` (against *DNS rebinding*).
+- **`preview`** is the port: it builds the project's latest `main` and serves it on `:8081`, its own origin, so its code can't touch the game's. It runs agent code, so it lives like the agent: on `pac-agents`, with no secrets, going out only through the proxy (for `npm install`). Caddy publishes it behind the same door as the game: only paired devices get in (see step 7).
 
-## Ficheros
+## Files
 
-| Fichero | Qué es |
+| File | What it is |
 | --- | --- |
-| `compose.yml` | Las cuatro redes, el proxy, OpenCode, Caddy y `pac-bridge` (se construye desde `packages/bridge/Dockerfile`). |
-| `opencode/` | La imagen del agente (OpenCode fijado, con git, Node y Python), su configuración (`opencode.json`: permisos) y sus instrucciones (`AGENTS.md`: cómo preguntar y dónde subir). |
-| `squid/squid.conf`, `squid/allowlist.txt` | Reglas del proxy y lista blanca de dominios. |
-| `caddy/Caddyfile` | Entrada: `:8080` → juego; `:8081` → el puerto, tras la puerta del bridge. |
-| `packages/preview/` | El supervisor del puerto (cómo se ejecuta cada tipo de proyecto, en `src/detect.ts`). |
-| `scripts/check-isolation.sh` | Comprueba el aislamiento desde dentro, como lo vería el agente. |
-| `scripts/blocked.sh` | Lo que ha bloqueado el proxy, para decidir si ampliar la lista. |
+| `compose.yml` | The four networks, the proxy, OpenCode, Caddy and `pac-bridge` (built from `packages/bridge/Dockerfile`). |
+| `opencode/` | The agent's image (pinned OpenCode, with git, Node and Python), its configuration (`opencode.json`: permissions) and its instructions (`AGENTS.md`: how to ask and where to push). |
+| `providers.tsv` | The model providers `start.sh` offers, and the domains each one needs. |
+| `squid/squid.conf`, `squid/allowlist.txt` | The proxy's rules and the domain allowlist. |
+| `caddy/Caddyfile` | Way in: `:8080` → the game; `:8081` → the port, behind the bridge's door. |
+| `packages/preview/` | The port's supervisor (how each kind of project runs, in `src/detect.ts`). |
+| `scripts/check-isolation.sh` | Checks the isolation from inside, as the agent would see it. |
+| `scripts/blocked.sh` | What the proxy has blocked, to decide whether to extend the list. |
 
-## Paso a paso
+## Step by step
 
-### 1. El Mac
+### 1. The Mac
 
-1. Un **usuario de macOS nuevo**, estándar: sin Apple ID ni iCloud, sin sesiones abiertas en el navegador, sin llaves SSH personales.
-2. Docker: **Docker Desktop** (4 GB de RAM como mínimo en *Settings → Resources*) o, en un macOS antiguo, **Colima** (`brew install colima docker docker-compose && colima start --cpu 2 --memory 4`).
-3. No montes carpetas del usuario en ningún contenedor. Solo volúmenes de Docker.
+1. A **new macOS user**, standard: no Apple ID or iCloud, no browser sessions, no personal SSH keys.
+2. Docker: **Docker Desktop** (at least 4 GB of RAM in *Settings → Resources*) or, on an old macOS, **Colima** (`brew install colima docker docker-compose && colima start --cpu 2 --memory 4`).
+3. Don't mount user folders in any container. Only Docker volumes.
 
-Opcional: el Mac en la **Wi-Fi de invitados** con aislamiento de clientes, para que, aunque algo escapara de Docker, no vea el resto de la casa. Entonces el móvil llega por Tailscale (paso 4).
+Optional: the Mac on the **guest Wi-Fi** with client isolation, so that even if something escaped Docker, it couldn't see the rest of the house. The phone then gets there through Tailscale (step 4).
 
-### 2. Arrancar
+### 2. Start
 
-Desde la raíz del repo: `./start.sh`. La primera vez crea `.env` (con la contraseña entre el bridge y OpenCode), pregunta si quieres jugar también desde el móvil, levanta la pila y abre el juego ya emparejado; con el móvil, imprime además el QR. Los días siguientes, lo mismo. `--phone` y `--local` cambian el acceso (paso 4).
+From the repo root: `./start.sh`. The first time it creates `.env` (with the password between the bridge and OpenCode), asks whether you also want to play from your phone, brings the stack up and opens the game already paired; with the phone, it also prints the QR code. On later days, the same. `--phone` and `--local` change the access (step 4).
 
-### 3. El modelo: un proveedor, con clave o suscripción
+### 3. The model: a provider, with a key or a subscription
 
-`./start.sh` lo pregunta la primera vez, y `./start.sh --provider` cuando quieras cambiarlo o añadir otro:
+`./start.sh` asks the first time, and `./start.sh --provider` whenever you want to change it or add another:
 
-1. Para el agente y abre el inicio de sesión de OpenCode (`opencode auth login`) en un contenedor aparte, `signin`: solo con la configuración de OpenCode (sin el proyecto) y saliendo directo a internet, para que funcione cualquier suscripción. Clave de API (mejor una solo para esto, con límite de gasto) o suscripción (ChatGPT Plus/Pro, Copilot, OpenCode Go, planes de GLM, Kimi, Qwen, MiniMax…). Si uno falla, se prueba otro. Nunca Claude Pro/Max.
-2. Lee con qué proveedores hay sesión y escribe sus dominios (`providers.tsv`: su API y donde renuevan la sesión las suscripciones) en `squid/allowlist.active.txt`; el proxy lo vuelve a leer sin reiniciarse. Solo esos dominios, más npm y el catálogo de OpenCode (`squid/allowlist.txt`).
-3. Arranca el agente. En el juego, ⚙ elige el modelo (de esos proveedores) y el idioma.
+1. It stops the agent and opens OpenCode's sign-in (`opencode auth login`) in a separate container, `signin`: with only OpenCode's configuration (not the project) and going straight to the internet, so any subscription works. An API key (better one just for this, with a spending limit) or a subscription (ChatGPT Plus/Pro, Copilot, OpenCode Go, the GLM, Kimi, Qwen, MiniMax plans…). If one fails, try another. Never Claude Pro/Max.
+2. It reads which providers are signed in and writes their domains (`providers.tsv`: their API and where subscriptions renew their session) to `squid/allowlist.active.txt`; the proxy rereads it without restarting. Only those domains, plus npm and OpenCode's catalog (`squid/allowlist.txt`).
+3. It starts the agent. In the game, ⚙ picks the model (from those providers) and the language.
 
-Con Copilot, el agente puede volver a llegar a GitHub (lo necesita para renovar la sesión). Si una sesión caduca, el juego avisa de que hay que volver a iniciarla.
+With Copilot, the agent can reach GitHub again (it needs it to renew the session). If a session expires, the game says it has to be signed in again. Subscriptions haven't been tested yet: if one stops working after a while, `./scripts/blocked.sh` shows the missing domain.
 
-Para comprobar el aislamiento: `./scripts/check-isolation.sh`. Todas las líneas deben salir `ok`. Si sale un `AVISO` de DNS, la versión de Docker reenvía consultas DNS desde la red interna: actualízala, porque es un canal para sacar datos. Prueba por defecto la IP `192.168.1.1`; pásale la de tu router si es otra.
+To check the isolation: `./scripts/check-isolation.sh`. Every line should come out `ok`. If there's a DNS `AVISO`, your Docker version forwards DNS queries from the internal network: update it, because that is a channel for getting data out. It tests the IP `192.168.1.1` by default; pass it your router's if it's another.
 
-### 4. Cómo se llega al juego
+### 4. How to reach the game
 
-De menos a más abierto:
+From least to most open:
 
-1. **Solo este ordenador** (por defecto, `PAC_BIND=127.0.0.1`): `http://localhost:8080`.
-2. **Mi móvil desde cualquier sitio, con Tailscale** (recomendado para el móvil). Una vez:
-   1. Cuenta de Tailscale; la app en el móvil, con esa cuenta.
-   2. En su panel, activa **MagicDNS** y **HTTPS Certificates** (DNS), y crea una *auth key* (Settings → Keys). Ponla en `.env` como `TS_AUTHKEY`.
-   3. En `.env`: `PAC_HOSTS=pac.<tu-tailnet>.ts.net`, `PAC_PUBLIC_URL=https://pac.<tu-tailnet>.ts.net/` y `PAC_PREVIEW_PUBLIC_URL=https://pac.<tu-tailnet>.ts.net:8443`.
+1. **This computer only** (the default, `PAC_BIND=127.0.0.1`): `http://localhost:8080`.
+2. **My phone from anywhere, with Tailscale** (recommended for the phone). Once:
+   1. A Tailscale account; the app on the phone, with that account.
+   2. In its admin panel, turn on **MagicDNS** and **HTTPS Certificates** (DNS), and create an *auth key* (Settings → Keys). Put it in `.env` as `TS_AUTHKEY`.
+   3. In `.env`: `PAC_HOSTS=pac.<your-tailnet>.ts.net`, `PAC_PUBLIC_URL=https://pac.<your-tailnet>.ts.net/` and `PAC_PREVIEW_PUBLIC_URL=https://pac.<your-tailnet>.ts.net:8443`.
    4. `docker compose --profile tailscale up -d`.
 
-   El contenedor `tailscale` (sin privilegios, en modo *userspace*) mete la máquina `pac` en tu tailnet y publica con HTTPS el juego (`:443`) y el puerto (`:8443`): nada se abre en la Wi-Fi ni en internet. El HTTPS hace falta para instalar la PWA y para las notificaciones. Cualquiera de tu tailnet que llegue a esa máquina ve la puerta del juego (y tiene que emparejarse). *Sin probar todavía*: si el juego contesta «Nombre desconocido», mira qué nombre dice y añádelo a `PAC_HOSTS`.
+   The `tailscale` container (unprivileged, in *userspace* mode) puts the `pac` machine in your tailnet and publishes the game (`:443`) and the port (`:8443`) over HTTPS: nothing is opened on the Wi-Fi or the internet. HTTPS is needed to install the PWA and for notifications. Anyone in your tailnet who can reach that machine sees the game's door (and has to pair). *Not tested yet*: if the game answers «Nombre desconocido», check which name it gives and add it to `PAC_HOSTS`.
 
-   También vale Tailscale instalado en el Mac: `tailscale serve --bg 8080` y `tailscale serve --bg --https=8443 8081`, con los mismos `PAC_*`. Usa `serve`, **no `funnel`**: `funnel` lo publicaría en internet.
-3. **Mi Wi-Fi**: `PAC_BIND=0.0.0.0` y `docker compose up -d edge`; entra por `http://<ip-del-mac>:8080`. **Va sin cifrar**: en una red compartida, cualquiera puede leer el token. Sin HTTPS no se instala la PWA.
+   Tailscale installed on the Mac works too: `tailscale serve --bg 8080` and `tailscale serve --bg --https=8443 8081`, with the same `PAC_*`. Use `serve`, **not `funnel`**: `funnel` would publish it on the internet.
+3. **My Wi-Fi**: `PAC_BIND=0.0.0.0` and `docker compose up -d edge`; open `http://<mac-ip>:8080`. **It isn't encrypted**: on a shared network, anyone can read the token. Without HTTPS the PWA can't be installed.
 
-### 5. Emparejar cada dispositivo
+### 5. Pair each device
 
-El bridge crea un token al arrancar la primera vez (en `bridge-data/token`; o fíjalo con `PAC_TOKEN`). El enlace de emparejamiento, como QR para escanearlo con el móvil:
-
-```sh
-docker compose exec bridge node --experimental-strip-types packages/bridge/scripts/pair.ts http://<ip-del-mac>:8080/
-```
-
-Sin dirección usa `PAC_PUBLIC_URL`. El enlace lleva el token: quien vea el QR puede usar el juego, así que enséñaselo solo a tu móvil. También está en `docker compose logs bridge | grep emparejar`, con `localhost` (cámbialo por la dirección con la que llegas al Mac). El juego guarda el token y lo borra de la barra de direcciones; sin él, el mapa pide emparejar. Para revocar todos los dispositivos: borra `token` del volumen y reinicia el bridge.
-
-Si entras por un **nombre** (`macbook.local`, el de Tailscale…), añádelo a `PAC_HOSTS`; con una IP no hace falta.
-
-### 6. Encargos
-
-En el juego, **Construir** → «¿Qué construimos?». Aparece la obra y el dron va a ella. El agente pregunta con su herramienta de preguntas (salen como decisiones, con la opción de contestar con tus palabras) hasta tenerlo claro, y termina con un `PLAN:`; entonces empieza a construir, marcando los pasos de su lista de tareas, que son el progreso que ves. Solo se termina cuando dice `CONSTRUIDO:` **y** hay un commit nuevo en `main`. Cada encargo es una conversación nueva con el agente.
-
-Si un mensaje no llega al agente, o tras un reinicio el agente ya no está con el encargo, sale una decisión para reintentar o descartar.
-
-Cómo es cada edificio lo decide un **arquitecto** que no ve código: elige base, emblema y reloj de un catálogo cerrado (`packages/protocol/src/architecture.ts`), y el tamaño sale de las líneas cambiadas. Por defecto es el mismo modelo del agente, con la misma clave: una pregunta sin herramientas cuya respuesta solo puede ser JSON con ids del catálogo (~2 s, una fracción de céntimo). Pide también un segundo emblema, para no repetir los que ya hay en el mapa. La obra no lo espera: sale como andamio y toma su aspecto cuando contesta. Si falla, palabras clave (o fuérzalas con `PAC_ARCHITECT=palabras`). Con un clasificador dedicado (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY`, y su dominio en la lista blanca), ese.
-
-Sin el móvil, `packages/bridge/scripts/e2e.ts` hace un encargo entero desde la terminal, contestando lo recomendado.
-
-### 7. El puerto: ver lo construido
-
-En el juego, **Explorar** → «Abrir el puerto». Desde entonces, cada commit nuevo en `main` (un edificio, una mejora o un push tuyo) se construye y se publica en `:8081`; mientras se construye se sigue viendo la versión anterior, y si la nueva falla, también. **Visitar** te lleva dentro: el juego pide un pase de un solo uso y el puerto lo cambia por una cookie suya.
-
-Sabe ejecutar:
-- una página (`index.html` en la raíz), tal cual;
-- un proyecto de Node: con un script `start`, como servidor (tiene que escuchar en `PORT`); con `build`, lo que deje en `dist/`, `build/` u `out/`;
-- lo que diga `.pac/preview.json` (`install`, `build`, y `start` o `static`), que puede escribir el agente.
-
-Node y Python vienen en la imagen; otros lenguajes, todavía no. Con Tailscale, publica también el puerto (`tailscale serve --bg --https=8443 8081`) y pon su dirección en `PAC_PREVIEW_PUBLIC_URL`.
-
-### 8. El puerto de GitHub, opcional
-
-Para que el código de un mundo viva también en tu GitHub. Se abre desde el juego: **Explorar → Abrir el puerto de GitHub**, y el juego te guía:
-
-1. Crea un repo **nuevo y vacío** solo para esto (nunca uno que importe: esto todavía no es para eso, ver `docs/mvp-plan.md`).
-2. Crea un **token *fine-grained* solo para ese repo**, con permiso **Contents: read and write** y nada más (sin *Workflows*: así nada puede tocar `.github/workflows/`), y con caducidad corta.
-3. Pega en el juego la dirección del repo y el token.
-
-El juego comprueba que el token llega al repo, que no es un token clásico y que no puede más (ni secretos ni administración), y que el repo está vacío o tiene una historia que el mundo ya contiene. Desde entonces, cada `main` nuevo del mundo se copia allí, **sin forzar nunca**: si en GitHub ha cambiado algo, sale un aviso y la copia del juego sigue por delante. Las tarjetas de los edificios enlazan a sus commits.
-
-- **La copia la hace el bridge**: el token se guarda en sus datos (`/data/worlds/<mundo>/github.json`, modo 600) y nunca llega al contenedor del agente. Solo el bridge puede salir a GitHub (ver `squid/squid.conf`).
-- **Desde el móvil**, el token viaja cifrado con la clave pública del bridge, que el móvil recibió en el QR. Protege de quien escucha la Wi-Fi, no de quien la manipula: en una Wi-Fi que no es tuya, escríbelo en el ordenador (`http://localhost:8080`).
-- **Cerrar el puerto de GitHub** olvida el token y deja de copiar; el repo de GitHub se queda como está.
-- En GitHub, si tu plan lo permite, una regla en `main`: sin *force push* ni borrado.
-
-### Ver el código que se ha construido
-
-El proyecto vive en el volumen `repo`. Para copiarlo fuera (es código escrito por un agente: léelo antes de ejecutarlo):
+The bridge creates a token the first time it starts (in `bridge-data/token`; or set it with `PAC_TOKEN`). The pairing link, as a QR code to scan with the phone:
 
 ```sh
-docker run --rm -v pac-sandbox_repo:/repo:ro -v "$PWD/proyecto:/out" alpine/git clone -q /repo /out
+docker compose exec bridge node --experimental-strip-types packages/bridge/scripts/pair.ts http://<mac-ip>:8080/
 ```
 
-## Mantenimiento
+Without an address it uses `PAC_PUBLIC_URL`. The link carries the token: whoever sees the QR code can use the game, so show it only to your phone. It's also in `docker compose logs bridge | grep emparejar`, with `localhost` (replace it with the address you reach the Mac by). The game keeps the token and removes it from the address bar; without it, the map asks to pair. To revoke every device: delete `token` from the volume and restart the bridge.
 
-- **Ampliar la lista blanca**: `./scripts/blocked.sh` enseña lo que se ha bloqueado. Añade solo lo necesario a `squid/allowlist.txt` (`.dominio.com` incluye los subdominios) y `docker compose restart proxy`.
-- **Logs**: `docker compose logs -f bridge opencode`; los del proxy, `docker compose exec proxy tail -f /var/log/squid/access.log`.
-- **Empezar de cero**: `docker compose down -v` borra también el proyecto, el mapa (registro de eventos), las sesiones del agente y el emparejamiento.
-- **Versiones**: OpenCode va fijado en `opencode/Dockerfile` (`OPENCODE_VERSION`); `ubuntu/squid:latest` y `caddy:2-alpine` siguen la última.
+If you come in by a **name** (`macbook.local`, the Tailscale one…), add it to `PAC_HOSTS`; with an IP there's no need.
+
+### 6. Orders
+
+In the game, **Build** → «What shall we build?». The construction site appears and the drone goes to it. The agent asks with its question tool (they show up as decisions, with the option to answer in your own words) until it's clear, and ends with a `PLAN:`; then it starts building, ticking off the steps of its todo list, which is the progress you see. It only finishes when it says `CONSTRUIDO:` **and** there is a new commit on `main`. Each order is a new conversation with the agent.
+
+If a message doesn't reach the agent, or after a restart the agent is no longer on the order, a decision comes up to retry or discard.
+
+What each building looks like is decided by an **architect** that doesn't see code: it picks a base, an emblem and a clock from a closed catalog (`packages/protocol/src/architecture.ts`), and the size comes from the lines changed. By default it's the agent's own model, with the same key: a question with no tools whose answer can only be JSON with catalog ids (~2 s, a fraction of a cent). It also asks for a second emblem, to avoid repeating those already on the map. The construction site doesn't wait for it: it shows as scaffolding and takes its look when the answer comes. If it fails, keywords (or force them with `PAC_ARCHITECT=palabras`). With a dedicated classifier (`PAC_ARCHITECT_URL`, `_MODEL`, `_KEY`, and its domain in the allowlist), that one.
+
+Without the phone, `packages/bridge/scripts/e2e.ts` runs a whole order from the terminal, answering the recommended option.
+
+### 7. The port: see what was built
+
+In the game, **Explore** → «Open the port». From then on, every new commit on `main` (a building, an improvement or a push of yours) is built and published on `:8081`; while it builds, the previous version is still shown, and also if the new one fails. **Visit** takes you inside: the game asks for a one-time pass and the port swaps it for a cookie of its own.
+
+It knows how to run:
+- a page (`index.html` at the root), as is;
+- a Node project: with a `start` script, as a server (it must listen on `PORT`); with `build`, whatever it leaves in `dist/`, `build/` or `out/`;
+- whatever `.pac/preview.json` says (`install`, `build`, and `start` or `static`), which the agent can write.
+
+Node and Python come in the image; other languages, not yet. With Tailscale, publish the port too (`tailscale serve --bg --https=8443 8081`) and put its address in `PAC_PREVIEW_PUBLIC_URL`.
+
+### 8. The GitHub port, optional
+
+So a world's code also lives on your GitHub. It opens from the game: **Explore → Open the GitHub port**, and the game guides you:
+
+1. Create a **new, empty** repo just for this (not an important one: this isn't ready for that yet, see `docs/mvp-plan.md`).
+2. Create a **fine-grained token for that repo only**, with the **Contents: read and write** permission and nothing else (GitHub adds **Metadata**, read-only, by itself; no *Workflows*: that way nothing can touch `.github/workflows/`), and a short expiration.
+3. Paste the token into the game. The game finds the repo: it's the only one the token reaches. If the token reaches several, the game lists them with a warning (the token can write to all of them) and you pick one.
+
+The game checks that the token reaches the repo, that it isn't a classic token and that it can't do more (no secrets, no administration), and that the repo is empty or has a history the world already contains. From then on, every new `main` of the world is copied there, **never forced**: if something changed on GitHub, a warning comes up and the game's copy stays ahead. Building cards link to their commits.
+
+- **The bridge does the copying**: the token is kept in its data (`/data/worlds/<world>/github.json`, mode 600) and never reaches the agent's container. Only the bridge can go out to GitHub (see `squid/squid.conf`).
+- **From the phone**, the token travels encrypted with the bridge's public key, which the phone got in the QR code. It protects against whoever listens on the Wi-Fi, not against whoever tampers with it: on a Wi-Fi that isn't yours, type it on the computer (`http://localhost:8080`).
+- **Closing the GitHub port** forgets the token and stops copying; the GitHub repo stays as it is.
+- On GitHub, if your plan allows it, a rule on `main`: no *force push* or deletion.
+
+### See the code that was built
+
+The project lives in the `repo` volume. To copy it out (it's code written by an agent: read it before running it):
+
+```sh
+docker run --rm -v pac-sandbox_repo:/repo:ro -v "$PWD/project:/out" alpine/git clone -q /repo /out
+```
+
+## Maintenance
+
+- **Extend the allowlist**: `./scripts/blocked.sh` shows what was blocked. Add only what's needed to `squid/allowlist.txt` (`.domain.com` includes subdomains) and `docker compose restart proxy`.
+- **Logs**: `docker compose logs -f bridge opencode`; the proxy's, `docker compose exec proxy tail -f /var/log/squid/access.log`.
+- **Start from scratch**: `docker compose down -v` also deletes the project, the map (event log), the agent's sessions and the pairing.
+- **Versions**: OpenCode is pinned in `opencode/Dockerfile` (`OPENCODE_VERSION`); `ubuntu/squid:latest` and `caddy:2-alpine` follow the latest.

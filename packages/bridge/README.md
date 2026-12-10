@@ -1,88 +1,91 @@
 # pac-bridge
 
-Conecta el juego con un agente real. Por un lado habla con el *harness* del agente ([OpenCode](https://opencode.ai), con `opencode serve`: su API HTTP y su flujo de eventos). Por el otro sirve la PWA y un flujo de eventos AG-UI desde el mismo origen.
+Connects the game to a real agent. On one side it talks to the agent's *harness* ([OpenCode](https://opencode.ai), with `opencode serve`: its HTTP API and its event stream). On the other it serves the PWA and a stream of AG-UI events from the same origin.
 
 ```
 OpenCode ──/event──► opencode.ts ──HarnessEvent──► Translator ──AG-UI + game:*──► EventLog ──SSE──► PWA
          ◄──/session, /question, /permission──  ◄──HarnessCall── Orders, resume ◄── POST /resume, /order ◄──
 ```
 
-El resto del bridge no sabe de OpenCode: solo ve los tipos de `harness.ts`. Otro harness sería otro adaptador.
+The rest of the bridge knows nothing about OpenCode: it only sees the types in `harness.ts`. Another harness would be another adapter.
 
-## Cómo se traduce
+## How it translates
 
-| OpenCode | Harness | AG-UI / juego |
+| OpenCode | Harness | AG-UI / game |
 | --- | --- | --- |
-| Sesión del encargo (una nueva por encargo) | `unit` | Hilo (`threadId`) y un dron en el mapa |
-| `session.status` `busy` | `busy` | `RUN_STARTED` (si no había una abierta) |
-| `message.part.updated` de una herramienta | `tool` | `TOOL_CALL_START` / `_END` y la actividad del dron («Escribiendo index.html», «Ejecutando: npm test»…) |
-| `todo.updated` | `steps` | El progreso de la obra y el paso en el que está |
-| `session.idle` (y `session.error`) | `turn_end` con sus últimas palabras | `RUN_FINISHED` / `RUN_ERROR`; los encargos leen ahí `PLAN:` y `CONSTRUIDO:` |
-| `question.asked` | `question` | Una decisión por pregunta, con sus opciones y «Otra respuesta» con texto libre; la que acaba en `(Recomendado)` sale como recomendada y el `header` da el tipo (Construir / Defensa / Conquista) |
-| `permission.asked` | `approval` | Una decisión: «Permitir esta vez», «Permitir siempre», «Denegar» |
-| `question.replied`/`rejected`, `permission.replied` | `settled` | Desaparece del mapa |
-| `GET /question`, `/permission`, `/session/status` al (re)conectar | `pending` | El mapa al día; un turno que terminó mientras el bridge no estaba también termina |
+| The order's session (a new one per order) | `unit` | Thread (`threadId`) and a drone on the map |
+| `session.status` `busy` | `busy` | `RUN_STARTED` (if none was open) |
+| `message.part.updated` for a tool | `tool` | `TOOL_CALL_START` / `_END` and the drone's activity («Escribiendo index.html», «Ejecutando: npm test»…) |
+| `todo.updated` | `steps` | The construction progress and the current step |
+| `session.idle` (and `session.error`) | `turn_end` with its last words | `RUN_FINISHED` / `RUN_ERROR`; orders read `PLAN:` and `CONSTRUIDO:` there |
+| `question.asked` | `question` | One decision per question, with its options and «Otra respuesta» for free text; the one ending in `(Recomendado)` shows as recommended, and the `header` gives the kind (Build / Defence / Conquest) |
+| `permission.asked` | `approval` | A decision: «Permitir esta vez», «Permitir siempre», «Denegar» |
+| `question.replied`/`rejected`, `permission.replied` | `settled` | Disappears from the map |
+| `GET /question`, `/permission`, `/session/status` on (re)connecting | `pending` | The map up to date; a turn that ended while the bridge was away ends too |
 
-- Las preguntas de un mismo mensaje se contestan juntas; si una se salta, se rechaza el mensaje entero. Cancelar un permiso, o elegir algo que no se ofrecía, lo deniega.
-- Aprobaciones y preguntas de un mismo dron salen juntas en un solo `RUN_FINISHED`: AG-UI no admite respuestas parciales.
-- Las sesiones que abre el agente (subagentes) cuentan como trabajo de su dron.
+- Questions from the same message are answered together; if one is skipped, the whole message is rejected. Cancelling a permission, or choosing something that wasn't offered, denies it.
+- Approvals and questions from the same drone come out together in a single `RUN_FINISHED`: AG-UI doesn't allow partial answers.
+- Sessions the agent opens (subagents) count as their drone's work.
 
-## Encargos (`orders.ts`)
+## Orders (`orders.ts`)
 
-El jugador pide algo; aparece la obra y el dron va a ella. El agente pregunta hasta tenerlo claro y termina su turno con `PLAN:`; entonces construye, y solo se termina con `CONSTRUIDO:` **y** un commit nuevo en `main` del repo del proyecto (`git.ts` lo lee, en solo lectura). Si un mensaje no llega, o tras un reinicio el agente ya no está con el encargo, sale una decisión para reintentar o descartar.
+The player asks for something; the construction site appears and the drone goes to it. The agent asks until it's clear and ends its turn with `PLAN:`; then it builds, and the order only finishes with `CONSTRUIDO:` **and** a new commit on `main` in the project's repo (`git.ts` reads it, read-only). A plan can be split into `PARTES:`, each on a new or existing building, with its own drone. If a message doesn't arrive, or after a restart the agent is no longer on the order, a decision comes up to retry or discard.
 
-## Estado y reinicios
+Where each new building goes is decided here, with `nextSite()` from the protocol: free flat land nearest the camp, spaced out.
 
-`EventLog` guarda cada evento publicado en `$PAC_DATA_DIR/worlds/<mundo>/events.jsonl` (cada mundo, su historia: ver `worlds.ts`). Un cliente que se conecta recibe el registro entero y reconstruye el mismo mundo con `reduce()`. Si se reconecta, `?since=` le manda solo lo que le falta.
+## State and restarts
 
-Tras un reinicio, el traductor empieza vacío: `closeStaleRuns()` cierra las decisiones que quedaron abiertas en el registro, y la lista de pendientes de OpenCode levanta otra vez las que siguen abiertas. Qué sesión es de qué dron, y qué turnos se esperaban, se guarda en `opencode.json`.
+`EventLog` stores every published event in `$PAC_DATA_DIR/worlds/<world>/events.jsonl` (each world, its own history: see `worlds.ts`). A client that connects gets the whole log and rebuilds the same world with `reduce()`. If it reconnects, `?since=` sends only what it's missing.
 
-## Configuración
+After a restart, the translator starts empty: `closeStaleRuns()` closes the decisions left open in the log, and OpenCode's pending list brings back the ones still open. Which session belongs to which drone, and which turns were expected, is kept in `opencode.json`.
 
-| Variable | Por defecto | |
+## Configuration
+
+| Variable | Default | |
 | --- | --- | --- |
 | `OPENCODE_URL` | `http://opencode:4096` | |
-| `OPENCODE_SERVER_PASSWORD` | | La de `opencode serve` (HTTP basic, usuario `opencode`) |
-| `PAC_MODEL` | el del servidor | `proveedor/modelo`, p. ej. `deepseek/deepseek-flash` |
-| `PAC_UNIT` | `agente` | El dron del mapa |
-| `PAC_PLAYER` | `el jugador` | Cómo llama el agente al jugador en sus mensajes |
-| `PAC_REPO_DIR` | | Los repos de los mundos (desnudos, `w/<mundo>`), para saber que algo se ha construido |
-| `PAC_REPO_URL` | `PAC_REPO_DIR` | Cómo lo ve el agente, para sus mensajes |
-| `PAC_DATA_DIR` | `./data` | Mundos (cada uno con su registro de eventos, encargos y sesiones), token, ajuste del estudio |
-| `PAC_CTL_DIR` | | Dónde dejar el mundo actual para el contenedor del agente (`world`) |
-| `PAC_STATIC_DIR` | | La PWA compilada; sin ella solo se sirve la API |
+| `OPENCODE_SERVER_PASSWORD` | | The one for `opencode serve` (HTTP basic, user `opencode`) |
+| `PAC_MODEL` | the server's | `provider/model`, e.g. `deepseek/deepseek-flash` |
+| `PAC_UNIT` | `agente` | The drone on the map |
+| `PAC_PLAYER` | `el jugador` | What the agent calls the player in its messages |
+| `PAC_REPO_DIR` | | The worlds' repos (bare, `w/<world>`), to know something has been built |
+| `PAC_REPO_URL` | `PAC_REPO_DIR` | How the agent sees it, for its messages |
+| `PAC_DATA_DIR` | `./data` | Worlds (each with its event log, orders and sessions), token, studio tuning |
+| `PAC_CTL_DIR` | | Where to leave the current world for the agent's container (`world`) |
+| `PAC_STATIC_DIR` | | The built PWA; without it only the API is served |
 | `PORT` | `8080` | |
-| `HOST` | todas | Dirección en la que escucha la API (en el sandbox, la de `pac-control`) |
-| `PAC_TOKEN` | se crea en `$PAC_DATA_DIR/token` | Token de emparejamiento: la API pide `Authorization: Bearer <token>`; la PWA y `backend.json` son públicas |
-| `PAC_HOSTS` | | Nombres admitidos además de IPs y `localhost` (los demás reciben 421, contra *DNS rebinding*) |
-| `PAC_PUBLIC_URL` | `http://localhost:8080/` | Dónde se abre el juego: el enlace de emparejamiento del log empieza así |
-| `PAC_ARCHITECT_URL`, `_MODEL`, `_KEY` | | Un clasificador para el aspecto de los edificios; sin él, palabras clave |
+| `HOST` | all | Address the API listens on (in the sandbox, its `pac-control` one) |
+| `PAC_TOKEN` | created in `$PAC_DATA_DIR/token` | Pairing token: the API requires `Authorization: Bearer <token>`; the PWA and `backend.json` are public |
+| `PAC_HOSTS` | | Host names allowed besides IPs and `localhost` (others get 421, against *DNS rebinding*) |
+| `PAC_PUBLIC_URL` | `http://localhost:8080/` | Where the game opens: the pairing link in the log starts with it |
+| `PAC_ARCHITECT_URL`, `_MODEL`, `_KEY` | | A classifier for what buildings look like; without it, the agent's model, then keywords |
 
 ## API
 
-- `GET /events`: Server-Sent Events, un evento AG-UI por mensaje.
-- `POST /resume`: un `ResumeInput` en JSON. Solo acepta `application/json`, y el bridge no responde a CORS: así el navegador no deja que otra web abierta apruebe comandos.
-- `POST /order`, `GET`/`PUT /buildings.json`: encargos y el ajuste del estudio.
-- `GET /backend.json`: `{"backend":"bridge","pairing":true}`. La PWA lo usa para saber que la sirve un bridge.
-- Todo lo demás: la PWA.
+- `GET /events`: Server-Sent Events, one AG-UI event per message.
+- `POST /resume`: a `ResumeInput` as JSON. It only accepts `application/json`, and the bridge doesn't answer CORS: that way the browser won't let another open site approve commands.
+- `POST /order`, `GET`/`PUT /buildings.json`: orders and the studio tuning.
+- `POST /github/open`, `/github/close`: the GitHub port (the token sealed with the bridge's public key, or in clear from this machine only).
+- `GET /backend.json`: `{"backend":"bridge","pairing":true}`. The PWA uses it to know a bridge is serving it.
+- Everything else: the PWA.
 
-**Emparejamiento**: todas las rutas de la API piden `Authorization: Bearer <token>` (ver `PAC_TOKEN`). El dispositivo lo recibe una vez con el enlace `#pair=…` del log, lo guarda en su almacenamiento (nunca en una cookie: la vista previa, en otro puerto del mismo host, la recibiría) y lee `/events` con `fetch`, porque `EventSource` no manda cabeceras. Además, solo se atiende a nombres conocidos (`PAC_HOSTS`).
+**Pairing**: every API route requires `Authorization: Bearer <token>` (see `PAC_TOKEN`). The device gets it once with the `#pair=…` link in the log, keeps it in its storage (never in a cookie: the preview, on another port of the same host, would receive it) and reads `/events` with `fetch`, because `EventSource` doesn't send headers. Also, only known host names are served (`PAC_HOSTS`).
 
-## Desarrollo
+## Development
 
 ```sh
 pnpm --filter @pac/bridge test
 ```
 
-`test/opencode.test.ts` levanta un OpenCode falso (flujo de eventos y API) para probar el adaptador.
+`test/opencode.test.ts` starts a fake OpenCode (event stream and API) to test the adapter.
 
-`scripts/e2e.ts` hace un encargo entero contra un bridge de verdad, sin móvil: lo encarga, contesta lo recomendado y lo sigue hasta que se termina.
+`scripts/e2e.ts` runs a whole order against a real bridge, without a phone: it places the order, answers the recommended option and follows it until it's finished.
 
 ```sh
 PAC_TOKEN=… node --experimental-strip-types packages/bridge/scripts/e2e.ts http://localhost:8080 "Una página con un contador"
 ```
 
-## Pendiente
+## To do
 
-- Coste: OpenCode da el coste de cada mensaje (`info.cost`); falta llevarlo al presupuesto del mapa.
-- Preguntas con varias respuestas: desde el juego se elige una sola opción.
+- Cost: OpenCode gives each message's cost (`info.cost`); it isn't carried to the map's budget yet.
+- Questions with several answers: the game lets you pick only one option.

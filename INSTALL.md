@@ -33,7 +33,7 @@ To check the isolation (every line should say «ok»): `infra/sandbox/scripts/ch
 
 ## The phone
 
-On the Wi-Fi the game travels **unencrypted** (plain HTTP): anyone on the same network could see what you play and the game's token. The GitHub token, if you type it on the phone, are encrypted in the browser with the bridge's public key, which came in the QR code, so listening on the Wi-Fi isn't enough to read them; someone actively tampering with the network could still serve a different page. Play this way only at home, and go back with `./start.sh --local` when you're done.
+On the Wi-Fi the game travels **unencrypted** (plain HTTP): anyone on the same network could see what you play and the game's token. Secrets you type on the phone (a provider key, the GitHub token) are encrypted in the browser with the bridge's public key, which came in the QR code, so listening on the Wi-Fi isn't enough to read them; someone actively tampering with the network could still serve a different page. Play this way only at home, and go back with `./start.sh --local` when you're done.
 
 If the phone doesn't load the game: allow Docker through the macOS firewall, and avoid guest networks (they isolate devices from each other).
 
@@ -44,7 +44,7 @@ To revoke every paired device: `docker compose exec bridge rm /data/token && doc
 - **Build**: a new order. **Tap a building** to see its steps, what the agent said, its commits, and to **improve** it.
 - **Decisions**: questions and permissions from the agent. A marker on the map means it is waiting for you.
 - **Explore → Open the port**: every new commit on `main` is built and served on `:8081` (static pages, or a Node app with `start`), only for paired devices. If a version doesn't start, the agent can fix it from a decision on that building. **Close the port** stops it.
-- **Explore → Open the GitHub port** (optional): each new `main` is copied to a GitHub repo of yours, never forced. The game walks you through it: a **new, empty** repo and a **fine-grained token for that repo only**, with **Contents: Read and write** and nothing else. The game checks the token can't do more, and keeps it with the bridge; the agent never sees it.
+- **Explore → Open the GitHub port** (optional): each new `main` is copied to a GitHub repo of yours, never forced. The game walks you through it: a **new, empty** repo and a **fine-grained token for that repo only**, with **Contents: Read and write** and nothing else (GitHub adds **Metadata**, read-only, by itself). You paste only the token: the game finds the repo. The game checks the token can't do more, and keeps it with the bridge; the agent never sees it.
 - **Worlds**: tap the project's name at the top. Each world is its own project, with its repo, agent, history and map. Travel between them, or found a new one.
 
 ## Security

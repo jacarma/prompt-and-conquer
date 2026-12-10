@@ -1,13 +1,13 @@
 # @pac/preview
 
-El puerto: construye el último `main` del proyecto y lo sirve, para ver y usar lo que han construido los agentes.
+The port: builds the project's latest `main` and serves it, so you can see and use what the agents have built.
 
-- `src/detect.ts`: cómo se ejecuta un proyecto, por sus ficheros (puro, con tests).
-- `src/supervisor.ts`: vigila `main` en el repo desnudo (`PREVIEW_REPO`), y por cada commit nuevo lo extrae (`git archive`: sin `.git` ni hooks), instala, construye y arranca. Solo entonces cambia de versión: la anterior sigue sirviendo hasta que la nueva funciona, y si falla, se queda. El producto en `:3000`; el estado (`GET /status`) y la apertura (`POST /enable`) en `:9000`.
+- `src/detect.ts`: how a project runs, from its files (pure, with tests).
+- `src/supervisor.ts`: watches `main` in the bare repo (`PREVIEW_REPO`), and for each new commit extracts it (`git archive`: no `.git`, no hooks), installs, builds and starts it. Only then does it switch versions: the previous one keeps serving until the new one works, and if the new one fails, the old one stays. The product on `:3000`; the status (`GET /status`) and opening it (`POST /enable`) on `:9000`.
 
-Ejecuta código escrito por un agente: solo dentro de su contenedor del sandbox (`infra/sandbox`), sin secretos y con salida solo por el proxy.
+It runs code written by an agent: only inside its sandbox container (`infra/sandbox`), with no secrets and going out only through the proxy.
 
 ```sh
 pnpm --filter @pac/preview test
-PREVIEW_REPO=/ruta/al/repo.git PREVIEW_ENABLED=1 pnpm --filter @pac/preview start
+PREVIEW_REPO=/path/to/repo.git PREVIEW_ENABLED=1 pnpm --filter @pac/preview start
 ```
