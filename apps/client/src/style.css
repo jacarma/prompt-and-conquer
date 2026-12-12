@@ -75,8 +75,10 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .pcard .light.off { background: #8a8a86; color: transparent; }
 .pcard .row { flex-wrap: wrap; align-items: center; margin-top: 14px; }
 .pcard .ask { flex-basis: 100%; font-size: 13px; color: #ffb48a; }
-.pcard.shut { border-color: #34362f; filter: grayscale(1); opacity: 0.75; }
-.pcard.shut .go { filter: none; }
+/* A shut port is greyed out but its button keeps its colour (and the tutorial's blue outline): a filter on
+   the card would reach the button too, whatever the button says. */
+.pcard.shut { border-color: #34362f; }
+.pcard.shut > :not(.row) { filter: grayscale(1); opacity: 0.75; }
 .seg { display: flex; gap: 6px; }
 .seg .ghost { flex: 1; }
 .seg .ghost[aria-pressed='true'] { border-color: var(--sel); background: #1f2c38; }
