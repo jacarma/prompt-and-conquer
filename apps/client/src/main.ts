@@ -229,7 +229,7 @@ async function main() {
   backend.start();
   if (tutorial) {
     $('project').textContent = '[TUTORIAL]';
-    startGuide(store.get, (l) => store.subscribe(l), { auto });
+    startGuide(store.get, (l) => store.subscribe(l), { auto, landed: () => !world.landingNow });
   }
 }
 

@@ -101,11 +101,20 @@ function makeShip(): { obj: THREE.Group; top: number; ramp: THREE.Object3D; ligh
 const RAMP_DOWN = 0.46, RAMP_UP = -1.1;
 
 /**
- * The landing, when a world is founded: the mothership comes down from the
- * sky, slowing, turning less and less; dust when it touches down; then its
- * lights come on and the ramp opens. In ms from the start.
+ * The landing, when a world is founded: the camera starts far out, showing the
+ * land; the mothership comes in high, circling down over the camp as if
+ * choosing where to set down, while the camera closes in; it hovers a moment,
+ * comes straight down, slowing; dust when it touches down; then its lights
+ * come on and the ramp opens. Times in ms from the start, lengths in tiles.
  */
-const LAND = { from: 9, down: 3200, dust: 900, lights: 3500, ramp: [3700, 4600], end: 4800 } as const;
+const LAND = {
+  high: 4.5, radius: 7, turns: 0.8, spiral: 4200, // in from the edge of the view, round the camp, down to `hover`
+  hover: 2.2, wait: 700, // a moment over the spot
+  down: 1800, dust: 900, lights: 300, ramp: [500, 1400], end: 1600, // after the hover: down, then on the ground
+  zoom: 9.5, zoomIn: 5200, // the camera: from this far out to where it was
+} as const;
+const LAND_DOWN = LAND.spiral + LAND.wait;
+const LAND_GROUND = LAND_DOWN + LAND.down;
 /** A world founded this long ago (or less) lands when it is first shown: right after founding, not later. */
 const LAND_RECENT_MS = 120_000;
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
@@ -238,7 +247,7 @@ export class World3D {
   /** A camera move under way (zoom out, then in to a spot). */
   private fly: { t0: number; from: THREE.Vector3; to: THREE.Vector3; zoom0: number; zoomTo: number } | undefined;
   /** The mothership landing (see LAND), while it lasts; and whether this world was checked for it. */
-  private landing: { t0: number; dust: THREE.Group } | undefined;
+  private landing: { t0: number; last: number; dust: THREE.Group; zoom: number } | undefined;
   private landChecked = false;
   private shipParts!: { ramp: THREE.Object3D; lights: THREE.MeshStandardMaterial; ground: THREE.Vector3 };
   private raycaster = new THREE.Raycaster();
@@ -638,7 +647,7 @@ export class World3D {
     dust.position.copy(this.shipParts.ground);
     dust.visible = false;
     this.scene.add(dust);
-    this.landing = { t0: performance.now(), dust };
+    this.landing = { t0: performance.now(), last: performance.now(), dust, zoom: this.zoom };
     this.ship!.visible = true;
     this.stepLanding(this.landing.t0);
     this.wake();
@@ -647,13 +656,32 @@ export class World3D {
   /** One frame of the landing. */
   private stepLanding(now: number): void {
     const l = this.landing!;
+    // A stalled frame (models loading, the page just opened) pauses the landing rather than skipping part of it.
+    if (now - l.last > 500) l.t0 += now - l.last - 33;
+    l.last = now;
     const t = now - l.t0;
     const ship = this.ship!, { ramp, lights, ground } = this.shipParts;
-    const k = Math.min(1, t / LAND.down);
-    ship.position.copy(ground).setY(ground.y + LAND.from * (1 - easeOut(k)));
-    ship.rotation.y = 0.2 + (1 - easeOut(k)) * 3;
+    const smooth = (x: number) => x * x * (3 - 2 * x);
+    if (t < LAND.spiral) {
+      // A spiral in: wide and high at first, narrowing and lower, still turning as it reaches the spot.
+      const k = t / LAND.spiral;
+      const r = LAND.radius * (1 - smooth(k));
+      const a = 2.4 + k * LAND.turns * Math.PI * 2;
+      ship.position.set(ground.x + Math.cos(a) * r, ground.y + LAND.hover + (LAND.high - LAND.hover) * (1 - easeOut(k)), ground.z + Math.sin(a) * r);
+    } else if (t < LAND_DOWN) {
+      // Hovering: a slight bob.
+      ship.position.copy(ground).setY(ground.y + LAND.hover + Math.sin((t - LAND.spiral) / 110) * 0.04);
+    } else {
+      const k = Math.min(1, (t - LAND_DOWN) / LAND.down);
+      ship.position.copy(ground).setY(ground.y + LAND.hover * (1 - easeOut(k)));
+    }
+    const spin = 1 - easeOut(Math.min(1, t / LAND_GROUND));
+    ship.rotation.y = 0.2 + spin * 6;
+    // The camera: far out at first, back to where it was by the time the ship hovers.
+    this.zoom = THREE.MathUtils.lerp(Math.max(LAND.zoom, l.zoom), l.zoom, smooth(Math.min(1, t / LAND.zoomIn)));
+    this.resize();
     // Dust: puffs from under the ship, outwards, fading.
-    const d = (t - LAND.down) / LAND.dust;
+    const d = (t - LAND_GROUND) / LAND.dust;
     l.dust.visible = d > 0 && d < 1;
     if (l.dust.visible) {
       for (const p of l.dust.children) {
@@ -662,13 +690,13 @@ export class World3D {
       }
       ((l.dust.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 0.7 * (1 - d);
     }
-    lights.emissiveIntensity = t < LAND.lights ? 0.15 : 1;
-    const r = Math.min(1, Math.max(0, (t - LAND.ramp[0]) / (LAND.ramp[1] - LAND.ramp[0])));
+    lights.emissiveIntensity = t < LAND_GROUND + LAND.lights ? 0.15 : 1;
+    const r = Math.min(1, Math.max(0, (t - LAND_GROUND - LAND.ramp[0]) / (LAND.ramp[1] - LAND.ramp[0])));
     ramp.rotation.x = RAMP_UP + (RAMP_DOWN - RAMP_UP) * easeOut(r);
     this.shadowsDirty = true;
     // The drones wait inside until it is down.
     for (const dr of this.drones.values()) if (!dr.home) dr.obj.visible = false;
-    if (t >= LAND.end) this.endLanding();
+    if (t >= LAND_GROUND + LAND.end) this.endLanding();
   }
 
   /** The landing is over (or skipped with a tap): everything where it stays. */
@@ -676,6 +704,8 @@ export class World3D {
     const l = this.landing;
     if (!l) return;
     this.landing = undefined;
+    this.zoom = l.zoom;
+    this.resize();
     const ship = this.ship!, { ramp, lights, ground } = this.shipParts;
     ship.position.copy(ground);
     ship.rotation.y = 0.2;

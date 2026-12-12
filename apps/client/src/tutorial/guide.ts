@@ -29,7 +29,7 @@ const $ = (id: string) => document.getElementById(id);
 const on = (id: string) => !!$(id)?.classList.contains('on');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function startGuide(getState: () => WorldState, subscribe: (l: () => void) => void, opts: { auto: boolean }): void {
+export function startGuide(getState: () => WorldState, subscribe: (l: () => void) => void, opts: { auto: boolean; landed: () => boolean }): void {
   const bubble = document.createElement('div');
   bubble.id = 'tutor';
   bubble.setAttribute('role', 'status');
@@ -45,7 +45,6 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
   nextB.type = 'button';
   nextB.className = 'go';
   bubble.append(skip, text, row);
-  document.body.append(bubble);
 
   const finger = document.createElement('div');
   finger.id = 'finger';
@@ -206,6 +205,13 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
   skip.addEventListener('click', end);
   // The world tells most steps; the screen (a card opened or closed) the rest.
   subscribe(check);
-  const timer = setInterval(check, 400);
-  advance();
+  let timer = 0;
+  // The first step once the ship is down: the landing shows the land, and the bubble would hide the ship.
+  const begin = () => {
+    if (!opts.landed()) return void setTimeout(begin, 250);
+    document.body.append(bubble);
+    timer = window.setInterval(check, 400);
+    advance();
+  };
+  begin();
 }
