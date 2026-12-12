@@ -1,10 +1,11 @@
 import type { Decision, WorldState } from '@pac/protocol';
 import { t } from '../i18n.ts';
 
-const KIND_LABEL: Record<Decision['kind'], string> = {
-  build: t('CONSTRUCCIÓN'),
-  defense: t('DEFENSA'),
-  conquest: t('CONQUISTA'),
+/** Translated when shown, not on import: the language may be set after this module loads. */
+const KIND_LABEL: Record<Decision['kind'], () => string> = {
+  build: () => t('CONSTRUCCIÓN'),
+  defense: () => t('DEFENSA'),
+  conquest: () => t('CONQUISTA'),
 };
 
 /** The decision card: one question, a few options, one button. */
@@ -20,7 +21,7 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
     const d = current;
     card.classList.toggle('defense', d.kind === 'defense');
     const where = d.moduleId ? getState().modules[d.moduleId]?.name : d.territoryId ? getState().territories[d.territoryId]?.name : undefined;
-    kind.textContent = where ? `${KIND_LABEL[d.kind]} · ${where.toUpperCase()}` : KIND_LABEL[d.kind];
+    kind.textContent = where ? `${KIND_LABEL[d.kind]()} · ${where.toUpperCase()}` : KIND_LABEL[d.kind]();
     q.textContent = d.question;
     risk.textContent = d.risk ?? '';
     opts.replaceChildren(...d.options.map((o) => {

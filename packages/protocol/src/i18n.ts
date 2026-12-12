@@ -179,6 +179,7 @@ export const EN: Record<string, string> = {
   'En obra: {done} de {total} pasos hechos.': 'Under construction: {done} of {total} steps done.',
   'Se termina cuando el agente lo da por construido y hay un commit nuevo en el repo.': 'It is finished when the agent says it is built and there is a new commit in the repo.',
   'CONSTRUCCIÓN': 'CONSTRUCTION',
+  'EN OBRA': 'UNDER CONSTRUCTION',
   'DEFENSA': 'DEFENSE',
   'CONQUISTA': 'CONQUEST',
   'RECOMENDADO': 'RECOMMENDED',

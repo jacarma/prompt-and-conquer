@@ -1,6 +1,6 @@
 # Prompt & Conquer — notes for agents
 
-Mobile-first RTS-style client for steering AI agents. See README.md for the idea and architecture.
+Mobile-first RTS-style client for steering AI agents. See README.md for the idea and docs/architecture.md for how it is built.
 
 ## Layout
 - `packages/protocol` — AG-UI subset, `game:*` events, pure `reduce()` → `WorldState`, `answer()` → `ResumeInput`. No runtime dependencies.

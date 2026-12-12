@@ -231,6 +231,8 @@ async function main() {
     $('project').textContent = '[TUTORIAL]';
     // The building studio isn't ready to be shown off: no link to it in the demo.
     $('modStudio')?.remove();
+    // Nor the frame counter: it's for working on the game.
+    $('perf')!.hidden = true;
     startGuide(store.get, (l) => store.subscribe(l), { auto, landed: () => !world.landingNow });
   }
 }

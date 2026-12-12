@@ -1,75 +1,60 @@
 # Prompt & Conquer
 
-*How to install and play: [INSTALL.md](INSTALL.md).*
+**Steer AI coding agents like a strategy game, from your phone.**
 
-A mobile-first RTS-style (real-time strategy) interface for steering AI agents that work on your real projects.
+Each project is a world. You order a building, the agent asks what it needs, and you decide in a couple of taps. Then a building rises on the map as real code gets written, committed and published.
 
-Each project is a game. It starts as untouched land: mountains, forests, a river. Every module the agents build (landing page, auth, API…) shows up as a building that grows. When an agent needs a decision, a marker appears on the map and you pick from a few options in seconds. Production incidents are fires to put out, and business is territory to conquer across the river.
+<p align="center">
+  <a href="https://prompt-and-conquer.netlify.app"><img src="docs/img/hero.jpg" alt="Four screens from the game: the ship landing on a new world, the agent asking a question with three options, a finished building with its steps and commit, and the ports on the coast" width="100%"></a>
+</p>
 
-The idea is to replace endless scrolling with something just as quick for idle moments, but that leaves something useful behind.
+<p align="center">
+  <a href="https://prompt-and-conquer.netlify.app"><b>▶ Play the demo</b></a> (2 minutes, in your browser, nothing to install)
+  &nbsp;·&nbsp;
+  <a href="INSTALL.md"><b>Install it</b></a>
+</p>
 
-## Status
+## Why
 
-It works with real agents: [OpenCode](https://opencode.ai) in a local sandbox (`infra/sandbox/`), with any model provider. You order something from your phone, the agent asks, plans and builds, and a building is only finished when there is a new commit. Without agents, the map runs on a **simulator**. The plan for letting others try it is in [`docs/mvp-plan.md`](docs/mvp-plan.md) (in Spanish).
+Waiting on an agent usually means scrolling through a wall of text. Prompt & Conquer gives you a map instead: what is being built, what is done, and what needs you. A question from the agent is a marker on the map, answered in seconds. It's made for idle moments, like a mobile game, except that what you leave behind is working software.
 
-## Architecture
+## How it works
 
-```
- agent backend                 protocol                        client (PWA)
- ┌──────────────────┐   AG-UI + game:* events    ┌───────────────────────────────┐
- │ simulator        │ ─────────────────────────► │ store: reduce(state, event)   │
- │ OpenCode (bridge)│ ◄───────────────────────── │ World3D (Three.js) + overlay  │
- └──────────────────┘   resume (answers)         │ decision card                 │
-                                                 └───────────────────────────────┘
-```
+1. **Order something.** "A page for my bakery with the opening hours." A construction site appears on your map and a drone flies out.
+2. **Decide.** Before building, the agent asks what it needs: a question with a few options, one of them recommended. Tap, done. Permissions work the same way, so nothing happens without you.
+3. **Watch it grow.** The progress is the agent's own list of steps. A building is only finished when there is a new commit.
+4. **Ship it.** Open the **preview port** and every new version is served to your phone. Open the **GitHub port** and every version is also pushed to a repo of yours.
 
-- **`packages/protocol`**: the contract. A subset of [AG-UI](https://docs.ag-ui.com) (runs, interrupts with a `responseSchema`, `CUSTOM` events), the `game:*` events, and `reduce()`, a pure projection from events to `WorldState`. If the map shows something, there is an event behind it. It also holds what both ends must agree on: the building catalog, the map generator and where each new building goes.
-- **`packages/simulator`**: scripted scenarios that speak AG-UI just as a real backend would. Runs end in interrupts and only continue when the `resume` arrives. `firstWeek` lands the mothership, builds the base, asks about login, discovers a community and starts a production fire.
-- **`packages/bridge`**: the agent adapter (OpenCode). It translates its turns, tools, questions and permissions into AG-UI, runs the orders (from construction site to finished building) and serves the PWA with an SSE stream. See its README and `infra/sandbox/` to run it isolated.
-- **`apps/client`**: a PWA with Vite and Three.js. Perspective camera, on-demand rendering (it stops completely after 12 s without activity) and HTML overlays.
-  - **The map** (`packages/protocol/src/worldgen.ts`) is procedural and deterministic per seed: a 48×64-tile peninsula closed to the north by a mountain range with a single pass, with sea around it, a river, lakes and forests. The base starts in a clearing inland. The coast (ports: public sites, sales channels) and the pass (defences) are the ways out to the world.
-  - **The terrain is a single mesh**: the tile heights become a continuous field (`scene/heightfield.ts`) that `delatin` approximates with as few triangles as possible, each one a solid colour (`scene/landmesh.ts`). **What stands on it comes in chunks** of 16×16 tiles, with one `BatchedMesh` per material in each chunk. Chunks out of view are culled whole, so the cost per frame depends on what is visible, not on the size of the map. Shadows follow the camera and switch off when zoomed far out.
+Each world is its own project, with its own repo, agent, history and map. You can run several at once and travel between them.
 
-### Design decisions
+## Quick start
 
-- **Event tiles are relative to the base.** The backend doesn't need to know how the map was generated.
-- **The world state is a projection of events.** The client makes nothing up: no event, no building, fire or marker.
-- **Decisions are standard AG-UI interrupts** (`reason: "input_required"`). The options go as an `enum` in the `responseSchema` (for any AG-UI client) and with labels in `metadata["game:options"]` (for this game). See `decisionInterrupt()`.
-- **No partial answers.** AG-UI requires answering all of a run's open interrupts at once. `answer()` keeps the answers until it has them all and only then returns the `ResumeInput`.
-- **Nothing goes out without approval.** Conquest actions (publishing, replying, sending) always go through a decision.
-- **The backend is swappable.** The client only sees AG-UI events: simulator or bridge is up to `apps/client/src/backend.ts`. And the bridge only sees the types in `harness.ts`: another harness would be another adapter.
-
-## Usage
-
-Requires Node ≥ 22.6 and pnpm.
+You need **Docker**, **git** and a **model provider**: an API key, or a subscription such as ChatGPT Plus/Pro, GitHub Copilot or OpenCode Go.
 
 ```sh
-pnpm install
-pnpm dev          # open the URL Vite prints (also reachable from a phone on the same network)
-pnpm test         # every package's tests (node --test with strip-types)
-pnpm typecheck
+git clone https://github.com/jacarma/prompt-and-conquer.git
+cd prompt-and-conquer
+./start.sh
 ```
 
-Without a bridge the game opens on the **tutorial** (`apps/client/src/tutorial/`): a guided first order, the preview port and the GitHub port, all scripted, no server needed. `?tutorial=auto` plays it by itself, with a visible finger, to record the video; `?lang=en|es` picks the language. `?backend=sim` plays the older demo scenario instead, and `?speed=4` plays it four times faster.
+The first run takes a few minutes. It asks which model provider to use, then opens the game in your browser, already paired. To play from your phone, say yes when it asks: it prints a QR code to scan on the same Wi-Fi.
 
-With real agents, the game is served by `packages/bridge`, and the PWA detects it by itself (see `infra/sandbox/`). To try it without an agent or any cost there is a fake OpenCode that plays every order the same way: a question, the plan, a permission, three steps and done:
+Full guide, options and troubleshooting: **[INSTALL.md](INSTALL.md)**.
 
-```sh
-pnpm build
-node --experimental-strip-types packages/bridge/scripts/fake-opencode.ts
-OPENCODE_URL=http://127.0.0.1:4096 PAC_STATIC_DIR=../../apps/client/dist pnpm --filter @pac/bridge start   # the #pair=… link in the log
-```
+> **Early and experimental.** Let it build new things from scratch. Don't point it at a project or repo you care about.
 
-`?backend=sim` or `?backend=bridge` force one or the other. `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` proxies to a local bridge while you work on the client.
+## Safe by design
 
-## Deployment
+- **The agent is boxed in.** It runs in a container with no route out, except a proxy that only lets through your model provider and npm. It can't reach your network, your files or GitHub.
+- **It never sees your secrets.** The GitHub token stays with the game's server, the only part allowed to push.
+- **Nothing goes out without you.** Every action that publishes or sends something goes through a decision on your phone.
 
-Netlify publishes every push to `main` at https://prompt-and-conquer.netlify.app (settings in `netlify.toml`). GitHub Actions runs tests, typecheck and build on every push and PR.
+Details: [Security in INSTALL.md](INSTALL.md#security).
 
-## Next steps
+## Under the hood
 
-See [`docs/mvp-plan.md`](docs/mvp-plan.md): the MVP1 milestones and what comes after.
+A Three.js PWA that speaks [AG-UI](https://docs.ag-ui.com), so any agent backend could drive it. Today it drives [OpenCode](https://opencode.ai), with any model. The map is procedural, rendering stops when nothing moves, and everything on screen comes from an event. See **[docs/architecture.md](docs/architecture.md)** to run it in development or work on it.
 
-## Credits
+## Credits and license
 
-3D models: [Kenney](https://www.kenney.nl) kits (Tower Defense, Nature, Castle, City, Food, Pirate, Watercraft, Car, Train, Space, Space Station, Furniture), under the CC0 licence. The licences are in `apps/client/public/models/`.
+MIT, see [LICENSE](LICENSE). 3D models from [Kenney](https://www.kenney.nl)'s kits, under CC0; their licences are in `apps/client/public/models/`.

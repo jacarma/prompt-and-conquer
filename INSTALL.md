@@ -16,7 +16,7 @@ Recommended: run it under a fresh macOS/Linux user without your personal logins,
 ## Install and start
 
 ```sh
-git clone https://github.com/<owner>/prompt-and-conquer.git
+git clone https://github.com/jacarma/prompt-and-conquer.git
 cd prompt-and-conquer
 ./start.sh
 ```

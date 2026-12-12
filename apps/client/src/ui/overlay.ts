@@ -79,7 +79,7 @@ export function createOverlay(
       const fire = m.incidents.length > 0;
       tag.className = `tag px pick${fire ? ' fire' : ''}${m.status === 'done' ? '' : ' wip'}`;
       // No percentage: an agent's work can't be measured honestly before it's done.
-      text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · EN OBRA`);
+      text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · ${t('EN OBRA')}`);
       const spot = world.labelSpot(state, m.id, where) ?? layout.rel(m.tile.x, m.tile.z + 0.55, 0.15);
       const p = project(spot);
       const s = sizeOf(tag);
