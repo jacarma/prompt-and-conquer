@@ -317,9 +317,13 @@ export class World3D {
     }
     for (const m of Object.values(state.modules)) {
       // Finished and designed: its own building. Otherwise (or while its pieces load): the generic stack.
-      const bp = m.status === 'done' && m.report?.design ? blueprint(m.report.design, seedOf(m.id), this.tuning) : undefined;
-      const pieces = bp ? loadedPieces(modelsOf(bp)) : undefined;
-      if (bp && !pieces) this.load(modelsOf(bp));
+      // Its pieces load as soon as the design is known, during the works, so that once finished it doesn't
+      // stand for a moment as the generic tower.
+      const designed = m.report?.design ? blueprint(m.report.design, seedOf(m.id), this.tuning) : undefined;
+      const designedPieces = designed ? loadedPieces(modelsOf(designed)) : undefined;
+      if (designed && !designedPieces) this.load(modelsOf(designed));
+      const bp = m.status === 'done' ? designed : undefined;
+      const pieces = bp ? designedPieces : undefined;
       const stack = moduleStack(m);
       const sig = bp && pieces ? `design:${JSON.stringify(m.report!.design)}:${this.tuningSig}` : stack.join('|');
       const cur = this.modules.get(m.id);
