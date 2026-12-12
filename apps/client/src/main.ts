@@ -15,6 +15,8 @@ import { createSettingsCard } from './ui/settings.ts';
 import { createRulesCard } from './ui/rules.ts';
 import { setLang, t, translatePage } from './i18n.ts';
 import { readTuning } from './scene/tuning.ts';
+import { tutorialBackend } from './tutorial/backend.ts';
+import { startGuide } from './tutorial/guide.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
@@ -36,6 +38,9 @@ function toast(msg: string) {
 async function main() {
   // Opened with the pairing link: keep the token, wipe it from the address.
   pairing.adopt();
+  // ?lang=en|es: the tutorial's link can say it (a bridge's settings say it otherwise).
+  const asked = new URLSearchParams(location.search).get('lang');
+  if (asked === 'en' || asked === 'es') setLang(asked);
   // In the language last used here; corrected below if the game's settings changed it.
   translatePage();
   // The building studio is its own page in the same app: /estudio.
@@ -52,6 +57,10 @@ async function main() {
   // what happens after that is news worth a toast, a buzz or a popup.
   let live = false;
   const kind = await chooseBackend(params.get('backend'), base);
+  // With no bridge, the tutorial (?tutorial=auto plays itself, for the video); ?backend=sim, the old demo.
+  const tutorial = kind === 'sim' && (params.has('tutorial') || params.get('backend') !== 'sim');
+  const auto = params.get('tutorial') === 'auto';
+  const seedParam = Number(params.get('seed'));
   let here: WorldInfo | undefined;
   if (kind === 'bridge') {
     const info = (await fetch(new URL('backend.json', base), { cache: 'no-store' }).then((r) => r.json()).catch(() => null)) as { lang?: unknown } | null;
@@ -74,14 +83,15 @@ async function main() {
       else if (s === 'unpaired') unpaired();
       else toast(BRIDGE_STATUS[s]);
     }, here ? { world: here.id } : {})
-    // ?speed=4 plays the simulated scenario four times faster.
-    : (live = true, simulatorBackend({ speed: Number(params.get('speed')) || 1 }));
+    : tutorial
+      ? (live = true, tutorialBackend(seedParam || 7, base))
+      // ?speed=4 plays the simulated scenario four times faster.
+      : (live = true, simulatorBackend({ speed: Number(params.get('speed')) || 1 }));
   const store = createStore(backend);
   // Construir: say what you want; the agent takes it from there.
   const sheet = $('orderSheet'), orderText = $('orderText') as HTMLTextAreaElement, orderGo = $('orderGo') as HTMLButtonElement;
   const closeSheet = () => sheet.classList.remove('on');
   // ?seed= and ?at=x,z&zoom=…: another map and a fixed view, to check the terrain by hand (the simulator ignores the map).
-  const seedParam = Number(params.get('seed'));
   const world = new World3D(models, here ? { seed: here.seed } : seedParam ? { seed: seedParam } : {});
   const at = params.get('at')?.split(',').map(Number);
   if (at?.length === 2 && at.every(Number.isFinite)) world.lookAt(at[0]!, at[1]!, Number(params.get('zoom')) || undefined);
@@ -217,6 +227,10 @@ async function main() {
   $('load').style.display = 'none';
   world.sync(store.get());
   backend.start();
+  if (tutorial) {
+    $('project').textContent = '[TUTORIAL]';
+    startGuide(store.get, (l) => store.subscribe(l), { auto });
+  }
 }
 
 main().catch((err: unknown) => {

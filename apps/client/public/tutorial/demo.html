@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #3b2a1a; background: #fff8ee; }
+  header { padding: 28px 20px 20px; background: #e9a54b; color: #fff; }
+  h1 { margin: 0; font-size: 26px; }
+  header p { margin: 4px 0 0; opacity: 0.9; }
+  main { padding: 16px 20px 28px; }
+  h2 { font-size: 18px; margin: 18px 0 8px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f0dcc0; }
+  .big { font: 700 56px/1 ui-monospace, monospace; text-align: center; margin: 18px 0 6px; }
+  .phase { text-align: center; color: #8a6a48; }
+  button { display: block; width: 100%; margin-top: 16px; padding: 12px; border: 0; border-radius: 10px; background: #3b2a1a; color: #fff; font: inherit; }
+  footer { padding: 0 20px 20px; font-size: 12px; color: #a48a6c; }
+</style>
+</head>
+<body>
+<header><h1 id="h"></h1><p id="sub"></p></header>
+<main id="m"></main>
+<footer id="f"></footer>
+<script>
+  // The tutorial's «built» pages: what the agent would have made for each ready-made order.
+  const q = new URLSearchParams(location.search);
+  const en = q.get('lang') === 'en';
+  const L = (es, e) => (en ? e : es);
+  document.documentElement.lang = en ? 'en' : 'es';
+  const $ = (id) => document.getElementById(id);
+  const list = (rows) => '<ul>' + rows.map(([a, b]) => `<li><span>${a}</span><b>${b}</b></li>`).join('') + '</ul>';
+  const pages = {
+    bakery: () => {
+      $('h').textContent = L('Panadería La Espiga', 'La Espiga Bakery');
+      $('sub').textContent = L('Pan de masa madre, cada mañana', 'Sourdough bread, every morning');
+      $('m').innerHTML = `<h2>${L('Hoy', 'Today')}</h2>` + list([[L('Hogaza de masa madre', 'Sourdough loaf'), '3,80 €'], [L('Barra rústica', 'Rustic baguette'), '1,40 €'], [L('Croissant de mantequilla', 'Butter croissant'), '1,60 €'], [L('Pan de centeno', 'Rye bread'), '3,20 €']])
+        + `<h2>${L('Horario', 'Opening hours')}</h2>` + list([[L('Lunes a sábado', 'Monday to Saturday'), '7:30 – 14:00'], [L('Domingo', 'Sunday'), '8:00 – 13:00']]);
+    },
+    timer: () => {
+      $('h').textContent = L('Temporizador de pan', 'Bread timer');
+      $('sub').textContent = L('Amasado, levado y horno', 'Kneading, rising and baking');
+      const phases = [[L('Amasado', 'Kneading'), 10], [L('Levado', 'Rising'), 60], [L('Horno', 'Baking'), 40]];
+      $('m').innerHTML = `<div class="big" id="clock">10:00</div><div class="phase" id="phase">${phases[0][0]}</div><button id="go">${L('Empezar', 'Start')}</button>`;
+      let i = 0, left = phases[0][1] * 60, timer;
+      const draw = () => { $('clock').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`; $('phase').textContent = phases[i][0]; };
+      $('go').onclick = () => {
+        clearInterval(timer);
+        timer = setInterval(() => { if (--left < 0) { i = (i + 1) % phases.length; left = phases[i][1] * 60; } draw(); }, 50);
+      };
+    },
+    recipes: () => {
+      $('h').textContent = L('Cuaderno de recetas', 'Recipe book');
+      $('sub').textContent = L('Guardadas en este móvil', 'Kept on this phone');
+      $('m').innerHTML = `<h2>${L('Recetas', 'Recipes')}</h2>` + list([[L('Hogaza de masa madre', 'Sourdough loaf'), L('24 h', '24 h')], [L('Focaccia', 'Focaccia'), L('3 h', '3 h')], [L('Bollos de leche', 'Milk buns'), L('2 h', '2 h')]]);
+    },
+  };
+  (pages[q.get('p')] || pages.bakery)();
+  $('f').textContent = L('Hecho por un agente en el tutorial de Prompt & Conquer.', 'Made by an agent in the Prompt & Conquer tutorial.');
+</script>
+</body>
+</html>

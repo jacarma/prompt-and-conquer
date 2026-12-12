@@ -23,6 +23,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .ghsteps { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
 .ghsteps li { margin-bottom: 6px; }
 #ghCard .txt { margin-bottom: 8px; }
+#frame { width: 100%; flex: 1; min-height: 50vh; border: 0; border-radius: 8px; background: #fff; }
 #ghPickWarn { color: var(--alert); margin-bottom: 8px; }
 .worlds { list-style: none; margin: 8px 0 12px; padding: 0; }
 .worlds li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid #3a3d36; }
@@ -189,3 +190,18 @@ body.studio-on > :not(#studio) { display: none !important; }
 .st-none { margin: 0; font-size: 12px; color: var(--mute); }
 .st-actions { justify-content: flex-end; }
 .st-actions .go { min-width: 110px; padding: 0 16px; }
+
+/* The tutorial: its hint up top, what to tap ringed, ready-made orders, and (auto mode) a finger. */
+#tutor { position: fixed; left: 12px; right: 12px; top: calc(var(--top) + 64px); max-width: 480px; margin: 0 auto; z-index: 8; padding: 12px 40px 12px 14px; background: rgba(22, 24, 20, 0.96); border: 2px solid var(--sel); border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
+#tutor p { margin: 0; font-size: 14px; }
+#tutor .icon { position: absolute; top: 6px; right: 6px; }
+#tutor .row { display: flex; gap: 8px; justify-content: flex-end; }
+#tutor a.go { text-decoration: none; display: inline-flex; align-items: center; color: inherit; }
+#frameCard { top: calc(var(--top) + 150px); }
+.tut-on { outline: 3px solid var(--sel); outline-offset: 3px; animation: tutPulse 1.2s ease-in-out infinite; }
+@keyframes tutPulse { 50% { outline-color: rgba(90, 169, 230, 0.25); } }
+@media (prefers-reduced-motion: reduce) { .tut-on { animation: none; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid #3a3d36; background: #2a2d27; color: var(--ink); border-radius: 999px; padding: 6px 10px; font: 13px Inter, sans-serif; cursor: pointer; }
+#finger { position: fixed; left: -16px; top: -16px; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); border: 2px solid rgba(0, 0, 0, 0.35); z-index: 20; pointer-events: none; transform: translate(50vw, 80vh); transition: transform 0.7s ease-in-out, scale 0.15s; }
+#finger.down { scale: 0.7; background: rgba(255, 255, 255, 0.85); }

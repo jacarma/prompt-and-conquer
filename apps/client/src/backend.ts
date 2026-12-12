@@ -22,13 +22,17 @@ export interface Backend {
     close(): Promise<string | undefined>;
     /** A one-use address into it for this device, at `path`. Or an error message. */
     enter(path?: string): Promise<{ url: string } | { error: string }>;
+    /** Shown inside the game, in a frame, not in a new tab (the tutorial's). */
+    frame?: boolean;
   };
   /** The GitHub port, if this backend has it. */
   github?: {
-    /** Checks and opens it. The token is sealed for the bridge (or plain, on this machine). An error message, or undefined. */
-    /** Done (undefined), an error message, or the repos to choose from (the token reaches several). */
+    /** Checks and opens it. The token is sealed for the bridge (or plain, on this machine).
+     *  Done (undefined), an error message, or the repos to choose from (the token reaches several). */
     open(url: string, token: string): Promise<string | undefined | { choose: string[] }>;
     close(): Promise<string | undefined>;
+    /** Nothing real behind it (the tutorial's): opened with one tap, no repo or token asked. */
+    demo?: boolean;
   };
   /** The setup card's data, if this backend has it. */
   settings?: {

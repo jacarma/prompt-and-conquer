@@ -72,6 +72,7 @@ export function createOverlay(
       const tag = el(`mod:${m.id}`, () => {
         const b = document.createElement('button');
         b.type = 'button';
+        b.dataset['module'] = m.id;
         b.addEventListener('click', () => onModule(m.id));
         return b;
       });

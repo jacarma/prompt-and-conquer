@@ -50,7 +50,7 @@ pnpm test         # every package's tests (node --test with strip-types)
 pnpm typecheck
 ```
 
-`?speed=4` in the URL plays the scenario four times faster.
+Without a bridge the game opens on the **tutorial** (`apps/client/src/tutorial/`): a guided first order, the preview port and the GitHub port, all scripted, no server needed. `?tutorial=auto` plays it by itself, with a visible finger, to record the video; `?lang=en|es` picks the language. `?backend=sim` plays the older demo scenario instead, and `?speed=4` plays it four times faster.
 
 With real agents, the game is served by `packages/bridge`, and the PWA detects it by itself (see `infra/sandbox/`). To try it without an agent or any cost there is a fake OpenCode that plays every order the same way: a question, the plan, a permission, three steps and done:
 

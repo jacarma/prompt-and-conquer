@@ -10,7 +10,7 @@ const root = join(import.meta.dirname, '..');
 test('every piece of the game\'s copy has an English version', () => {
   const missing = new Set<string>();
   const src = join(root, 'src');
-  const files = [...readdirSync(src).filter((f) => f.endsWith('.ts')).map((f) => join(src, f)), ...readdirSync(join(src, 'ui')).map((f) => join(src, 'ui', f))];
+  const files = [...readdirSync(src).filter((f) => f.endsWith('.ts')).map((f) => join(src, f)), ...['ui', 'tutorial'].flatMap((d) => readdirSync(join(src, d)).map((f) => join(src, d, f)))];
   for (const f of files) {
     for (const m of readFileSync(f, 'utf8').matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) {
       const key = m[1]!.replace(/\\'/g, "'");

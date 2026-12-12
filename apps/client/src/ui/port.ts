@@ -160,6 +160,12 @@ export function createPortCard(
 
   async function visit() {
     if (!port) return;
+    if (port.frame) {
+      const r = await port.enter('/');
+      if ('error' in r) return toast(r.error);
+      close();
+      return showFrame(r.url);
+    }
     // Opened now, in the tap: after an await, phones block new windows.
     const w = window.open('about:blank', '_blank');
     const r = await port.enter('/');
@@ -173,6 +179,13 @@ export function createPortCard(
 
   function openGithub() {
     close();
+    if (github?.demo) {
+      void github.open('', '').then(() => {
+        onAction('github', true);
+        toast(t('Puerto de GitHub abierto (de prueba): en el juego de verdad, cada versión nueva se copiaría en tu repo.'));
+      });
+      return;
+    }
     gh.token.value = '';
     choosing(undefined);
     // Where the token goes, and how: said before it is typed.
@@ -197,6 +210,13 @@ export function createPortCard(
     onAction('github', true);
     toast(t('Puerto de GitHub abierto: cada versión nueva se copiará allí.'));
   });
+  // The tutorial's preview: inside the game (a frame of a page of our own, scripts but no same-origin access).
+  const frameCard = $('frameCard'), frame = $<HTMLIFrameElement>('frame');
+  function showFrame(url: string) {
+    frame.src = url;
+    frameCard.classList.add('on');
+  }
+  $('frameX').addEventListener('click', () => { frameCard.classList.remove('on'); frame.src = 'about:blank'; });
   $('ghClose').addEventListener('click', () => { gh.token.value = ''; gh.card.classList.remove('on'); });
   // A token for several repos: which one, said plainly that it can write to all of them.
   function choosing(repos: string[] | undefined) {
