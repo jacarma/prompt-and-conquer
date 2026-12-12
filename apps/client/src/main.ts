@@ -229,6 +229,8 @@ async function main() {
   backend.start();
   if (tutorial) {
     $('project').textContent = '[TUTORIAL]';
+    // The building studio isn't ready to be shown off: no link to it in the demo.
+    $('modStudio')?.remove();
     startGuide(store.get, (l) => store.subscribe(l), { auto, landed: () => !world.landingNow });
   }
 }
