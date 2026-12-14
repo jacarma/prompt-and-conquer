@@ -755,8 +755,8 @@ export class Orders {
 
   /** A message to the order's agent; `fresh` starts a new conversation (each order has its own). */
   private say(o: Order, spoken: string, fresh = false): HarnessCall {
-    // The agent's instructions are in Spanish; the player may read English.
-    const text = bridgeLang() === 'en' ? `${spoken}\n\n(El jugador lee en inglés: escribe en inglés tus preguntas, el plan, los pasos y el resumen. Las marcas PLAN: y CONSTRUIDO: van tal cual.)` : spoken;
+    // The agent asks in Spanish unless told otherwise; the player may read English.
+    const text = bridgeLang() === 'en' ? `${spoken}\n\n(The player reads English: write your questions, the plan, the steps and the summary in English. The PLAN: and CONSTRUIDO: markers stay exactly as they are.)` : spoken;
     o.lastMessage = { text, ...(fresh ? { fresh: true } : {}) };
     return { type: 'send', unit: o.sessionKey, text, ...(fresh ? { fresh: true } : {}) };
   }

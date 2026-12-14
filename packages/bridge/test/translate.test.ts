@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answer, decisionInterrupt, initialWorld, reduce } from '@pac/protocol';
 import type { AguiEvent, WorldState } from '@pac/protocol';
-import { Translator, closeStaleRuns, toolActivity } from '../src/translate.ts';
+import { Translator, closeStaleRuns, headerKind, toolActivity } from '../src/translate.ts';
 import type { HarnessApproval, HarnessEvent, HarnessQuestion } from '../src/harness.ts';
 
 const U = 'agente';
@@ -207,4 +207,9 @@ test('after a restart, decisions left open in the log are closed', () => {
   const world = [...h.events, ...cleanup].reduce(reduce, initialWorld());
   assert.equal(world.decisions.length, 0);
   assert.deepEqual(closeStaleRuns([...h.events, ...cleanup], 't1'), [], 'a second restart has nothing to close');
+});
+
+test('decision kinds read from the header, in Spanish or English', () => {
+  assert.deepEqual(['Construir', 'Defensa', 'Conquista'].map(headerKind), ['build', 'defense', 'conquest']);
+  assert.deepEqual(['Build', 'Defence', 'Defense', 'Conquest'].map(headerKind), ['build', 'defense', 'defense', 'conquest']);
 });

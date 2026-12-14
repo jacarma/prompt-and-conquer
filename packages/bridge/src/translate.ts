@@ -94,8 +94,8 @@ const RECOMMENDED = /\s*\((recommended|recomendad[ao])\)\s*$/i;
 /** Agents put the kind of decision in the question's header (see the agents' instructions). */
 export function headerKind(header: string): DecisionKind {
   const h = header.toLowerCase();
-  if (/conquist|publica|enviar|venta|ventas|market|outreach/.test(h)) return 'conquest';
-  if (/defens|incident|incendio|producci|caída|caida|fallo|seguridad/.test(h)) return 'defense';
+  if (/conquist|conquest|publica|enviar|venta|ventas|market|outreach/.test(h)) return 'conquest';
+  if (/defens|defenc|incident|incendio|producci|caída|caida|fallo|seguridad/.test(h)) return 'defense';
   return 'build';
 }
 
