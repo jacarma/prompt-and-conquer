@@ -1,49 +1,49 @@
-# Plan: sandbox local para agentes reales
+# Plan: a local sandbox for real agents
 
-Estado a 4 de diciembre de 2026. Pasos 1 a 4 hechos, y el 5 en marcha: OpenClaw de verdad en el MacBook (con DeepSeek V4 Flash), emparejado con el bridge; una pregunta de `ask_user` y varias aprobaciones de comandos contestadas desde el mapa. Falta que el agente termine la tarea de juguete (commit y push en Forgejo).
+Status as of 4 December 2026. Steps 1 to 4 done, and step 5 under way: real OpenClaw on the MacBook (with DeepSeek V4 Flash), paired with the bridge; an `ask_user` question and several command approvals answered from the map. Still missing: the agent finishing the toy task (commit and push to Forgejo).
 
-## Objetivo
+## Goal
 
-Conectar el juego a agentes reales (OpenClaw) sin darles acceso a GitHub ni a la red de casa. Todo corre en un MacBook antiguo dedicado a esto.
+Connect the game to real agents (OpenClaw) without giving them access to GitHub or the home network. Everything runs on an old MacBook dedicated to this.
 
-## Decisiones tomadas
+## Decisions taken
 
-- **Todo local en el MacBook**: Forgejo (git), OpenClaw (agentes) y `pac-bridge` (adaptador + servidor de la PWA). El juego y el backend salen del mismo origen, así que no hay problemas de contenido mixto.
-- **Sin credenciales de GitHub en ningún sitio.** Los agentes trabajan contra Forgejo, en repos de prueba. Si un proyecto merece la pena, Javi lo sube a GitHub a mano.
-- **Modelo barato para las pruebas** (4 de diciembre): la API de Claude sale cara para tener agentes funcionando horas. Se empieza con **DeepSeek V4 Flash por API** (pago por uso, sin permanencia y sin restricciones de herramientas), con límite de gasto, para medir cuántos tokens consume el uso real. Con esos datos se decide si compensa un *coding plan* de tarifa plana (el de GLM ronda los 18 $/mes, pero solo se puede usar en herramientas soportadas). Las suscripciones de Claude tampoco sirven en harnesses de terceros. El código de estos repos de prueba pasa por servidores del proveedor: aceptable para proyectos de juguete, no para código de productos.
-  - En OpenClaw: proveedor `deepseek` (plugin `@openclaw/deepseek-provider`, clave `DEEPSEEK_API_KEY`, onboarding `--auth-choice deepseek-api-key`), modelo `deepseek/deepseek-flash`. `api.deepseek.com` ya está en la lista blanca del proxy y en `check-isolation.sh`.
-- **Harness: OpenClaw se queda, por ahora** (4 de diciembre). Se valoró cambiar a **OpenCode**, que es cliente-servidor de serie (`opencode serve` expone una API HTTP con OpenAPI y SDK, y protección con `OPENCODE_SERVER_PASSWORD`) y encajaría igual de bien con el bridge. Pero los pasos 1 a 4 ya están hechos sobre OpenClaw y `ask_user` resuelve las decisiones de forma nativa, así que primero se hace la prueba del paso 5. Si OpenClaw da guerra o consume demasiado contexto, OpenCode es el plan B: el cambio quedaría dentro de `packages/bridge` (`openclaw.ts`, `gateway.ts`), sin tocar el protocolo ni el cliente.
-- **Una API key solo para esto, con límite de gasto**, sea del proveedor que sea.
-- **Netlify** sigue sirviendo la versión con simulador, como escaparate.
+- **Everything local on the MacBook**: Forgejo (git), OpenClaw (agents) and `pac-bridge` (adapter + PWA server). The game and the backend come from the same origin, so there are no mixed-content problems.
+- **No GitHub credentials anywhere.** The agents work against Forgejo, in test repos. If a project is worth it, Javi pushes it to GitHub by hand.
+- **A cheap model for testing** (4 December): Claude's API is expensive for keeping agents running for hours. We start with **DeepSeek V4 Flash via API** (pay as you go, no commitment and no tool restrictions), with a spending limit, to measure how many tokens real use consumes. With that data we'll decide whether a flat-rate *coding plan* is worth it (GLM's is around $18/month, but it can only be used in supported tools). Claude subscriptions can't be used in third-party harnesses either. The code in these test repos goes through the provider's servers: acceptable for toy projects, not for product code.
+  - In OpenClaw: provider `deepseek` (plugin `@openclaw/deepseek-provider`, key `DEEPSEEK_API_KEY`, onboarding `--auth-choice deepseek-api-key`), model `deepseek/deepseek-flash`. `api.deepseek.com` is already on the proxy's allowlist and in `check-isolation.sh`.
+- **Harness: OpenClaw stays, for now** (4 December). Switching to **OpenCode** was considered: it's client-server out of the box (`opencode serve` exposes an HTTP API with OpenAPI and an SDK, protected with `OPENCODE_SERVER_PASSWORD`) and would fit the bridge just as well. But steps 1 to 4 are already done on OpenClaw and `ask_user` handles decisions natively, so step 5's test comes first. If OpenClaw causes trouble or uses too much context, OpenCode is plan B: the change would stay inside `packages/bridge` (`openclaw.ts`, `gateway.ts`), without touching the protocol or the client.
+- **An API key just for this, with a spending limit**, whatever the provider.
+- **Netlify** keeps serving the simulator version, as a showcase.
 
-## Aislamiento de red (las dos capas)
+## Network isolation (the two layers)
 
-1. **Docker**: OpenClaw y Forgejo en una red `internal: true`, sin ruta hacia fuera. Un proxy de salida (Squid o similar) es el único contenedor con un pie en cada red: deja pasar solo los dominios de una lista blanca (`api.anthropic.com`, `registry.npmjs.org` para empezar) y rechaza IPs privadas. OpenClaw sale con `HTTPS_PROXY`. El proxy registra lo que bloquea, para ir ampliando la lista.
-   - Docker no publica puertos de una red interna, así que la entrada es otro contenedor con un pie en cada lado: **Caddy** como proxy inverso a destinos fijos (`pac-bridge` y Forgejo). Forgejo y el bridge no tienen salida.
-2. **Router**: el MacBook en la Wi-Fi de invitados con aislamiento de clientes, para que no vea el resto de la casa.
+1. **Docker**: OpenClaw and Forgejo on an `internal: true` network, with no route out. An egress proxy (Squid or similar) is the only container with a foot in each network: it only lets through domains on an allowlist (`api.anthropic.com`, `registry.npmjs.org` to begin with) and rejects private IPs. OpenClaw goes out with `HTTPS_PROXY`. The proxy logs what it blocks, to grow the list over time.
+   - Docker doesn't publish ports from an internal network, so the way in is another container with a foot on each side: **Caddy** as a reverse proxy to fixed targets (`pac-bridge` and Forgejo). Forgejo and the bridge have no egress.
+2. **Router**: the MacBook on the guest Wi-Fi with client isolation, so it can't see the rest of the house.
 
-Acceso desde el móvil: en casa por la LAN (`http://macbook.local:8080`). Desde fuera, o con el Mac en la red de invitados, por **Tailscale**; `tailscale serve` da además HTTPS, necesario para instalar la PWA y para las notificaciones push.
+Access from the phone: at home over the LAN (`http://macbook.local:8080`). From outside, or with the Mac on the guest network, through **Tailscale**; `tailscale serve` also provides HTTPS, needed to install the PWA and for push notifications.
 
-## En el Mac
+## On the Mac
 
-- Un usuario de macOS nuevo y dedicado: sin iCloud, sin el navegador con sesiones abiertas, sin llaves SSH personales.
-- Sin carpetas del usuario montadas en los contenedores; solo volúmenes de datos.
-- Docker Desktop si la versión de macOS está soportada (las tres últimas); si no, **Colima**.
-- OpenClaw desde su imagen publicada, declarado en nuestro `compose.yml` (no con su script de instalación, que lo montaría con carpetas del Mac y puertos publicados). Ocupa ~1,3 GB de RAM en marcha.
-- **Sandbox de OpenClaw apagado** (es lo que trae por defecto; se activa con `OPENCLAW_SANDBOX=1`). Para lanzar contenedores necesita el socket de Docker, y quien tiene el socket controla todos los contenedores, el proxy incluido.
-- `gateway.bind` en `lan`: el bridge entra desde otro contenedor. Solo lo ven los contenedores de `pac-agents`.
+- A new, dedicated macOS user: no iCloud, no browser with open sessions, no personal SSH keys.
+- No user folders mounted into the containers; only data volumes.
+- Docker Desktop if the macOS version is supported (the latest three); if not, **Colima**.
+- OpenClaw from its published image, declared in our `compose.yml` (not with its install script, which would set it up with Mac folders and published ports). It uses ~1.3 GB of RAM while running.
+- **OpenClaw's sandbox switched off** (that's its default; it's enabled with `OPENCLAW_SANDBOX=1`). To launch containers it needs the Docker socket, and whoever has the socket controls every container, the proxy included.
+- `gateway.bind` set to `lan`: the bridge comes in from another container. Only the containers on `pac-agents` can see it.
 
-## Por hacer
+## To do
 
-1. ~~`infra/sandbox/`~~ (hecho): docker-compose con las dos redes (`agents` interna, `egress` con salida), el proxy y su lista blanca, Forgejo y `pac-bridge`; un README paso a paso (Mac, router, Tailscale, usuario de Forgejo para los agentes, límite de gasto).
-2. ~~`packages/bridge`~~ (hecho; ver su README): se conecta al WebSocket del Gateway de OpenClaw, traduce a eventos AG-UI + `game:*` y los sirve a la PWA (WebSocket o SSE). Recibe los `ResumeInput` y los devuelve al Gateway. La traducción, con tests.
-   - Usa el cliente de referencia `@openclaw/gateway-client`. El bridge tiene identidad de dispositivo propia (Ed25519) y hay que emparejarlo una vez con `openclaw devices approve`.
-   - Las aprobaciones de OpenClaw (`session.approval`) son las interrupciones; se responden con `approval.resolve`. El servidor usa SSE y un registro de eventos en disco.
-3. ~~Convención de preguntas~~ (hecho, con un cambio): en vez de que los agentes escriban JSON, se usa la herramienta `ask_user` que OpenClaw ya trae (preguntas con 2–4 opciones y la recomendada marcada). El bridge las recibe por `question.requested`, las convierte en interrupciones y responde con `question.resolve`. Lo único nuestro es `infra/sandbox/openclaw/AGENTS.md`: el tipo de decisión va en `header` (Construir / Defensa / Conquista).
-4. ~~Cliente~~ (hecho, con un cambio): no hay `?backend=ws://…`, porque el bridge solo acepta respuestas de su propio origen. La PWA servida por un bridge lo detecta sola (`/backend.json`) y lo usa; en Netlify o en `pnpm dev` sigue el simulador. `?backend=sim|bridge` fuerza uno u otro, y `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` hace de proxy a un bridge local.
-5. Primera prueba de punta a punta con un repo de juguete en Forgejo (en marcha). Lo aprendido:
-   - **Las órdenes tienen que salir del bridge.** OpenClaw solo enseña las aprobaciones de comandos al dispositivo que empezó la ejecución (o a sus revisores). Con la tarea lanzada desde `openclaw agent`, las deniega al momento por falta de ruta (`no-approval-route`). Mientras el juego no dé órdenes, `packages/bridge/scripts/send.ts`.
-   - Aprobaciones de comandos: se probó `allowlist` + `on-miss`, y no es jugable. OpenClaw nunca deja en la lista `git`, `npm` ni `python`, así que cada `git clone`, `commit` o `push` es una decisión. Decidido (Javi, 4 de diciembre): sin aprobaciones de comandos (`security: full`); la protección es el sandbox, y al mapa llegan las decisiones que importan.
-   - **Encargos** (hecho): Construir → texto → el agente pregunta con `ask_user` → propone un `PLAN:` → «¿Construimos esto?» → obra en el mapa, que crece con el trabajo y solo se termina con `CONSTRUIDO:` y un commit nuevo en `main` (el bridge lo comprueba en Forgejo con un token de solo lectura). La forma del edificio sale del texto, a ojo (web, auth, api, datos, pagos, infra). Probado hasta la primera ronda de preguntas con el agente de verdad.
-   - El agente pregunta bien con `ask_user`, pero no siempre sigue la convención: alguna opción salió en inglés.
-   - El mapa enseñaba dos unidades para una sesión (unas veces el id de agente, otras la clave de sesión). Corregido: una unidad por sesión.
+1. ~~`infra/sandbox/`~~ (done): docker-compose with the two networks (`agents` internal, `egress` with a way out), the proxy and its allowlist, Forgejo and `pac-bridge`; a step-by-step README (Mac, router, Tailscale, Forgejo user for the agents, spending limit).
+2. ~~`packages/bridge`~~ (done; see its README): connects to the OpenClaw Gateway's WebSocket, translates into AG-UI + `game:*` events and serves them to the PWA (WebSocket or SSE). It receives the `ResumeInput`s and sends them back to the Gateway. The translation, with tests.
+   - It uses the reference client `@openclaw/gateway-client`. The bridge has its own device identity (Ed25519) and has to be paired once with `openclaw devices approve`.
+   - OpenClaw's approvals (`session.approval`) are the interrupts; they're answered with `approval.resolve`. The server uses SSE and an event log on disk.
+3. ~~Question convention~~ (done, with a change): instead of agents writing JSON, we use the `ask_user` tool OpenClaw already has (questions with 2–4 options and the recommended one marked). The bridge receives them through `question.requested`, turns them into interrupts and answers with `question.resolve`. The only thing of ours is `infra/sandbox/openclaw/AGENTS.md`: the decision type goes in `header` (Construir / Defensa / Conquista).
+4. ~~Client~~ (done, with a change): there's no `?backend=ws://…`, because the bridge only accepts answers from its own origin. The PWA served by a bridge detects it on its own (`/backend.json`) and uses it; on Netlify or in `pnpm dev` the simulator is still used. `?backend=sim|bridge` forces one or the other, and `PAC_BRIDGE=http://127.0.0.1:8080 pnpm dev` proxies to a local bridge.
+5. First end-to-end test with a toy repo in Forgejo (under way). What we learned:
+   - **Orders have to come from the bridge.** OpenClaw only shows command approvals to the device that started the run (or to its reviewers). With the task launched from `openclaw agent`, it denies them immediately for lack of a route (`no-approval-route`). Until the game gives orders, `packages/bridge/scripts/send.ts`.
+   - Command approvals: `allowlist` + `on-miss` was tried, and it isn't playable. OpenClaw never allowlists `git`, `npm` or `python`, so every `git clone`, `commit` or `push` is a decision. Decided (Javi, 4 December): no command approvals (`security: full`); the sandbox is the protection, and the decisions that matter reach the map.
+   - **Orders** (done): Build → text → the agent asks with `ask_user` → proposes a `PLAN:` → "Shall we build this?" → project on the map, which grows with the work and only finishes with `CONSTRUIDO:` (built) and a new commit on `main` (the bridge checks it in Forgejo with a read-only token). The building's shape comes from the text, roughly (web, auth, api, data, payments, infra). Tested up to the first round of questions with the real agent.
+   - The agent asks well with `ask_user`, but doesn't always follow the convention: some options came out in English.
+   - The map showed two units for one session (sometimes the agent id, sometimes the session key). Fixed: one unit per session.

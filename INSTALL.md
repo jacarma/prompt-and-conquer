@@ -54,7 +54,7 @@ To revoke every paired device: `docker compose exec bridge rm /data/token && doc
 - The **bridge** (the game's server) is the only one that talks to the agent, holds the pairing token, the GitHub token and the sealing key, and is the only one allowed to reach GitHub.
 - No host folders and no Docker socket are mounted anywhere: only Docker volumes.
 
-More detail, in Spanish: [`infra/sandbox/README.md`](infra/sandbox/README.md) and [`docs/mvp-plan.md`](docs/mvp-plan.md).
+More detail: [`infra/sandbox/README.md`](infra/sandbox/README.md) and [`docs/mvp-plan.md`](docs/mvp-plan.md).
 
 ## Stopping, updating, starting over
 

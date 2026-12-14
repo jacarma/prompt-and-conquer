@@ -1,6 +1,6 @@
 # Local sandbox for real agents
 
-The setup on the dedicated MacBook: the agent (OpenCode) on a network with no way out, with an allowlist proxy as its only door outwards, and the game (`pac-bridge`) as the only door inwards. The reasons are in [`docs/sandbox-plan.md`](../../docs/sandbox-plan.md) and [`docs/mvp-plan.md`](../../docs/mvp-plan.md) (both in Spanish).
+The setup on the dedicated MacBook: the agent (OpenCode) on a network with no way out, with an allowlist proxy as its only door outwards, and the game (`pac-bridge`) as the only door inwards. The reasons are in [`docs/sandbox-plan.md`](../../docs/sandbox-plan.md) and [`docs/mvp-plan.md`](../../docs/mvp-plan.md).
 
 ```
                       Mac (dedicated user)

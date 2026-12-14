@@ -58,4 +58,4 @@ Netlify publishes every push to `main` at https://prompt-and-conquer.netlify.app
 
 ## Roadmap
 
-[`mvp-plan.md`](mvp-plan.md) (in Spanish): the MVP1 milestones and what comes after.
+[`roadmap.md`](roadmap.md): where the game is going, profile by profile. [`mvp-plan.md`](mvp-plan.md): the MVP1 milestones, as they were built.
