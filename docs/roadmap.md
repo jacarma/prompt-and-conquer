@@ -37,7 +37,7 @@
 - **Secure by default:** the agent is locked in, with no network beyond its provider and npm; it never sees the tokens, and nothing is published without a decision.
 - **A demo anyone can try** in the browser, a video and an English README.
 
-**Not tested yet:** a clean install on another computer, agents and worlds in parallel with real orders, and using model-provider subscriptions with OpenCode where their terms allow it.
+**Installed on a second computer** (Windows, with WSL), phone included. **Not tested yet:** agents and worlds in parallel with real orders, and using model-provider subscriptions with OpenCode where their terms allow it.
 
 **The limits, which are what this roadmap is about:**
 - You can only play at home: neither away nor with notifications.

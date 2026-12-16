@@ -6,7 +6,7 @@ Prompt & Conquer is a mobile-first, RTS-style game for steering an AI coding age
 
 ## What you need
 
-- **Docker**: Docker Desktop on macOS (4 GB of RAM or more in *Settings → Resources*), or Docker Engine with Compose on Linux. Windows: Docker Desktop with WSL (see [Windows](#windows); not tested yet).
+- **Docker**: Docker Desktop on macOS (4 GB of RAM or more in *Settings → Resources*), or Docker Engine with Compose on Linux. Windows: Docker Desktop with WSL (see [Windows](#windows)).
 - **git**.
 - **A model provider**: an API key (better one just for this, with a **spending limit**) or a subscription such as ChatGPT Plus/Pro, GitHub Copilot or OpenCode Go. Not Claude Pro/Max.
 - Optional: a phone on the same Wi-Fi.
@@ -35,11 +35,13 @@ To check the isolation (every line should say «ok»): `infra/sandbox/scripts/ch
 
 It runs inside WSL (a Linux built into Windows), with Docker Desktop:
 
-1. In PowerShell as administrator: `wsl --install`, and restart. Ubuntu opens and asks you for a Linux user and password.
-2. Install Docker Desktop for Windows and open it. In *Settings → Resources → WSL integration*, turn on Ubuntu.
-3. In the Ubuntu terminal: `sudo apt update && sudo apt install -y git`, then the three commands above. Clone it in your Linux home (`cd ~`), not under `C:` (`/mnt/c/...`): it's much slower there, and Windows line endings break the scripts.
+1. In PowerShell as administrator: `wsl --install`, and restart. Ubuntu opens and asks you for a Linux user and password. If it says Ubuntu already exists, skip this step.
+2. Install Docker Desktop for Windows and open it. In *Settings → Resources → WSL integration*, turn on Ubuntu, then *Apply & restart*.
+3. Open Ubuntu with `wsl -d Ubuntu` (plain `wsl` may open `docker-desktop`, Docker's own minimal Linux, which has no git). In the Ubuntu terminal: `sudo apt update && sudo apt install -y git`, then the three commands above. Clone it in your Linux home (`cd ~`), not under `C:` (`/mnt/c/...`): it's much slower there, and Windows line endings break the scripts.
 
 `./start.sh` opens the game in your Windows browser. For the phone, the Wi-Fi has to be a *private* network in Windows, and the firewall has to let Docker Desktop through.
+
+If `docker` isn't found in Ubuntu, or Docker Desktop says *WSL distro terminated abruptly* or WSL shows *E_UNEXPECTED*: quit Docker Desktop, run `wsl --update` in PowerShell, restart Windows (Restart, not Shut down), open Ubuntu, then Docker Desktop, and wait for *Engine running*.
 
 ## The phone
 
