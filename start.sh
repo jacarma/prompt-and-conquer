@@ -14,8 +14,8 @@ case "${LC_ALL:-${LANG:-}}" in es*) es=1 ;; *) es= ;; esac
 say() { if [ -n "$es" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 
 if ! docker compose version >/dev/null 2>&1; then
-  say "Hace falta Docker (Docker Desktop en macOS) con «docker compose». Instálalo y vuelve a probar." \
-      "Docker is needed (Docker Desktop on macOS) with «docker compose». Install it and try again."
+  say "Hace falta Docker (Docker Desktop en macOS y en Windows, con WSL) con «docker compose». Instálalo y vuelve a probar." \
+      "Docker is needed (Docker Desktop on macOS, and on Windows with WSL) with «docker compose». Install it and try again."
   exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
@@ -169,6 +169,10 @@ until curl -fs -o /dev/null http://127.0.0.1:8080/backend.json; do
   sleep 2
 done
 
+# Windows: this runs inside WSL, and the browser and the Wi-Fi are Windows'.
+wsl=
+grep -qi microsoft /proc/version 2>/dev/null && wsl=1
+
 pair() { docker compose exec -T bridge node --experimental-strip-types packages/bridge/scripts/pair.ts "$@" 2>/dev/null; }
 
 # On this computer: open it, already paired.
@@ -176,16 +180,32 @@ link=$(pair http://localhost:8080/ --link | tail -1)
 say "" ""
 say "El juego, en este ordenador:" "The game, on this computer:"
 printf '  %s\n' "$link"
-if command -v open >/dev/null 2>&1; then open "$link"; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$link" >/dev/null 2>&1 || true; fi
+if [ -n "$wsl" ]; then
+  if command -v wslview >/dev/null 2>&1; then wslview "$link" >/dev/null 2>&1 || true
+  else powershell.exe -NoProfile -Command "Start-Process '$link'" >/dev/null 2>&1 || true; fi
+elif command -v open >/dev/null 2>&1; then open "$link"
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$link" >/dev/null 2>&1 || true; fi
 
 # On the phone, if the game is open to the Wi-Fi: a QR with this computer's address.
 if grep -q '^PAC_BIND=0.0.0.0' .env; then
-  ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')
+  if [ -n "$wsl" ]; then
+    # Windows' own address on the Wi-Fi (WSL's is an internal one the phone can't reach).
+    ip=$(powershell.exe -NoProfile -Command "(Get-NetIPConfiguration | Where-Object { \$_.IPv4DefaultGateway -ne \$null -and \$_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1).IPv4Address.IPAddress" 2>/dev/null | tr -d '\r' | head -1)
+  else
+    ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')
+  fi
   if [ -n "$ip" ]; then
     say "" ""
     say "En el móvil (misma Wi-Fi): escanea el QR. Quien lo vea puede jugar: enséñaselo solo a tu móvil." \
         "On the phone (same Wi-Fi): scan the QR. Whoever sees it can play: show it only to your phone."
     pair "http://$ip:8080/" | grep -v '^Ojo:'
+    if [ -n "$wsl" ]; then
+      say "Si el móvil no carga: en Windows, la Wi-Fi tiene que ser una red «privada», y el firewall tiene que dejar pasar a Docker Desktop." \
+          "If the phone doesn't load: on Windows, the Wi-Fi has to be a «private» network, and the firewall has to let Docker Desktop through."
+    fi
+  else
+    say "No encuentro la dirección de este ordenador en la Wi-Fi: no hay QR para el móvil." \
+        "Can't find this computer's address on the Wi-Fi: no QR for the phone."
   fi
 else
   say "" ""

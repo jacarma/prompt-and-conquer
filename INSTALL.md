@@ -6,7 +6,7 @@ Prompt & Conquer is a mobile-first, RTS-style game for steering an AI coding age
 
 ## What you need
 
-- **Docker**: Docker Desktop on macOS (4 GB of RAM or more in *Settings → Resources*), or Docker Engine with Compose on Linux. Windows: only through WSL, untested.
+- **Docker**: Docker Desktop on macOS (4 GB of RAM or more in *Settings → Resources*), or Docker Engine with Compose on Linux. Windows: Docker Desktop with WSL (see [Windows](#windows); not tested yet).
 - **git**.
 - **A model provider**: an API key (better one just for this, with a **spending limit**) or a subscription such as ChatGPT Plus/Pro, GitHub Copilot or OpenCode Go. Not Claude Pro/Max.
 - Optional: a phone on the same Wi-Fi.
@@ -30,6 +30,16 @@ In the game, ⚙ picks the model (among those providers') and the language. To a
 `./start.sh` is also how you start it again on later days. `./start.sh --phone` opens it to your home Wi-Fi (with a new QR), `./start.sh --local` closes it to this computer only, `./start.sh --provider` signs in to model providers.
 
 To check the isolation (every line should say «ok»): `infra/sandbox/scripts/check-isolation.sh`. If it prints a DNS warning, update Docker. It tests your router at `192.168.1.1` by default; pass your router's address if it is another.
+
+### Windows
+
+It runs inside WSL (a Linux built into Windows), with Docker Desktop:
+
+1. In PowerShell as administrator: `wsl --install`, and restart. Ubuntu opens and asks you for a Linux user and password.
+2. Install Docker Desktop for Windows and open it. In *Settings → Resources → WSL integration*, turn on Ubuntu.
+3. In the Ubuntu terminal: `sudo apt update && sudo apt install -y git`, then the three commands above. Clone it in your Linux home (`cd ~`), not under `C:` (`/mnt/c/...`): it's much slower there, and Windows line endings break the scripts.
+
+`./start.sh` opens the game in your Windows browser. For the phone, the Wi-Fi has to be a *private* network in Windows, and the firewall has to let Docker Desktop through.
 
 ## The phone
 
