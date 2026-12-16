@@ -10,6 +10,7 @@ import { presets } from './backend.ts';
  */
 
 export const REPO_URL = 'https://github.com/jacarma/prompt-and-conquer';
+export const FEEDBACK_URL = `${REPO_URL}/discussions/1`;
 
 interface Step {
   say: string;
@@ -112,7 +113,7 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
       read: 3500,
       act: async () => { if (!on('portCard')) await tap($('bExplore')); await tap(portButton(1)); },
     },
-    { say: t('¡Tutorial completado! Para jugar con agentes de verdad, instálalo en tu ordenador: es gratis y de código abierto.'), next: t('Seguir jugando'), read: 6000 },
+    { say: t('¡Tutorial completado! Para jugar con agentes de verdad, instálalo en tu ordenador: es gratis y de código abierto. Y cuéntame qué te ha parecido: es un prototipo y tu opinión me ayuda mucho.'), next: t('Seguir jugando'), read: 6000 },
   ];
 
   let i = -1;
@@ -136,13 +137,16 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
       buttons.push(nextB);
     }
     if (i === steps.length - 1) {
-      const a = document.createElement('a');
-      a.href = REPO_URL;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.className = 'go';
-      a.textContent = t('Instalarlo (GitHub)');
-      buttons.unshift(a);
+      const link = (href: string, label: string) => {
+        const a = document.createElement('a');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'go';
+        a.textContent = label;
+        return a;
+      };
+      buttons.unshift(link(FEEDBACK_URL, t('Dar tu opinión')), link(REPO_URL, t('Instalarlo (GitHub)')));
     }
     row.replaceChildren(...buttons);
     row.hidden = !buttons.length;

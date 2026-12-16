@@ -460,9 +460,10 @@ export const EN: Record<string, string> = {
   'Lista. Toca «Explorar» y luego «Visitar».': 'Ready. Tap «Explore» and then «Visit».',
   'Esto es lo que ha hecho el agente. En el juego de verdad se sirve desde tu ordenador. Ciérralo cuando quieras.': 'This is what the agent made. In the real game it is served from your computer. Close it whenever you like.',
   'Por último, el puerto de GitHub: copia cada versión en un repo tuyo. Aquí es de prueba y no pide nada.': 'Last, the GitHub port: it copies every version to a repo of yours. Here it\'s a demo and asks for nothing.',
-  '¡Tutorial completado! Para jugar con agentes de verdad, instálalo en tu ordenador: es gratis y de código abierto.': 'Tutorial complete! To play with real agents, install it on your computer: it\'s free and open source.',
+  '¡Tutorial completado! Para jugar con agentes de verdad, instálalo en tu ordenador: es gratis y de código abierto. Y cuéntame qué te ha parecido: es un prototipo y tu opinión me ayuda mucho.': 'Tutorial complete! To play with real agents, install it on your computer: it\'s free and open source. And tell me what you thought: it\'s a prototype and your feedback helps a lot.',
   'Seguir jugando': 'Keep playing',
   'Instalarlo (GitHub)': 'Install it (GitHub)',
+  'Dar tu opinión': 'Give feedback',
   'VISITA': 'VISIT',
   'Lo que se ha construido': 'What was built',
 };

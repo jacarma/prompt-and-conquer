@@ -197,7 +197,7 @@ body.studio-on > :not(#studio) { display: none !important; }
 #tutor { position: fixed; left: 12px; right: 12px; top: calc(var(--top) + 64px); max-width: 480px; margin: 0 auto; z-index: 8; padding: 12px 40px 12px 14px; background: rgba(22, 24, 20, 0.96); border: 2px solid var(--sel); border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
 #tutor p { margin: 0; font-size: 14px; }
 #tutor .icon { position: absolute; top: 6px; right: 6px; }
-#tutor .row { display: flex; gap: 8px; justify-content: flex-end; }
+#tutor .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 #tutor a.go { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; text-align: center; }
 #frameCard { top: calc(var(--top) + 150px); }
 .tut-on { outline: 3px solid var(--sel); outline-offset: 3px; animation: tutPulse 1.2s ease-in-out infinite; }

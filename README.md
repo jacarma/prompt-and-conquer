@@ -12,6 +12,8 @@ Each project is a world. You order a building, the agent asks what it needs, and
   <a href="https://prompt-and-conquer.netlify.app"><b>▶ Play the demo</b></a> (2 minutes, in your browser, nothing to install)
   &nbsp;·&nbsp;
   <a href="INSTALL.md"><b>Install it</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/jacarma/prompt-and-conquer/discussions/1"><b>Give feedback</b></a>
 </p>
 
 ## Why
