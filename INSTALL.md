@@ -56,6 +56,8 @@ Tailscale makes a private network between your own devices, wherever they are. T
 3. `./start.sh --tailscale`. The first time, Tailscale waits for you to sign in: in the game, ⚙ (on the worlds screen or inside a world) → **Conectar con Tailscale**, or the link the terminal prints. Use the same account as on the phone.
 4. The settings card then shows a QR code (and `./start.sh --tailscale` prints it too). Scan it with the phone, with Tailscale on: the game opens at `https://pac.<your-tailnet>.ts.net/`, already paired.
 
+Over Tailscale the game can be **installed as an app** (Chrome's ⋮ menu → *Install app*) and send **notifications** when an agent asks you something, even with the phone locked: ⚙ → *Notificaciones* → *Activar notificaciones*, then *Probar*. They travel encrypted through the browser's push service (Google's, on Android), which can't read them.
+
 No auth key, and nothing to set in `.env`: the bridge reads Tailscale's state and accepts its name by itself. Worth knowing: with HTTPS on, machine names appear in public certificate logs (people can see a `pac` exists, not get in). Pairing still applies on top: without the QR, being in the tailnet isn't enough to play. `./start.sh --no-tailscale` turns it off; signing the machine out is done in Tailscale's admin panel (*Machines*).
 
 ### On the Wi-Fi

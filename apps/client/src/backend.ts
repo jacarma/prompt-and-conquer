@@ -40,6 +40,13 @@ export interface Backend {
     /** Saves the model and language. An error message, or undefined. */
     save(s: { model?: string; lang?: 'es' | 'en'; drones?: number }): Promise<string | undefined>;
   };
+  /** Notifications from the bridge (Web Push), if this backend sends them. Errors as messages. */
+  push?: {
+    publicKey(): Promise<string | { error: string }>;
+    subscribe(sub: PushSubscriptionJSON): Promise<string | undefined>;
+    unsubscribe(endpoint: string): Promise<string | undefined>;
+    test(endpoint: string): Promise<string | undefined>;
+  };
   /** Tailscale, for the setup card, if this backend can have it. */
   tailscale?: {
     status(): Promise<TailscaleInfo | { error: string }>;
@@ -211,6 +218,17 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
       return failed;
     }
   }
+  async function pushCall(path: string, body: unknown): Promise<string | undefined> {
+    try {
+      const r = await fetch(new URL(path, root), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+      if (r.status === 401) onStatus('unpaired');
+      if (r.ok) return undefined;
+      const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
+      return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+    } catch {
+      return t('No se pudo hablar con el bridge.');
+    }
+  }
   const listeners = new Set<(e: AguiEvent) => void>();
   let connected: boolean | undefined;
   const status = (up: boolean) => {
@@ -274,6 +292,21 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           return t('No se pudo hablar con el bridge.');
         }
       },
+    },
+    push: {
+      async publicKey() {
+        try {
+          const r = await fetch(new URL('push', root), { headers: authHeaders(), cache: 'no-store' });
+          if (r.status === 401) onStatus('unpaired');
+          const b = (await r.json().catch(() => null)) as { publicKey?: unknown } | null;
+          return r.ok && typeof b?.publicKey === 'string' ? b.publicKey : { error: t('Este bridge no envía notificaciones: actualízalo.') };
+        } catch {
+          return { error: t('No se pudo hablar con el bridge.') };
+        }
+      },
+      subscribe: (sub) => pushCall('push/subscribe', sub),
+      unsubscribe: (endpoint) => pushCall('push/unsubscribe', { endpoint }),
+      test: (endpoint) => pushCall('push/test', { endpoint }),
     },
     tailscale: {
       async status() {

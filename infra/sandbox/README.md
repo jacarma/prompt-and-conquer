@@ -26,7 +26,7 @@ The setup on the dedicated MacBook: the agent (OpenCode) on a network with no wa
                                                   api.deepseek.com, models.opencode.ai, registry.npmjs.org…
 ```
 
-- **`proxy`** is the only container with a way out. It only accepts `CONNECT` to port 443 of the domains in `squid/allowlist.txt` (npm, OpenCode's catalog) and `squid/allowlist.active.txt` (the signed-in providers, step 3), and rejects any destination that resolves to a private IP.
+- **`proxy`** is the only container with a way out. It only accepts `CONNECT` to port 443 of the domains in `squid/allowlist.txt` (npm, OpenCode's catalog) and `squid/allowlist.active.txt` (the signed-in providers, step 3), and rejects any destination that resolves to a private IP. Two exceptions, for the bridge's address only: GitHub (the GitHub port) and the browsers' push services (notifications).
 - **`edge`** is the only way in. Docker doesn't publish ports of containers that are only on an internal network, so Caddy publishes one fixed destination and nothing else.
 - **`opencode`** is the agent: `opencode serve`, with a password (`OPENCODE_SERVER_PASSWORD`), no Mac folders and no Docker socket. It works in `/workspace`, a clone of the project, and pushes to `/repo`.
 - **The project** is a bare git repo in the `repo` volume. The bridge reads it read-only: a building only finishes when there is a new commit on `main`.

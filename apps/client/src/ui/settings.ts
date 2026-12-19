@@ -6,6 +6,14 @@ import { t } from '../i18n.ts';
 /** Whether this page came through Tailscale (its MagicDNS names). */
 const viaTailscale = (host = location.hostname): boolean => host.endsWith('.ts.net');
 
+/** A base64url string as bytes (the bridge's key, for the push subscription). */
+function base64url(s: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /** Draws `text` as a QR code on the canvas, one pixel per module (CSS scales it). */
 function drawQr(canvas: HTMLCanvasElement, text: string): void {
   const qr = qrcode(0, 'M');
@@ -26,7 +34,7 @@ function drawQr(canvas: HTMLCanvasElement, text: string): void {
  * and how open the game is. Provider and model names come from OpenCode's
  * catalog: textContent / option text only.
  */
-export function createSettingsCard(settings: NonNullable<Backend['settings']>, toast: (msg: string) => void, tailscale?: Backend['tailscale']) {
+export function createSettingsCard(settings: NonNullable<Backend['settings']>, toast: (msg: string) => void, tailscale?: Backend['tailscale'], push?: Backend['push']) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('setCard');
   const drones = $<HTMLSelectElement>('setDrones');
@@ -121,6 +129,83 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     }
   }
 
+  /**
+   * Notifications on this device: the browser's permission, a subscription
+   * with the bridge's key, and the bridge told about it. HTTPS only (or this
+   * computer): through Tailscale, on the phone.
+   */
+  async function showPush() {
+    if (!push) return;
+    const text = $('setPushText'), go = $<HTMLButtonElement>('setPushGo'), test = $<HTMLButtonElement>('setPushTest');
+    $('setPush').hidden = false;
+    go.hidden = test.hidden = true;
+    if (!isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      text.textContent = t('Las notificaciones necesitan HTTPS: entra por Tailscale.');
+      return;
+    }
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      text.textContent = t('Recarga la página para poder activarlas.');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      text.textContent = t('Este navegador las tiene bloqueadas para el juego: permítelas en los ajustes del sitio.');
+      return;
+    }
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      // The bridge may have forgotten it (a new install): told again, harmlessly.
+      const error = await push.subscribe(sub.toJSON());
+      text.textContent = error ?? t('Activadas en este dispositivo: te avisará cuando un agente te pregunte algo, aunque el móvil esté bloqueado.');
+      go.textContent = t('Desactivar');
+      go.className = 'ghost';
+      test.hidden = !!error;
+    } else {
+      text.textContent = t('Para enterarte de las preguntas de los agentes con el juego cerrado.');
+      go.textContent = t('Activar notificaciones');
+      go.className = 'go';
+    }
+    go.hidden = false;
+  }
+
+  $('setPushGo').addEventListener('click', async () => {
+    if (!push) return;
+    const go = $<HTMLButtonElement>('setPushGo');
+    go.disabled = true;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) return;
+      const current = await reg.pushManager.getSubscription();
+      if (current) {
+        await push.unsubscribe(current.endpoint);
+        await current.unsubscribe();
+        return toast(t('Notificaciones desactivadas.'));
+      }
+      if ((await Notification.requestPermission()) !== 'granted') return toast(t('Sin permiso, no hay notificaciones.'));
+      const key = await push.publicKey();
+      if (typeof key !== 'string') return toast(key.error);
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64url(key) });
+      const error = await push.subscribe(sub.toJSON());
+      if (error) {
+        await sub.unsubscribe();
+        return toast(error);
+      }
+      toast(t('Notificaciones activadas.'));
+    } catch (e) {
+      toast(t('No se pudieron activar: {why}', { why: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      go.disabled = false;
+      void showPush();
+    }
+  });
+
+  $('setPushTest').addEventListener('click', async () => {
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if (!push || !sub) return;
+    const error = await push.test(sub.endpoint);
+    toast(error ?? t('Enviada: llegará en unos segundos.'));
+  });
+
   async function pollTailscale() {
     clearTimeout(tsTimer);
     if (!tailscale || !card.classList.contains('on')) return;
@@ -157,6 +242,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
       if ('error' in i) { card.classList.remove('on'); return toast(i.error); }
       render(i);
       void pollTailscale();
+      void showPush();
     },
     close: () => card.classList.remove('on'),
     /** Whether the agent can work: some offered provider is signed in. Undefined if unknown. */

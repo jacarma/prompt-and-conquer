@@ -79,7 +79,7 @@ async function main() {
       // The settings are the whole game's, not a world's: also here, with no map (and no WebGL).
       const root = bridgeBackend(base, (s) => { if (s === 'unpaired') unpaired(); });
       if (root.settings) {
-        const setCard = createSettingsCard(root.settings, toast, root.tailscale);
+        const setCard = createSettingsCard(root.settings, toast, root.tailscale, root.push);
         $('wSettings').addEventListener('click', () => void setCard.open());
       }
       return;
@@ -194,7 +194,7 @@ async function main() {
   // Ajustes: the gear. On a first start without any provider key, it opens by itself.
   const gear = $('bSettings');
   if (backend.settings) {
-    const setCard = createSettingsCard(backend.settings, toast, backend.tailscale);
+    const setCard = createSettingsCard(backend.settings, toast, backend.tailscale, backend.push);
     gear.addEventListener('click', () => {
       closeSheet();
       modCard.close();

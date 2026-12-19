@@ -16,8 +16,9 @@ import { addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import type { World } from './worlds.ts';
 import { lastPort, portLeftOpen, startWorld } from './runtime.ts';
 import type { Shared, WorldRuntime } from './runtime.ts';
-import { setBridgeLang } from './lang.ts';
+import { setBridgeLang, tr } from './lang.ts';
 import { watchTailscale } from './tailscale.ts';
+import { pushNotifier, vapidKeys } from './push.ts';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -62,6 +63,8 @@ let settings = readSettings(settingsFile);
 setBridgeLang(settings.lang ?? 'es');
 const drones = () => settings.drones ?? 2;
 const seal = sealKey(join(dataDir, 'seal.json'));
+// Notifications to the devices that asked for them (the settings card).
+const push = pushNotifier(join(dataDir, 'push.json'), vapidKeys(join(dataDir, 'vapid.json')));
 
 /** Writes a control file for the agent's container (read-only there). */
 const tell = (name: string, text: string) => {
@@ -103,7 +106,21 @@ function entry(w: World): Entry {
   for (const x of log.since()) state = reduce(state, x);
   e = { world: w, log, state, viewers: 0, lastActive: Date.now() };
   const me = e;
-  log.on((x) => { me.state = reduce(me.state, x); });
+  log.on((x) => {
+    const before = new Set(me.state.decisions.map((d) => d.interruptId));
+    me.state = reduce(me.state, x);
+    // A new question: to the phone, even locked. One notification per world (the latest replaces it).
+    const asked = me.state.decisions.filter((d) => !before.has(d.interruptId));
+    if (asked.length) {
+      const n = me.state.decisions.length;
+      void push.notify({
+        title: n > 1 ? tr('{world}: {n} decisiones pendientes', { world: me.world.name, n }) : tr('{world}: el agente pregunta', { world: me.world.name }),
+        body: asked.at(-1)!.question.slice(0, 200),
+        world: me.world.id,
+        tag: me.world.id,
+      });
+    }
+  });
   entries.set(w.id, e);
   return e;
 }
@@ -251,6 +268,12 @@ const server = createBridgeServer({
   token,
   hosts,
   ...(tailscale ? { tailscale } : {}),
+  push: {
+    publicKey: push.publicKey,
+    subscribe: push.subscribe,
+    unsubscribe: push.unsubscribe,
+    test: (endpoint) => push.test(endpoint, { title: 'Prompt & Conquer', body: tr('Así te avisará el juego cuando un agente te pregunte algo.'), tag: 'test' }),
+  },
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   ...(shared.preview ? { previewAt: shared.preview.publicUrl ? { publicUrl: shared.preview.publicUrl } : { publicPort: shared.preview.publicPort ?? 8081 } } : {}),
   world: (id) => {

@@ -67,7 +67,7 @@ A profile is **a kind of user with their settings, recipe, forge and destination
 ## What's next
 
 **Profile 1: someone who wants a website**
-1. **Tailscale:** playing away from home, with HTTPS, the installable game and notifications. *Done:* away from home with HTTPS (`./start.sh --tailscale`, sign-in and QR from the game's settings). *Missing:* installable game and notifications.
+1. **Tailscale:** playing away from home, with HTTPS, the installable game and notifications. *Done:* away from home with HTTPS (`./start.sh --tailscale`, sign-in and QR from the game's settings), the installable game (PWA) and notifications when an agent asks something (Web Push, encrypted, from the bridge; only the bridge reaches the push services). *Missing on iPhone:* pairing inside the installed app (it doesn't share Safari's storage).
 2. **The local arch** at the preview port, with the manifest's `check` and `test`.
 3. **The mothership settings and the "Static site + TypeScript" recipe,** curated, with the recipe matrix in our CI.
 4. **The GitHub airport:** today's port, with its light plane and its hangar, reading GitHub Actions' verdict.

@@ -16,6 +16,8 @@ import type { Rules } from './rules.ts';
 import { MAX_TEXT, readRules } from './rules.ts';
 import type { TailscaleStatus } from './tailscale.ts';
 import { TAILSCALE_DNS_ADMIN } from './tailscale.ts';
+import type { PushSubscription } from './push.ts';
+import { isSubscription } from './push.ts';
 
 export interface ServerOptions {
   /** The world's history (in a world's routes). Without it, `/events` is 404. */
@@ -81,6 +83,16 @@ export interface ServerOptions {
    * Without it, `/tailscale` is 404.
    */
   tailscale?: { status: () => Promise<TailscaleStatus>; last: () => TailscaleStatus };
+  /**
+   * Notifications: the bridge's public key (devices subscribe with it), the
+   * devices, and a test to one. Without it, `/push*` is 404.
+   */
+  push?: {
+    publicKey: string;
+    subscribe: (s: PushSubscription) => void;
+    unsubscribe: (endpoint: string) => void;
+    test: (endpoint: string) => Promise<boolean>;
+  };
   /** Where the one preview is published (for `backend.json`, outside any world). */
   previewAt?: { publicUrl?: string; publicPort?: number };
   /** The worlds' screen: every world with a summary, and a new one. */
@@ -162,6 +174,7 @@ export function rightToken(header: string | undefined, token: string): boolean {
  * - `GET /preview/enter?t=…`, `GET /preview/check`: the port's door, asked by
  *   Caddy on the port's origin: a ticket becomes a cookie; the cookie lets in.
  * - `GET /tailscale`: Tailscale's status, for the settings card.
+ * - `GET /push`, `POST /push/*`: notifications (see pushRoute).
  * - `GET /backend.json`: `{ "backend": "bridge", … }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  *
@@ -185,7 +198,7 @@ export function createBridgeServer(base: ServerOptions): Server {
       opts = { ...base, ...w };
       url.pathname = inWorld[2]!;
     }
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules', '/tailscale'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules', '/tailscale', '/push', '/push/subscribe', '/push/unsubscribe', '/push/test'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -196,6 +209,7 @@ export function createBridgeServer(base: ServerOptions): Server {
     if (url.pathname === '/settings' && opts.settings) return void settingsRoute(req, res, opts.settings);
     if (url.pathname === '/rules' && opts.rules) return void rulesRoute(req, res, opts.rules);
     if (url.pathname === '/tailscale' && req.method === 'GET' && opts.tailscale) return void tailscaleRoute(res, opts.tailscale);
+    if ((url.pathname === '/push' || url.pathname.startsWith('/push/')) && opts.push) return void pushRoute(req, res, url, opts.push);
     if (url.pathname.startsWith('/github/') && opts.github) return void githubRoute(req, res, url, opts.github);
     if (url.pathname.startsWith('/worlds') && opts.worlds) return void worldsRoute(req, res, url, opts.worlds);
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
@@ -257,6 +271,34 @@ export function fromThisMachine(host: string | undefined): boolean {
 async function tailscaleRoute(res: ServerResponse, ts: NonNullable<ServerOptions['tailscale']>): Promise<void> {
   const s = await ts.status();
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...s, dnsAdmin: TAILSCALE_DNS_ADMIN }));
+}
+
+/**
+ * - `GET /push` → `{ publicKey }`: what a device subscribes with.
+ * - `POST /push/subscribe` `{ endpoint, keys }`: the browser's subscription (only to its known push services).
+ * - `POST /push/unsubscribe` `{ endpoint }`.
+ * - `POST /push/test` `{ endpoint }`: a notification to that device now. 404 if unknown, 502 if the push service refused.
+ */
+async function pushRoute(req: IncomingMessage, res: ServerResponse, url: URL, push: NonNullable<ServerOptions['push']>): Promise<void> {
+  const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+  if (url.pathname === '/push') return req.method === 'GET' ? void json(200, { publicKey: push.publicKey }) : void res.writeHead(405).end();
+  const body = await jsonBody(req, res);
+  if (body === undefined) return;
+  if (url.pathname === '/push/subscribe') {
+    if (!isSubscription(body)) return void json(400, { message: tr('Esa suscripción no es de un servicio de notificaciones conocido.') });
+    push.subscribe({ endpoint: body.endpoint, keys: { p256dh: body.keys.p256dh, auth: body.keys.auth } });
+    return void json(200, {});
+  }
+  const endpoint = (body as { endpoint?: unknown } | null)?.endpoint;
+  if (typeof endpoint !== 'string') return void json(400, { message: 'endpoint' });
+  if (url.pathname === '/push/unsubscribe') {
+    push.unsubscribe(endpoint);
+    return void json(200, {});
+  }
+  if (url.pathname === '/push/test') {
+    return (await push.test(endpoint)) ? void json(200, {}) : void json(502, { message: tr('No se pudo enviar la notificación. Desactívalas y vuelve a activarlas.') });
+  }
+  res.writeHead(404).end();
 }
 
 /**
