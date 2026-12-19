@@ -27,7 +27,7 @@ The first time it also asks **which model provider** the agent will work with, a
 
 In the game, ⚙ picks the model (among those providers') and the language. To add or change a provider later: `./start.sh --provider`. If a subscription's session expires, the game tells you to sign in again that way.
 
-`./start.sh` is also how you start it again on later days. `./start.sh --phone` opens it to your home Wi-Fi (with a new QR), `./start.sh --local` closes it to this computer only, `./start.sh --provider` signs in to model providers.
+`./start.sh` is also how you start it again on later days. `./start.sh --phone` opens it to your home Wi-Fi (with a new QR), `./start.sh --local` closes it to this computer only, `./start.sh --tailscale` lets you play away from home too (see below), `./start.sh --provider` signs in to model providers.
 
 To check the isolation (every line should say «ok»): `infra/sandbox/scripts/check-isolation.sh`. If it prints a DNS warning, update Docker. It tests your router at `192.168.1.1` by default; pass your router's address if it is another.
 
@@ -44,6 +44,21 @@ It runs inside WSL (a Linux built into Windows), with Docker Desktop:
 If `docker` isn't found in Ubuntu, or Docker Desktop says *WSL distro terminated abruptly* or WSL shows *E_UNEXPECTED*: quit Docker Desktop, run `wsl --update` in PowerShell, restart Windows (Restart, not Shut down), open Ubuntu, then Docker Desktop, and wait for *Engine running*.
 
 ## The phone
+
+Two ways: on your home Wi-Fi (`./start.sh --phone`), or anywhere with Tailscale (`./start.sh --tailscale`). Tailscale is the better one: encrypted, with HTTPS, and it doesn't open the game to the Wi-Fi.
+
+### Away from home, with Tailscale
+
+Tailscale makes a private network between your own devices, wherever they are. The game joins it as one more machine, called `pac`, and is published only inside it (Tailscale Serve, never Funnel), with a real certificate. The personal plan is free.
+
+1. Create a Tailscale account, and install the Tailscale app on your phone, signed in with it.
+2. In its admin panel, **DNS**: check that MagicDNS is on, and under **HTTPS Certificates**, click **Enable**.
+3. `./start.sh --tailscale`. The first time, Tailscale waits for you to sign in: in the game, ⚙ (on the worlds screen or inside a world) → **Conectar con Tailscale**, or the link the terminal prints. Use the same account as on the phone.
+4. The settings card then shows a QR code (and `./start.sh --tailscale` prints it too). Scan it with the phone, with Tailscale on: the game opens at `https://pac.<your-tailnet>.ts.net/`, already paired.
+
+No auth key, and nothing to set in `.env`: the bridge reads Tailscale's state and accepts its name by itself. Worth knowing: with HTTPS on, machine names appear in public certificate logs (people can see a `pac` exists, not get in). Pairing still applies on top: without the QR, being in the tailnet isn't enough to play. `./start.sh --no-tailscale` turns it off; signing the machine out is done in Tailscale's admin panel (*Machines*).
+
+### On the Wi-Fi
 
 On the Wi-Fi the game travels **unencrypted** (plain HTTP): anyone on the same network could see what you play and the game's token. Secrets you type on the phone (a provider key, the GitHub token) are encrypted in the browser with the bridge's public key, which came in the QR code, so listening on the Wi-Fi isn't enough to read them; someone actively tampering with the network could still serve a different page. Play this way only at home, and go back with `./start.sh --local` when you're done.
 

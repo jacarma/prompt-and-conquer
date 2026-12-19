@@ -132,14 +132,15 @@ services:
       # The port: its status (inside), and the port it is published on.
       PAC_PREVIEW_URL: http://preview:9000
       PAC_PREVIEW_PORT: "8081"
-      # Or its full address, if it isn't this host's :8081 (e.g. through Tailscale).
+      # Or its full address, if it isn't this host's :8081 (with Tailscale on, its :8443).
       PAC_PREVIEW_PUBLIC_URL: ${PAC_PREVIEW_PUBLIC_URL:-}
       # The pairing token is made on first start and kept in bridge-data; its
       # link is in the log (`docker compose logs bridge | grep emparejar`).
-      # Host names allowed besides IPs and localhost (e.g. the Tailscale name).
+      # Host names allowed besides IPs and localhost (the Tailscale one is added by itself).
       PAC_HOSTS: ${PAC_HOSTS:-}
       PAC_PUBLIC_URL: ${PAC_PUBLIC_URL:-http://localhost:8080/}
       PAC_TOKEN: ${PAC_TOKEN:-}
+      PAC_TAILSCALE_SOCKET: /run/tailscale/tailscaled.sock
       # The architect: how buildings look. By default the agent's own model;
       # PAC_ARCHITECT=palabras for keywords; a classifier with a URL (its
       # domain must be in squid/allowlist.txt).
@@ -157,6 +158,8 @@ services:
       # Read to know a building is built; written only for the player's rules (AGENTS.md, as «jugador»).
       - repo:/repo
       - ctl:/ctl
+      # Tailscale's status (sign-in link, name, HTTPS), if it is on: read only.
+      - ts-sock:/run/tailscale:ro
     networks:
       # A fixed address: the proxy lets this one, and only this one, reach GitHub.
       agents:
@@ -180,23 +183,23 @@ services:
       control: {}
       port: {}
 
-  # Optional (docker compose --profile tailscale up -d): the game and the port
-  # on your tailnet, with HTTPS, without opening anything on the Wi-Fi.
-  # Needs TS_AUTHKEY in .env (README.md, step 4). Not an agent's container:
-  # it reaches Tailscale directly, and only Caddy's two doors behind it.
+  # Optional (./start.sh --tailscale, which puts COMPOSE_PROFILES=tailscale in
+  # .env): the game and the port on your tailnet, with HTTPS, without opening
+  # anything on the Wi-Fi. No auth key: the first time it waits for its
+  # sign-in link, which the bridge reads through the socket (ts-sock) and the
+  # game shows as a button. Not an agent's container: it reaches Tailscale
+  # directly, and only Caddy's two doors behind it (Serve, never Funnel).
   tailscale:
     image: tailscale/tailscale:stable
     profiles: [tailscale]
     restart: unless-stopped
-    hostname: ${TS_HOSTNAME:-pac}
+    entrypoint: ["/bin/sh", "/pac/start.sh"]
     environment:
-      TS_AUTHKEY: ${TS_AUTHKEY:-}
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_USERSPACE: "true"
-      TS_SERVE_CONFIG: /config/serve.json
+      TS_HOSTNAME: ${TS_HOSTNAME:-pac}
     volumes:
       - tailscale-state:/var/lib/tailscale
-      - ./tailscale/serve.json:/config/serve.json:ro
+      - ts-sock:/run/tailscale
+      - ./tailscale/start.sh:/pac/start.sh:ro
     networks:
       edge: {}
 
@@ -230,3 +233,4 @@ volumes:
   preview-cache:
   squid-logs:
   tailscale-state:
+  ts-sock:

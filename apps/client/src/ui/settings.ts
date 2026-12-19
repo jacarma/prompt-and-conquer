@@ -1,19 +1,40 @@
-import type { Backend, ProviderInfo, SettingsInfo } from '../backend.ts';
+import qrcode from 'qrcode-generator';
+import type { Backend, ProviderInfo, SettingsInfo, TailscaleInfo } from '../backend.ts';
 import { onThisMachine, pairing } from '../backend.ts';
 import { t } from '../i18n.ts';
+
+/** Whether this page came through Tailscale (its MagicDNS names). */
+const viaTailscale = (host = location.hostname): boolean => host.endsWith('.ts.net');
+
+/** Draws `text` as a QR code on the canvas, one pixel per module (CSS scales it). */
+function drawQr(canvas: HTMLCanvasElement, text: string): void {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), margin = 4;
+  canvas.width = canvas.height = n + margin * 2;
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(c + margin, r + margin, 1, 1);
+}
 
 /**
  * The setup card: language, the model's provider (and its key), the model,
  * and how open the game is. Provider and model names come from OpenCode's
  * catalog: textContent / option text only.
  */
-export function createSettingsCard(settings: NonNullable<Backend['settings']>, toast: (msg: string) => void) {
+export function createSettingsCard(settings: NonNullable<Backend['settings']>, toast: (msg: string) => void, tailscale?: Backend['tailscale']) {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const card = $('setCard');
   const drones = $<HTMLSelectElement>('setDrones');
   const lang = $<HTMLSelectElement>('setLang'), provider = $<HTMLSelectElement>('setProvider'), model = $<HTMLSelectElement>('setModel');
   const go = $<HTMLButtonElement>('setGo');
   let info: SettingsInfo | undefined;
+  /** While the card is open and Tailscale is on its way, it is asked again. */
+  let tsTimer: ReturnType<typeof setTimeout> | undefined;
 
 
   const option = (value: string, text: string) => {
@@ -43,9 +64,71 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     const current = i.providers.find((p) => i.model?.startsWith(`${p.id}/`)) ?? i.providers.find((p) => p.connected) ?? i.providers[0];
     if (current) provider.value = current.id;
     showProvider(current, i.model);
-    $('setAccess').textContent = onThisMachine()
-      ? t('Juegas en el ordenador: nada sale de él. Para el móvil, el juego tiene que estar abierto a tu Wi-Fi (PAC_BIND=0.0.0.0 en .env) y se empareja con el QR.')
+    $('setAccess').textContent = viaTailscale()
+      ? t('Juegas por Tailscale: cifrado, y solo entre los dispositivos de tu cuenta.')
+      : onThisMachine()
+      ? t('Juegas en el ordenador: nada sale de él. Para el móvil: en tu Wi-Fi, ./start.sh --phone; fuera de casa, con Tailscale (abajo).')
       : t('Juegas por tu Wi-Fi, sin cifrar: en una Wi-Fi compartida, otros podrían ver lo que haces y el token del juego (no tus claves, que van cifradas). Úsalo solo en tu casa.');
+  }
+
+  /**
+   * Away from home: start it (start.sh), sign in (the link from the bridge),
+   * turn on HTTPS (the admin panel), then pair the phone (the QR, on the
+   * computer; a link, elsewhere). Its address is the pairing link's.
+   */
+  function showTailscale(s: TailscaleInfo | { error: string }) {
+    const text = $('setTsText'), link = $<HTMLAnchorElement>('setTsGo'), qr = $<HTMLCanvasElement>('setTsQr');
+    $('setTs').hidden = false;
+    link.hidden = true;
+    qr.hidden = true;
+    const button = (href: string, label: string) => {
+      link.href = href;
+      link.textContent = label;
+      link.hidden = false;
+    };
+    if ('error' in s) return void (text.textContent = s.error);
+    if (s.state === 'off') {
+      text.textContent = t('Para jugar fuera de casa, con HTTPS: en el ordenador, ./start.sh --tailscale.');
+      return;
+    }
+    if (s.state === 'starting' || (s.state === 'signin' && !s.signinUrl)) {
+      text.textContent = t('Tailscale está arrancando…');
+      return;
+    }
+    if (s.state === 'signin') {
+      text.textContent = t('Inicia sesión con la misma cuenta que tienes en el móvil. Este ordenador aparecerá en tu red de Tailscale como «pac».');
+      button(s.signinUrl!, t('Conectar con Tailscale'));
+      return;
+    }
+    if (!s.https) {
+      text.textContent = t('Conectado como {host}. Falta activar HTTPS: en el panel de Tailscale, DNS → HTTPS Certificates → Enable.', { host: s.host });
+      button(s.dnsAdmin, t('Abrir el panel de Tailscale'));
+      return;
+    }
+    const token = pairing.token(), key = pairing.sealKey();
+    const pair = token ? `https://${s.host}/#pair=${token}${key ? `&k=${key}` : ''}` : undefined;
+    if (viaTailscale()) {
+      text.textContent = t('Juegas por Tailscale, en https://{host}/.', { host: s.host });
+    } else if (!pair) {
+      text.textContent = t('Listo en https://{host}/. Empareja el móvil con ./start.sh --tailscale en el ordenador.', { host: s.host });
+    } else if (onThisMachine()) {
+      text.textContent = t('Listo en https://{host}/. En el móvil, con Tailscale encendido, escanea el QR: quien lo vea puede jugar, enséñaselo solo a tu móvil.', { host: s.host });
+      drawQr(qr, pair);
+      qr.hidden = false;
+    } else {
+      text.textContent = t('Listo en https://{host}/. Ábrelo desde aquí, con Tailscale encendido en este dispositivo: entra ya emparejado.', { host: s.host });
+      button(pair, t('Abrir por Tailscale'));
+    }
+  }
+
+  async function pollTailscale() {
+    clearTimeout(tsTimer);
+    if (!tailscale || !card.classList.contains('on')) return;
+    const s = await tailscale.status();
+    if (!card.classList.contains('on')) return;
+    showTailscale(s);
+    const waiting = !('error' in s) && (s.state === 'starting' || s.state === 'signin' || (s.state === 'on' && !s.https));
+    if (waiting) tsTimer = setTimeout(() => void pollTailscale(), 3000);
   }
 
   go.addEventListener('click', async () => {
@@ -73,6 +156,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
       card.classList.remove('busy');
       if ('error' in i) { card.classList.remove('on'); return toast(i.error); }
       render(i);
+      void pollTailscale();
     },
     close: () => card.classList.remove('on'),
     /** Whether the agent can work: some offered provider is signed in. Undefined if unknown. */

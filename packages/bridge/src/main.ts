@@ -17,6 +17,7 @@ import type { World } from './worlds.ts';
 import { lastPort, portLeftOpen, startWorld } from './runtime.ts';
 import type { Shared, WorldRuntime } from './runtime.ts';
 import { setBridgeLang } from './lang.ts';
+import { watchTailscale } from './tailscale.ts';
 
 /**
  * pac-bridge: the agent harness (OpenCode) → AG-UI events for the game, and
@@ -52,6 +53,8 @@ function pairingToken(): string {
 }
 const token = pairingToken();
 const hosts = (env['PAC_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+// Tailscale, if its container shares the socket: its name joins `hosts` once it's up.
+const tailscale = env['PAC_TAILSCALE_SOCKET'] ? watchTailscale(env['PAC_TAILSCALE_SOCKET'], hosts) : undefined;
 
 // The game's settings (model, language, drones per world): not a world's.
 const settingsFile = join(dataDir, 'settings.json');
@@ -247,6 +250,7 @@ const server = createBridgeServer({
   tuningFile: join(dataDir, 'buildings.json'),
   token,
   hosts,
+  ...(tailscale ? { tailscale } : {}),
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   ...(shared.preview ? { previewAt: shared.preview.publicUrl ? { publicUrl: shared.preview.publicUrl } : { publicPort: shared.preview.publicPort ?? 8081 } } : {}),
   world: (id) => {
@@ -304,6 +308,7 @@ server.listen(port, host, () => {
 const shutdown = () => {
   for (const e of entries.values()) e.rt?.stop().catch(() => {});
   preview?.stop();
+  tailscale?.stop();
   server.close();
   setTimeout(() => process.exit(0), 500).unref();
 };

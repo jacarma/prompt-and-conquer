@@ -86,6 +86,12 @@
     <p class="risk">Cada dron es un agente trabajando en paralelo: gasta como uno. Los encargos que no caben esperan en la nave.</p>
     <p class="rh">Acceso</p>
     <p class="risk" id="setAccess"></p>
+    <div id="setTs" hidden>
+      <p class="rh">Fuera de casa, con Tailscale</p>
+      <p class="risk" id="setTsText"></p>
+      <a class="go" id="setTsGo" target="_blank" rel="noopener noreferrer" hidden></a>
+      <canvas id="setTsQr" hidden></canvas>
+    </div>
     <div class="row">
       <button class="ghost" id="setClose" type="button">Cerrar</button>
       <button class="go" id="setGo" type="button">Guardar</button>
@@ -178,7 +184,7 @@
 
   <main class="worlds-screen" id="worldsScreen" hidden>
     <header class="wtop">
-      <div class="px wtitle">PROMPT &amp; CONQUER</div>
+      <div class="wbar"><div class="px wtitle">PROMPT &amp; CONQUER</div><button class="gear" id="wSettings" type="button" aria-label="Ajustes">⚙</button></div>
       <h1>Tus mundos</h1>
       <p class="risk">Cada mundo sigue trabajando mientras estás en otro.</p>
     </header>

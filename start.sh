@@ -4,6 +4,8 @@
 #   ./start.sh            start, and open the game here, already paired
 #   ./start.sh --phone    also open to your home Wi-Fi, with a QR for the phone
 #   ./start.sh --local    only this computer again
+#   ./start.sh --tailscale   also away from home, with HTTPS, through Tailscale
+#   ./start.sh --no-tailscale   Tailscale off again
 #   ./start.sh --provider sign in to model providers (keys or subscriptions)
 #
 # Needs Docker. Everything runs in containers.
@@ -136,6 +138,11 @@ sign_in() {
 case "${1:-}" in
   --phone) set_bind 0.0.0.0 ;;
   --local) set_bind 127.0.0.1 ;;
+  # Compose reads COMPOSE_PROFILES from .env: the tailscale container starts with the rest.
+  --tailscale) set_env COMPOSE_PROFILES tailscale ;;
+  --no-tailscale)
+    set_env COMPOSE_PROFILES ""
+    docker compose --profile tailscale rm -sf tailscale >/dev/null 2>&1 || true ;;
   --provider) want_sign_in=1 ;;
   "")
     if [ -n "$first" ] && [ -t 0 ]; then
@@ -144,7 +151,7 @@ case "${1:-}" in
       read -r a
       case "$a" in [sSyY]*) set_bind 0.0.0.0 ;; esac
     fi ;;
-  *) say "Uso: ./start.sh [--phone | --local | --provider]" "Usage: ./start.sh [--phone | --local | --provider]"; exit 1 ;;
+  *) say "Uso: ./start.sh [--phone | --local | --tailscale | --no-tailscale | --provider]" "Usage: ./start.sh [--phone | --local | --tailscale | --no-tailscale | --provider]"; exit 1 ;;
 esac
 
 say "Preparando (la primera vez tarda unos minutos)…" "Getting ready (the first time takes a few minutes)…"
@@ -207,7 +214,42 @@ if grep -q '^PAC_BIND=0.0.0.0' .env; then
     say "No encuentro la dirección de este ordenador en la Wi-Fi: no hay QR para el móvil." \
         "Can't find this computer's address on the Wi-Fi: no QR for the phone."
   fi
-else
+elif ! grep -q '^COMPOSE_PROFILES=.*tailscale' .env; then
   say "" ""
-  say "Para jugar también desde el móvil: ./start.sh --phone" "To play from your phone too: ./start.sh --phone"
+  say "Para jugar también desde el móvil: ./start.sh --phone (en tu Wi-Fi) o ./start.sh --tailscale (también fuera de casa)." \
+      "To play from your phone too: ./start.sh --phone (on your Wi-Fi) or ./start.sh --tailscale (away from home too)."
+fi
+
+# Away from home: the tailscale container. The first time it waits for a
+# sign-in, which the game's settings offer as a button (the bridge reads the link).
+if grep -q '^COMPOSE_PROFILES=.*tailscale' .env; then
+  ts() { docker compose exec -T tailscale tailscale --socket=/run/tailscale/tailscaled.sock "$@" 2>/dev/null; }
+  i=0; state=
+  while [ "$i" -lt 15 ]; do
+    state=$(ts status --json --peers=false | sed -n 's/.*"BackendState": "\([A-Za-z]*\)".*/\1/p' | head -1)
+    case "$state" in Running|NeedsLogin|NeedsMachineAuth) break ;; esac
+    i=$((i + 1)); sleep 2
+  done
+  say "" ""
+  case "$state" in
+    Running)
+      host=$(ts status --json --peers=false | sed -n 's/.*"DNSName": "\([^"]*\)\.".*/\1/p' | head -1)
+      # Pretty JSON, one value per line: squeezed first.
+      if ts status --json --peers=false | tr -d ' \n' | grep -q "\"CertDomains\":\[[^]]*\"$host\""; then
+        say "Fuera de casa (Tailscale): https://$host/. En el móvil, con Tailscale encendido, escanea el QR. Quien lo vea puede jugar: enséñaselo solo a tu móvil." \
+            "Away from home (Tailscale): https://$host/. On the phone, with Tailscale on, scan the QR. Whoever sees it can play: show it only to your phone."
+        pair "https://$host/" | grep -v '^Ojo:'
+      else
+        say "Tailscale está conectado como $host, pero falta HTTPS: en https://login.tailscale.com/admin/dns, «HTTPS Certificates» → Enable." \
+            "Tailscale is connected as $host, but HTTPS is missing: at https://login.tailscale.com/admin/dns, «HTTPS Certificates» → Enable."
+      fi ;;
+    NeedsLogin|NeedsMachineAuth)
+      url=$(ts status --json --peers=false | sed -n 's/.*"AuthURL": "\(https:\/\/login\.tailscale\.com\/[^"]*\)".*/\1/p' | head -1)
+      say "Tailscale espera a que inicies sesión, con la misma cuenta que en el móvil: en el juego, ⚙ → «Conectar con Tailscale», o aquí:" \
+          "Tailscale is waiting for you to sign in, with the same account as on your phone: in the game, ⚙ → «Connect with Tailscale», or here:"
+      [ -n "$url" ] && printf '  %s\n' "$url"
+      say "Después, ./start.sh --tailscale otra vez da el QR para el móvil." "Then ./start.sh --tailscale again gives the QR for the phone." ;;
+    *)
+      say "Tailscale no arranca: mira «docker compose logs tailscale» en infra/sandbox." "Tailscale isn't starting: see «docker compose logs tailscale» in infra/sandbox." ;;
+  esac
 fi

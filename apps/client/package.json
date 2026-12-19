@@ -17,6 +17,7 @@
     "@pac/protocol": "workspace:*",
     "@pac/simulator": "workspace:*",
     "delatin": "^0.2.0",
+    "qrcode-generator": "^2.0.4",
     "three": "^0.170.0"
   },
   "devDependencies": {

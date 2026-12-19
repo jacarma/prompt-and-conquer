@@ -148,8 +148,29 @@ export const EN: Record<string, string> = {
   'La clave viaja cifrada hasta el ordenador. En una Wi-Fi que no es tuya, mejor escríbela allí.': "The key travels encrypted to the computer. On a Wi-Fi that isn't yours, better type it there.",
   'Este móvil se emparejó sin la clave para cifrar: para escribir claves, vuelve a escanear el QR o hazlo en el ordenador.':
     'This phone was paired without the encryption key: to type keys, scan the QR again or do it on the computer.',
-  'Juegas en el ordenador: nada sale de él. Para el móvil, el juego tiene que estar abierto a tu Wi-Fi (PAC_BIND=0.0.0.0 en .env) y se empareja con el QR.':
-    "You're playing on the computer: nothing leaves it. For the phone, the game has to be open to your Wi-Fi (PAC_BIND=0.0.0.0 in .env) and pair with the QR.",
+  'Juegas en el ordenador: nada sale de él. Para el móvil: en tu Wi-Fi, ./start.sh --phone; fuera de casa, con Tailscale (abajo).':
+    "You're playing on the computer: nothing leaves it. For the phone: on your Wi-Fi, ./start.sh --phone; away from home, with Tailscale (below).",
+  'Juegas por Tailscale: cifrado, y solo entre los dispositivos de tu cuenta.':
+    "You're playing through Tailscale: encrypted, and only between your account's devices.",
+  'Fuera de casa, con Tailscale': 'Away from home, with Tailscale',
+  'Para jugar fuera de casa, con HTTPS: en el ordenador, ./start.sh --tailscale.':
+    'To play away from home, with HTTPS: on the computer, ./start.sh --tailscale.',
+  'Tailscale está arrancando…': 'Tailscale is starting…',
+  'Inicia sesión con la misma cuenta que tienes en el móvil. Este ordenador aparecerá en tu red de Tailscale como «pac».':
+    'Sign in with the same account you use on your phone. This computer will show up in your Tailscale network as «pac».',
+  'Conectar con Tailscale': 'Connect with Tailscale',
+  'Conectado como {host}. Falta activar HTTPS: en el panel de Tailscale, DNS → HTTPS Certificates → Enable.':
+    'Connected as {host}. HTTPS still has to be turned on: in the Tailscale admin panel, DNS → HTTPS Certificates → Enable.',
+  'Abrir el panel de Tailscale': 'Open the Tailscale admin panel',
+  'Juegas por Tailscale, en https://{host}/.': "You're playing through Tailscale, at https://{host}/.",
+  'Listo en https://{host}/. Empareja el móvil con ./start.sh --tailscale en el ordenador.':
+    'Ready at https://{host}/. Pair your phone with ./start.sh --tailscale on the computer.',
+  'Listo en https://{host}/. En el móvil, con Tailscale encendido, escanea el QR: quien lo vea puede jugar, enséñaselo solo a tu móvil.':
+    'Ready at https://{host}/. On your phone, with Tailscale on, scan the QR: whoever sees it can play, show it only to your phone.',
+  'Listo en https://{host}/. Ábrelo desde aquí, con Tailscale encendido en este dispositivo: entra ya emparejado.':
+    'Ready at https://{host}/. Open it from here, with Tailscale on in this device: it opens already paired.',
+  'Abrir por Tailscale': 'Open through Tailscale',
+  'No se pudo leer el estado de Tailscale.': "Couldn't read Tailscale's status.",
   'Juegas por tu Wi-Fi, sin cifrar: en una Wi-Fi compartida, otros podrían ver lo que haces y el token del juego (no tus claves, que van cifradas). Úsalo solo en tu casa.':
     "You're playing over your Wi-Fi, unencrypted: on a shared Wi-Fi, others could see what you do and the game's token (not your keys, which are encrypted). Use it only at home.",
   'Guardado. El agente ya tiene la clave.': 'Saved. The agent has the key now.',

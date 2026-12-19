@@ -80,13 +80,13 @@ From least to most open:
 1. **This computer only** (the default, `PAC_BIND=127.0.0.1`): `http://localhost:8080`.
 2. **My phone from anywhere, with Tailscale** (recommended for the phone). Once:
    1. A Tailscale account; the app on the phone, with that account.
-   2. In its admin panel, turn on **MagicDNS** and **HTTPS Certificates** (DNS), and create an *auth key* (Settings → Keys). Put it in `.env` as `TS_AUTHKEY`.
-   3. In `.env`: `PAC_HOSTS=pac.<your-tailnet>.ts.net`, `PAC_PUBLIC_URL=https://pac.<your-tailnet>.ts.net/` and `PAC_PREVIEW_PUBLIC_URL=https://pac.<your-tailnet>.ts.net:8443`.
-   4. `docker compose --profile tailscale up -d`.
+   2. In its admin panel, **DNS**: MagicDNS on, and **HTTPS Certificates** enabled.
+   3. `./start.sh --tailscale` (it puts `COMPOSE_PROFILES=tailscale` in `.env`).
+   4. Sign in: the game's ⚙ → «Conectar con Tailscale», or the link `start.sh` prints. Then pair the phone with the QR in the same card.
 
-   The `tailscale` container (unprivileged, in *userspace* mode) puts the `pac` machine in your tailnet and publishes the game (`:443`) and the port (`:8443`) over HTTPS: nothing is opened on the Wi-Fi or the internet. HTTPS is needed to install the PWA and for notifications. Anyone in your tailnet who can reach that machine sees the game's door (and has to pair). *Not tested yet*: if the game answers «Nombre desconocido», check which name it gives and add it to `PAC_HOSTS`.
+   The `tailscale` container (*userspace* mode, no auth key) runs `tailscale/start.sh`: `tailscale up` waits for the sign-in as long as it takes, then Serve publishes the game (`:443`) and the port (`:8443`) over HTTPS, inside the tailnet only. Its socket is shared read-only with the bridge (`ts-sock`), which reads the sign-in link, the machine's name (added to the allowed hosts by itself) and whether HTTPS is on. Nothing is opened on the Wi-Fi or the internet. HTTPS is needed to install the PWA and for notifications. Anyone in your tailnet who can reach that machine sees the game's door (and has to pair).
 
-   Tailscale installed on the Mac works too: `tailscale serve --bg 8080` and `tailscale serve --bg --https=8443 8081`, with the same `PAC_*`. Use `serve`, **not `funnel`**: `funnel` would publish it on the internet.
+   Tailscale installed on the Mac works too: `tailscale serve --bg 8080` and `tailscale serve --bg --https=8443 8081`, with `PAC_HOSTS`, `PAC_PUBLIC_URL` and `PAC_PREVIEW_PUBLIC_URL` set by hand. Use `serve`, **not `funnel`**: `funnel` would publish it on the internet.
 3. **My Wi-Fi**: `PAC_BIND=0.0.0.0` and `docker compose up -d edge`; open `http://<mac-ip>:8080`. **It isn't encrypted**: on a shared network, anyone can read the token. Without HTTPS the PWA can't be installed.
 
 ### 5. Pair each device
@@ -120,7 +120,7 @@ It knows how to run:
 - a Node project: with a `start` script, as a server (it must listen on `PORT`); with `build`, whatever it leaves in `dist/`, `build/` or `out/`;
 - whatever `.pac/preview.json` says (`install`, `build`, and `start` or `static`), which the agent can write.
 
-Node and Python come in the image; other languages, not yet. With Tailscale, publish the port too (`tailscale serve --bg --https=8443 8081`) and put its address in `PAC_PREVIEW_PUBLIC_URL`.
+Node and Python come in the image; other languages, not yet. Through the `tailscale` container the port is at `:8443` by itself; with Tailscale on the Mac, publish it too (`tailscale serve --bg --https=8443 8081`) and put its address in `PAC_PREVIEW_PUBLIC_URL`.
 
 ### 8. The GitHub port, optional
 

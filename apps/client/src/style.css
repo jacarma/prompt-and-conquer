@@ -20,6 +20,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .gear { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
 #setCard select.txt, #setCard .txt { margin-bottom: 6px; }
 #setCard { max-height: 80vh; overflow-y: auto; }
+#setCard a.go { text-decoration: none; display: flex; align-items: center; justify-content: center; padding: 0 16px; margin: 6px 0; }
+#setTsQr { display: block; margin: 8px auto; width: 200px; height: 200px; image-rendering: pixelated; background: #fff; border-radius: 6px; }
+#setTsQr[hidden], #setCard a.go[hidden] { display: none; }
 .ghsteps { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
 .ghsteps li { margin-bottom: 6px; }
 #ghCard .txt { margin-bottom: 8px; }
@@ -144,11 +147,12 @@ button:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
 .load small { color: var(--mute); }
 
 /* The worlds' screen (where the game opens) */
-body.worlds-on > :not(#worldsScreen):not(#toast):not(#pairCard) { display: none !important; }
+body.worlds-on > :not(#worldsScreen):not(#toast):not(#pairCard):not(#setCard) { display: none !important; }
 .worlds-screen { position: fixed; inset: 0; overflow-y: auto; background: #1d2a21; padding: calc(var(--top) + 8px) 16px calc(var(--bottom) + 16px); display: flex; flex-direction: column; gap: 16px; touch-action: pan-y; }
 .wtop { max-width: 960px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .wtitle { font-size: 11px; color: #ffcf7a; }
 .wtop h1 { margin: 0; font-size: 22px; }
+.wbar { display: flex; justify-content: space-between; align-items: center; margin: -10px 0 -10px; }
 .wlist { max-width: 960px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .wcard { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px; min-height: 132px; text-align: left; background: rgba(22, 24, 20, 0.96); border: 2px solid #3a3d36; border-radius: 14px; color: var(--ink); font: 13px Inter, sans-serif; cursor: pointer; }
 button.wcard:hover, button.wcard:focus-visible { border-color: var(--gold); }

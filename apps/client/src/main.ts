@@ -69,7 +69,16 @@ async function main() {
     const list = await fetchWorlds(base);
     if (list === 'unpaired') return unpaired();
     here = list?.worlds.find((w) => w.id === params.get('w'));
-    if (!here) return showWorldsScreen(base, toast, unpaired);
+    if (!here) {
+      showWorldsScreen(base, toast, unpaired);
+      // The settings are the whole game's, not a world's: also here, with no map (and no WebGL).
+      const root = bridgeBackend(base, (s) => { if (s === 'unpaired') unpaired(); });
+      if (root.settings) {
+        const setCard = createSettingsCard(root.settings, toast, root.tailscale);
+        $('wSettings').addEventListener('click', () => void setCard.open());
+      }
+      return;
+    }
     $('project').textContent = `[${here.name.toUpperCase()}]`;
     document.title = `${here.name} · Prompt & Conquer`;
   }
@@ -180,7 +189,7 @@ async function main() {
   // Ajustes: the gear. On a first start without any provider key, it opens by itself.
   const gear = $('bSettings');
   if (backend.settings) {
-    const setCard = createSettingsCard(backend.settings, toast);
+    const setCard = createSettingsCard(backend.settings, toast, backend.tailscale);
     gear.addEventListener('click', () => {
       closeSheet();
       modCard.close();

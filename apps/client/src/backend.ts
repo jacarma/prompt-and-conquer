@@ -40,6 +40,10 @@ export interface Backend {
     /** Saves the model and language. An error message, or undefined. */
     save(s: { model?: string; lang?: 'es' | 'en'; drones?: number }): Promise<string | undefined>;
   };
+  /** Tailscale, for the setup card, if this backend can have it. */
+  tailscale?: {
+    status(): Promise<TailscaleInfo | { error: string }>;
+  };
   /** The project's rules (AGENTS.md in the world's repo), if this backend has them. */
   rules?: {
     get(): Promise<RulesInfo | { error: string }>;
@@ -55,6 +59,17 @@ export type BackendKind = 'sim' | 'bridge';
 export const onThisMachine = (host = location.hostname): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 
 export interface ProviderInfo { id: string; name: string; connected: boolean; models: { id: string; name: string }[]; suggested?: string }
+/**
+ * Tailscale as the bridge sees it. `signin`: open `signinUrl` (always a
+ * login.tailscale.com address) to put this machine in your tailnet. `on`: the
+ * game is at `https://<host>/`, if the tailnet gives certificates (`https`).
+ */
+export type TailscaleInfo = { dnsAdmin: string } & (
+  | { state: 'off' }
+  | { state: 'signin'; signinUrl?: string }
+  | { state: 'starting' }
+  | { state: 'on'; host: string; https: boolean }
+);
 export interface SettingsInfo { model?: string; lang?: 'es' | 'en'; drones?: number; providers: ProviderInfo[] }
 
 export interface Rules { arch: 'modulos' | 'capas' | 'libre'; langs: string[]; styles: string[]; tests: 'si' | 'no' | 'libre'; libs: string }
@@ -221,14 +236,16 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
       async enter(path = '/') {
         try {
           const [info, r] = await Promise.all([
-            fetch(new URL('backend.json', root), { cache: 'no-store' }).then((x) => x.json() as Promise<{ port?: { url?: string; port?: number } }>),
+            fetch(new URL('backend.json', root), { cache: 'no-store' }).then((x) => x.json() as Promise<{ port?: { url?: string; port?: number; httpsPort?: number } }>),
             fetch(new URL('port/ticket', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ path }) }),
           ]);
           if (r.status === 401) onStatus('unpaired');
           if (!r.ok || !info.port) return { error: t('El puerto no está disponible.') };
           const { path: way } = (await r.json()) as { path: string };
           // Its own origin: same host, its own port (or the address it was given, e.g. through Tailscale).
-          const origin = info.port.url?.replace(/\/$/, '') ?? `${location.protocol}//${location.hostname}:${info.port.port ?? 8081}`;
+          // Through Tailscale (HTTPS) it has an HTTPS port of its own.
+          const portNumber = location.protocol === 'https:' && info.port.httpsPort ? info.port.httpsPort : info.port.port ?? 8081;
+          const origin = info.port.url?.replace(/\/$/, '') ?? `${location.protocol}//${location.hostname}:${portNumber}`;
           return { url: origin + way };
         } catch {
           return { error: t('No se pudo entrar en el puerto.') };
@@ -255,6 +272,20 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
         } catch {
           return t('No se pudo hablar con el bridge.');
+        }
+      },
+    },
+    tailscale: {
+      async status() {
+        try {
+          const r = await fetch(new URL('tailscale', root), { headers: authHeaders(), cache: 'no-store' });
+          if (r.status === 401) onStatus('unpaired');
+          // 404: an older bridge, or one with no Tailscale socket.
+          if (r.status === 404) return { state: 'off', dnsAdmin: '' };
+          const b = (await r.json().catch(() => null)) as TailscaleInfo | null;
+          return r.ok && b ? b : { error: t('No se pudo leer el estado de Tailscale.') };
+        } catch {
+          return { error: t('No se pudo hablar con el bridge.') };
         }
       },
     },

@@ -117,6 +117,14 @@ test('static: serves the PWA, falls back to the shell, never leaves its folder',
     const js = await fetch(`${s.base}/assets/app-123.js`);
     assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
     assert.equal(await (await fetch(`${s.base}/partida/1`)).text(), '<!doctype html><title>PaC</title>');
+    // Asked again with its ETag: 304, no body; changed, the file again.
+    const etag = shell.headers.get('etag')!;
+    assert.ok(etag);
+    const again = await fetch(`${s.base}/`, { headers: { 'if-none-match': etag } });
+    assert.equal(again.status, 304);
+    assert.equal(await again.text(), '');
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>PaC 2</title>');
+    assert.equal((await fetch(`${s.base}/`, { headers: { 'if-none-match': etag } })).status, 200);
     for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/..%2f..%2fsecret.txt']) {
       const body = await (await fetch(`${s.base}${p}`)).text();
       assert.notEqual(body, 'no', p);

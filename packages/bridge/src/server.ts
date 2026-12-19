@@ -14,6 +14,8 @@ import { isDrones, isLang } from './settings.ts';
 import { tr } from './lang.ts';
 import type { Rules } from './rules.ts';
 import { MAX_TEXT, readRules } from './rules.ts';
+import type { TailscaleStatus } from './tailscale.ts';
+import { TAILSCALE_DNS_ADMIN } from './tailscale.ts';
 
 export interface ServerOptions {
   /** The world's history (in a world's routes). Without it, `/events` is 404. */
@@ -73,6 +75,12 @@ export interface ServerOptions {
     get: () => Promise<{ text: string; rules: Rules; form: boolean }>;
     save: (body: { rules: Rules } | { text: string }) => Promise<string | undefined>;
   };
+  /**
+   * Tailscale, if the bridge can see its socket: its status now, and the last
+   * one seen. Up, the port is also on its HTTPS port (`TAILSCALE_PORT_HTTPS`).
+   * Without it, `/tailscale` is 404.
+   */
+  tailscale?: { status: () => Promise<TailscaleStatus>; last: () => TailscaleStatus };
   /** Where the one preview is published (for `backend.json`, outside any world). */
   previewAt?: { publicUrl?: string; publicPort?: number };
   /** The worlds' screen: every world with a summary, and a new one. */
@@ -96,6 +104,8 @@ export interface WorldSummary {
 }
 
 const MAX_BODY = 64 * 1024;
+/** Where Tailscale Serve publishes the port, beside the game's 443 (infra/sandbox/tailscale/start.sh). */
+export const TAILSCALE_PORT_HTTPS = 8443;
 const WORLD_PATH = /^\/w\/(mundo-\d{1,4})(\/.*)$/;
 const MAX_ORDER = 4000;
 
@@ -151,6 +161,7 @@ export function rightToken(header: string | undefined, token: string): boolean {
  *   way in to the port for this device (see port.ts).
  * - `GET /preview/enter?t=…`, `GET /preview/check`: the port's door, asked by
  *   Caddy on the port's origin: a ticket becomes a cookie; the cookie lets in.
+ * - `GET /tailscale`: Tailscale's status, for the settings card.
  * - `GET /backend.json`: `{ "backend": "bridge", … }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  *
@@ -174,7 +185,7 @@ export function createBridgeServer(base: ServerOptions): Server {
       opts = { ...base, ...w };
       url.pathname = inWorld[2]!;
     }
-    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules'].includes(url.pathname);
+    const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules', '/tailscale'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
     }
@@ -184,13 +195,16 @@ export function createBridgeServer(base: ServerOptions): Server {
     if (url.pathname === '/buildings.json' && opts.tuningFile) return void tuning(req, res, opts.tuningFile);
     if (url.pathname === '/settings' && opts.settings) return void settingsRoute(req, res, opts.settings);
     if (url.pathname === '/rules' && opts.rules) return void rulesRoute(req, res, opts.rules);
+    if (url.pathname === '/tailscale' && req.method === 'GET' && opts.tailscale) return void tailscaleRoute(res, opts.tailscale);
     if (url.pathname.startsWith('/github/') && opts.github) return void githubRoute(req, res, url, opts.github);
     if (url.pathname.startsWith('/worlds') && opts.worlds) return void worldsRoute(req, res, url, opts.worlds);
     if (url.pathname.startsWith('/port/') || url.pathname.startsWith('/preview/')) return void portRoute(req, res, url, opts);
     // Tells the PWA it is served by a bridge (and not, say, Netlify).
     if (url.pathname === '/backend.json' && req.method === 'GET') {
       const at = opts.port ?? opts.previewAt;
-      const port = at ? { port: { ...(at.publicUrl ? { url: at.publicUrl } : { port: at.publicPort ?? 8081 }) } } : {};
+      // Through Tailscale (HTTPS), the port is on its own HTTPS port; elsewhere, plain.
+      const tlsPort = opts.tailscale?.last().state === 'on' ? { httpsPort: TAILSCALE_PORT_HTTPS } : {};
+      const port = at ? { port: { ...(at.publicUrl ? { url: at.publicUrl } : { port: at.publicPort ?? 8081, ...tlsPort }) } } : {};
       return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port, ...(opts.settings ? { lang: opts.settings.get().lang ?? 'es' } : {}) }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
@@ -233,6 +247,16 @@ function events(req: IncomingMessage, res: ServerResponse, opts: ServerOptions, 
 export function fromThisMachine(host: string | undefined): boolean {
   const h = (host ?? '').replace(/:\d+$/, '').toLowerCase();
   return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+}
+
+/**
+ * `GET /tailscale` → `{ state, signinUrl?, host?, https?, dnsAdmin }`: the
+ * settings card's «Conectar con Tailscale». The sign-in link takes the token,
+ * like the rest of the API: whoever opens it puts this machine in their tailnet.
+ */
+async function tailscaleRoute(res: ServerResponse, ts: NonNullable<ServerOptions['tailscale']>): Promise<void> {
+  const s = await ts.status();
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...s, dnsAdmin: TAILSCALE_DNS_ADMIN }));
 }
 
 /**
@@ -476,12 +500,19 @@ async function serveStatic(pathname: string, req: IncomingMessage, res: ServerRe
     file = join(base, 'index.html');
   }
   try {
-    const data = await readFile(file);
-    res.writeHead(200, {
+    // no-cache means «ask first»: with an ETag the answer is a 304, not the
+    // file again (the models are 18 MB, slow over Tailscale or mobile data).
+    const st = await stat(file);
+    const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    const head = {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       // Vite hashes asset names; the shell must always be fresh.
       'cache-control': file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    });
+      etag,
+    };
+    if (req.headers['if-none-match']?.split(',').some((t) => t.trim() === etag)) return void res.writeHead(304, head).end();
+    const data = await readFile(file);
+    res.writeHead(200, head);
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch {
     res.writeHead(404).end();
