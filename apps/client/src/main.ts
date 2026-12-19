@@ -38,6 +38,11 @@ function toast(msg: string) {
 async function main() {
   // Opened with the pairing link: keep the token, wipe it from the address.
   pairing.adopt();
+  // Installable (with the manifest), and the 3D models kept on the device (public/sw.js).
+  // HTTPS or localhost only; not in the dev server, whose files change all the time.
+  if (!import.meta.env.DEV && isSecureContext && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register(new URL(`${import.meta.env.BASE_URL}sw.js`, location.href)).catch((e) => console.warn('[pac] service worker', e));
+  }
   // ?lang=en|es: the tutorial's link can say it (a bridge's settings say it otherwise).
   const asked = new URLSearchParams(location.search).get('lang');
   if (asked === 'en' || asked === 'es') setLang(asked);
