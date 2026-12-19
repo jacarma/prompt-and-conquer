@@ -41,6 +41,8 @@ cd prompt-and-conquer
 
 The first run takes a few minutes. It asks which model provider to use, then opens the game in your browser, already paired. To play from your phone, say yes when it asks: it prints a QR code to scan on the same Wi-Fi.
 
+To play away from home too, run `./start.sh --tailscale` (a free [Tailscale](https://tailscale.com) account, on the computer and the phone). The game gets HTTPS, installs on the phone as an app, and sends a notification when an agent asks you something, even with the phone locked. Steps in [INSTALL.md](INSTALL.md#away-from-home-with-tailscale).
+
 Full guide, options and troubleshooting: **[INSTALL.md](INSTALL.md)**.
 
 > **Early and experimental.** Let it build new things from scratch. Don't point it at a project or repo you care about.

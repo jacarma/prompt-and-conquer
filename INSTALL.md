@@ -9,7 +9,7 @@ Prompt & Conquer is a mobile-first, RTS-style game for steering an AI coding age
 - **Docker**: Docker Desktop on macOS (4 GB of RAM or more in *Settings → Resources*), or Docker Engine with Compose on Linux. Windows: Docker Desktop with WSL (see [Windows](#windows)).
 - **git**.
 - **A model provider**: an API key (better one just for this, with a **spending limit**) or a subscription such as ChatGPT Plus/Pro, GitHub Copilot or OpenCode Go. Not Claude Pro/Max.
-- Optional: a phone on the same Wi-Fi.
+- Optional: a phone, on the same Wi-Fi, or anywhere with a free [Tailscale](https://tailscale.com) account (needed to install the game as an app and get notifications).
 
 Recommended: run it under a fresh macOS/Linux user without your personal logins, SSH keys or cloud sessions. The agent is boxed in (see [Security](#security)), but defence in depth is cheap.
 
@@ -97,7 +97,10 @@ Before `down -v`, back up what you want to keep, e.g. `docker run --rm -v pac-sa
 
 ## Troubleshooting
 
-- **«Nombre desconocido» / 421**: you opened the game through a host name (like `macbook.local`); add it to `PAC_HOSTS` in `.env` and `docker compose up -d bridge`. IP addresses always work.
+- **«Unknown host name» / 421**: you opened the game through a host name (like `macbook.local`); add it to `PAC_HOSTS` in `.env` and `docker compose up -d bridge`. IP addresses always work.
+- **Tailscale: the card says HTTPS is missing**: in Tailscale's admin panel, **DNS** → **HTTPS Certificates** → Enable. The game picks it up within half a minute.
+- **Tailscale: the phone can't open `https://pac.….ts.net`**: the Tailscale app on the phone has to be on and signed in with the same account as the game. `./start.sh --tailscale` says what state Tailscale is in; `docker compose logs tailscale` (in `infra/sandbox`) has the details.
+- **Notifications: «Notifications need HTTPS»**: open the game through its Tailscale address, not the Wi-Fi one. If they were blocked in the browser, allow them in the site's settings.
 - **The phone shows the map but asks to pair**: the link didn't arrive whole; scan the QR again instead of typing the address.
 - **«No connection to OpenCode»** right after starting: wait half a minute; the agent's server is preparing the project.
 - **The game opens but asks to pair**: open the link `./start.sh` printed (it carries the pairing), not just `localhost:8080`.
