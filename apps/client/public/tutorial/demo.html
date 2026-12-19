@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,7 +26,8 @@
 <script>
   // The tutorial's «built» pages: what the agent would have made for each ready-made order.
   const q = new URLSearchParams(location.search);
-  const en = q.get('lang') === 'en';
+  // English unless the game says Spanish.
+  const en = q.get('lang') !== 'es';
   const L = (es, e) => (en ? e : es);
   document.documentElement.lang = en ? 'en' : 'es';
   const $ = (id) => document.getElementById(id);

@@ -183,7 +183,7 @@ export function rightToken(header: string | undefined, token: string): boolean {
 export function createBridgeServer(base: ServerOptions): Server {
   return createServer(async (req, res) => {
     if (!allowedHost(req.headers.host, base.hosts)) {
-      return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Nombre desconocido: ${req.headers.host ?? '(ninguno)'}. Añádelo a PAC_HOSTS.\n`);
+      return void res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }).end(`Unknown host name: ${req.headers.host ?? '(none)'}. Add it to PAC_HOSTS.\n`);
     }
     const url = new URL(req.url ?? '/', 'http://bridge');
     // A world's route: its own options over the shared ones, and the path inside it.
@@ -191,16 +191,16 @@ export function createBridgeServer(base: ServerOptions): Server {
     const inWorld = WORLD_PATH.exec(url.pathname);
     if (inWorld && base.world) {
       if (base.token !== undefined && !rightToken(req.headers.authorization, base.token)) {
-        return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
+        return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Device not paired."}');
       }
       const w = await base.world(inWorld[1]!);
-      if (!w) return void res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ message: tr('Ese mundo no existe.') }));
+      if (!w) return void res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ message: tr('That world doesn\'t exist.') }));
       opts = { ...base, ...w };
       url.pathname = inWorld[2]!;
     }
     const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules', '/tailscale', '/push', '/push/subscribe', '/push/unsubscribe', '/push/test'].includes(url.pathname);
     if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
-      return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Dispositivo sin emparejar."}');
+      return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Device not paired."}');
     }
     if (url.pathname === '/events' && req.method === 'GET' && opts.log) return events(req, res, opts, opts.log, url);
     if (url.pathname === '/resume' && opts.onResume) return void resume(req, res, opts.onResume);
@@ -219,7 +219,7 @@ export function createBridgeServer(base: ServerOptions): Server {
       // Through Tailscale (HTTPS), the port is on its own HTTPS port; elsewhere, plain.
       const tlsPort = opts.tailscale?.last().state === 'on' ? { httpsPort: TAILSCALE_PORT_HTTPS } : {};
       const port = at ? { port: { ...(at.publicUrl ? { url: at.publicUrl } : { port: at.publicPort ?? 8081, ...tlsPort }) } } : {};
-      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port, ...(opts.settings ? { lang: opts.settings.get().lang ?? 'es' } : {}) }));
+      return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ backend: 'bridge', pairing: opts.token !== undefined, ...port, ...(opts.settings ? { lang: opts.settings.get().lang ?? 'en' } : {}) }));
     }
     if (req.method === 'GET' || req.method === 'HEAD') return void serveStatic(url.pathname, req, res, opts.staticDir);
     res.writeHead(405).end();
@@ -285,7 +285,7 @@ async function pushRoute(req: IncomingMessage, res: ServerResponse, url: URL, pu
   const body = await jsonBody(req, res);
   if (body === undefined) return;
   if (url.pathname === '/push/subscribe') {
-    if (!isSubscription(body)) return void json(400, { message: tr('Esa suscripción no es de un servicio de notificaciones conocido.') });
+    if (!isSubscription(body)) return void json(400, { message: tr('That subscription isn\'t from a known notification service.') });
     push.subscribe({ endpoint: body.endpoint, keys: { p256dh: body.keys.p256dh, auth: body.keys.auth } });
     return void json(200, {});
   }
@@ -296,7 +296,7 @@ async function pushRoute(req: IncomingMessage, res: ServerResponse, url: URL, pu
     return void json(200, {});
   }
   if (url.pathname === '/push/test') {
-    return (await push.test(endpoint)) ? void json(200, {}) : void json(502, { message: tr('No se pudo enviar la notificación. Desactívalas y vuelve a activarlas.') });
+    return (await push.test(endpoint)) ? void json(200, {}) : void json(502, { message: tr('Couldn\'t send the notification. Turn them off and on again.') });
   }
   res.writeHead(404).end();
 }
@@ -309,18 +309,18 @@ async function settingsRoute(req: IncomingMessage, res: ServerResponse, st: NonN
   const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
   if (req.method === 'GET') {
     const providers = await st.providers().catch(() => undefined);
-    if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
+    if (!providers) return void json(503, { message: tr('The agent doesn\'t answer: wait for it to start.') });
     return void json(200, { ...st.get(), providers });
   }
   const body = await jsonBody(req, res);
   if (body === undefined) return;
   const b = (typeof body === 'object' && body !== null ? body : {}) as { model?: unknown; lang?: unknown; drones?: unknown };
-  if (b.drones !== undefined && !isDrones(b.drones)) return void json(400, { message: tr('Entre 1 y 4 drones.') });
-  if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: tr('Idioma desconocido.') });
+  if (b.drones !== undefined && !isDrones(b.drones)) return void json(400, { message: tr('Between 1 and 4 drones.') });
+  if (b.lang !== undefined && !isLang(b.lang)) return void json(400, { message: tr('Unknown language.') });
   const providers = b.model !== undefined ? await st.providers().catch(() => undefined) : [];
-  if (!providers) return void json(503, { message: tr('El agente no contesta: espera a que arranque.') });
+  if (!providers) return void json(503, { message: tr('The agent doesn\'t answer: wait for it to start.') });
   if (b.model !== undefined && !(typeof b.model === 'string' && providers.some((p) => p.models.some((m) => m.id === b.model)))) {
-    return void json(400, { message: tr('Ese modelo no está entre los que se ofrecen.') });
+    return void json(400, { message: tr('That model isn\'t among the ones offered.') });
   }
   st.set({ ...(typeof b.model === 'string' ? { model: b.model } : {}), ...(isLang(b.lang) ? { lang: b.lang } : {}), ...(isDrones(b.drones) ? { drones: b.drones } : {}) });
   return void json(200, st.get());
@@ -337,7 +337,7 @@ async function rulesRoute(req: IncomingMessage, res: ServerResponse, r: NonNulla
   const body = await jsonBody(req, res);
   if (body === undefined) return;
   const b = (typeof body === 'object' && body !== null ? body : {}) as { rules?: unknown; text?: unknown };
-  if (typeof b.text === 'string' && b.text.length > MAX_TEXT) return void json(400, { message: tr('Demasiado largo.') });
+  if (typeof b.text === 'string' && b.text.length > MAX_TEXT) return void json(400, { message: tr('Too long.') });
   if (typeof b.text !== 'string' && (typeof b.rules !== 'object' || b.rules === null)) return void res.writeHead(400).end();
   const error = await r.save(typeof b.text === 'string' ? { text: b.text } : { rules: readRules(b.rules) });
   return void json(error ? 503 : 200, error ? { message: error } : await r.get());
@@ -361,7 +361,7 @@ async function githubRoute(req: IncomingMessage, res: ServerResponse, url: URL, 
   const b = (typeof body === 'object' && body !== null ? body : {}) as { url?: unknown; token?: unknown; sealed?: unknown };
   const token = b.sealed !== undefined ? gh.seal.open(b.sealed) : fromThisMachine(req.headers.host) && typeof b.token === 'string' ? b.token : undefined;
   if (token === undefined) {
-    return void json(400, { message: b.sealed !== undefined ? tr('No se pudo abrir el token cifrado: vuelve a emparejar este dispositivo con el QR.') : tr('Desde otro dispositivo, el token tiene que ir cifrado: vuelve a emparejarlo con el QR.') });
+    return void json(400, { message: b.sealed !== undefined ? tr('The encrypted token couldn\'t be opened: pair this device again with the QR.') : tr('From another device, the token has to be encrypted: pair it again with the QR.') });
   }
   const r = await gh.open(typeof b.url === 'string' ? b.url : '', token);
   if (typeof r === 'string') return void json(400, { message: r });
@@ -453,7 +453,7 @@ const COOKIE = 'pac_port';
 
 function doorPage(res: ServerResponse, status: number, text: string): void {
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-    .end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>El puerto</title><body style="font:16px system-ui;margin:2em;max-width:36em"><h1 style="font-size:1.3em">El puerto</h1><p>${text}</p>`);
+    .end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The port</title><body style="font:16px system-ui;margin:2em;max-width:36em"><h1 style="font-size:1.3em">The port</h1><p>${text}</p>`);
 }
 
 async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, opts: ServerOptions): Promise<void> {
@@ -491,7 +491,7 @@ async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, op
     case '/preview/enter': {
       if (!secret) return void res.writeHead(302, { location: url.searchParams.get('p') ?? '/' }).end();
       const to = redeem(secret, url.searchParams.get('t') ?? '');
-      if (!to) return doorPage(res, 403, 'Este enlace ya no vale. Vuelve al juego y pulsa «Visitar» otra vez.');
+      if (!to) return doorPage(res, 403, tr('This link no longer works. Go back to the game and tap «Visit» again.'));
       return void res.writeHead(302, {
         location: to,
         'set-cookie': `${COOKIE}=${pass(secret)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
@@ -502,7 +502,7 @@ async function portRoute(req: IncomingMessage, res: ServerResponse, url: URL, op
       if (!secret) return void res.writeHead(204).end();
       const got = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
       if (isPass(secret, got)) return void res.writeHead(204).end();
-      return doorPage(res, 401, 'Solo para dispositivos emparejados con el juego: ábrelo desde el juego, con «Visitar».');
+      return doorPage(res, 401, tr('Only for devices paired with the game: open it from the game, with «Visit».'));
     }
     default:
       return void res.writeHead(404).end();

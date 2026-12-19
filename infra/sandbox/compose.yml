@@ -121,12 +121,12 @@ services:
       PAC_PROVIDERS: ${PAC_PROVIDERS:-}
       # The drone on the map, and how the agent calls the player.
       PAC_UNIT: ${PAC_UNIT:-agente}
-      PAC_PLAYER: ${PAC_PLAYER:-el jugador}
+      PAC_PLAYER: ${PAC_PLAYER:-the player}
       # The worlds' projects (/repo/w/<world>): read here, pushed to by the agent from its clone.
       PAC_REPO_DIR: /repo
       # Where the drones' clones are, in the agent's container (one per drone and world).
       PAC_WORKSPACE_DIR: /workspace
-      PAC_REPO_URL: el directorio actual, con origin en /repo/w/<mundo>
+      PAC_REPO_URL: the current folder, with origin at /repo/w/<world>
       # Where the current world is written for the agent's container.
       PAC_CTL_DIR: /ctl
       # The port: its status (inside), and the port it is published on.
@@ -135,11 +135,13 @@ services:
       # Or its full address, if it isn't this host's :8081 (with Tailscale on, its :8443).
       PAC_PREVIEW_PUBLIC_URL: ${PAC_PREVIEW_PUBLIC_URL:-}
       # The pairing token is made on first start and kept in bridge-data; its
-      # link is in the log (`docker compose logs bridge | grep emparejar`).
+      # link is in the log (`docker compose logs bridge | grep pair`).
       # Host names allowed besides IPs and localhost (the Tailscale one is added by itself).
       PAC_HOSTS: ${PAC_HOSTS:-}
       PAC_PUBLIC_URL: ${PAC_PUBLIC_URL:-http://localhost:8080/}
       PAC_TOKEN: ${PAC_TOKEN:-}
+      # The game's language until its ⚙ says otherwise (start.sh writes the computer's).
+      PAC_LANG: ${PAC_LANG:-en}
       PAC_TAILSCALE_SOCKET: /run/tailscale/tailscaled.sock
       # The architect: how buildings look. By default the agent's own model;
       # PAC_ARCHITECT=palabras for keywords; a classifier with a URL (its

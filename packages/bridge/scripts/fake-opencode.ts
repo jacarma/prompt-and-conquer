@@ -102,4 +102,4 @@ createServer(async (req, res) => {
     return json(true);
   }
   res.writeHead(404).end();
-}).listen(port, '127.0.0.1', () => console.log(`[fake-opencode] escuchando en http://127.0.0.1:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`[fake-opencode] listening on http://127.0.0.1:${port}`));

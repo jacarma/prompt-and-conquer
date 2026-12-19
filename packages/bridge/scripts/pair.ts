@@ -18,7 +18,7 @@ const token = process.env['PAC_TOKEN'] || (() => {
   return existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
 })();
 if (!token) {
-  console.error('No hay token: arranca el bridge una vez (lo crea) o pon PAC_TOKEN.');
+  console.error('No token: start the bridge once (it makes one) or set PAC_TOKEN.');
   process.exit(1);
 }
 const base = (process.argv.slice(2).find((a) => !a.startsWith('--')) ?? process.env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
@@ -32,5 +32,5 @@ if (process.argv.includes('--link')) {
 qr.generate(link, { small: true }, (out) => {
   console.log(out);
   console.log(link);
-  if (/localhost|127\.0\.0\.1/.test(base)) console.log('\nOjo: «localhost» solo sirve en este ordenador. Para el móvil, pasa la dirección con la que llega (su IP o el nombre de Tailscale).');
+  if (/localhost|127\.0\.0\.1/.test(base)) console.log('\nNote: «localhost» only works on this computer. For the phone, pass the address it reaches it by (its IP or the Tailscale name).');
 });

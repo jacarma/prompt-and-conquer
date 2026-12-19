@@ -106,7 +106,7 @@ const COPY = {
 } as const;
 
 /** The block for these choices, markers included. */
-export function renderBlock(r: Rules, lang: Lang = 'es'): string {
+export function renderBlock(r: Rules, lang: Lang = 'en'): string {
   const c = COPY[lang];
   const lines: string[] = [c.head];
   if (r.arch !== 'libre') lines.push(c[r.arch]);
@@ -119,7 +119,7 @@ export function renderBlock(r: Rules, lang: Lang = 'es'): string {
 }
 
 /** `text` with the block for `r`: in place of the old one, or added (a whole new file if there was none). */
-export function withRules(text: string, r: Rules, lang: Lang = 'es'): string {
+export function withRules(text: string, r: Rules, lang: Lang = 'en'): string {
   const block = renderBlock(r, lang);
   if (BLOCK.test(text)) return text.replace(BLOCK, () => block);
   if (!text.trim()) return `${COPY[lang].file}\n\n${block}\n${COPY[lang].yours}\n`;

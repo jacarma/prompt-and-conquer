@@ -10,7 +10,7 @@ import type { WorldSummary } from './server.ts';
 import { closeStaleRuns } from './translate.ts';
 import { openCodeHarness } from './opencode.ts';
 import { sealKey } from './seal.ts';
-import { readSettings, saveSettings } from './settings.ts';
+import { isLang, readSettings, saveSettings } from './settings.ts';
 import { watchPort } from './port.ts';
 import { addWorld, openWorlds, saveWorlds, worldDir } from './worlds.ts';
 import type { World } from './worlds.ts';
@@ -60,7 +60,9 @@ const tailscale = env['PAC_TAILSCALE_SOCKET'] ? watchTailscale(env['PAC_TAILSCAL
 // The game's settings (model, language, drones per world): not a world's.
 const settingsFile = join(dataDir, 'settings.json');
 let settings = readSettings(settingsFile);
-setBridgeLang(settings.lang ?? 'es');
+// Until the game's ⚙ says otherwise: PAC_LANG (start.sh writes the computer's on the first run), or English.
+const defaultLang = isLang(env['PAC_LANG']) ? env['PAC_LANG'] : 'en';
+setBridgeLang(settings.lang ?? defaultLang);
 const drones = () => settings.drones ?? 2;
 const seal = sealKey(join(dataDir, 'seal.json'));
 // Notifications to the devices that asked for them (the settings card).
@@ -99,7 +101,7 @@ const entries = new Map<string, Entry>();
 function entry(w: World): Entry {
   let e = entries.get(w.id);
   if (e) return e;
-  if (migrateWorld(worldDir(dataDir, w.id))) console.log(`[pac] ${w.id}: edificios con los ids nuevos (copia en *.v1)`);
+  if (migrateWorld(worldDir(dataDir, w.id))) console.log(`[pac] ${w.id}: buildings with the new ids (copy in *.v1)`);
   const log = new EventLog(join(worldDir(dataDir, w.id), 'events.jsonl'));
   for (const x of closeStaleRuns(log.since(), String(Date.now()))) log.append(x);
   let state = initialWorld();
@@ -114,7 +116,7 @@ function entry(w: World): Entry {
     if (asked.length) {
       const n = me.state.decisions.length;
       void push.notify({
-        title: n > 1 ? tr('{world}: {n} decisiones pendientes', { world: me.world.name, n }) : tr('{world}: el agente pregunta', { world: me.world.name }),
+        title: n > 1 ? tr('{world}: {n} decisions waiting', { world: me.world.name, n }) : tr('{world}: the agent has a question', { world: me.world.name }),
         body: asked.at(-1)!.question.slice(0, 200),
         world: me.world.id,
         tag: me.world.id,
@@ -191,7 +193,7 @@ const shared: Shared = {
 function wake(e: Entry): WorldRuntime {
   e.lastActive = Date.now();
   if (!e.rt) {
-    console.log(`[bridge] despierta: ${e.world.name} (${e.world.id})`);
+    console.log(`[bridge] wakes up: ${e.world.name} (${e.world.id})`);
     e.rt = startWorld(e.world, e.log, shared);
   }
   return e.rt;
@@ -203,7 +205,7 @@ setInterval(() => {
     if (!e.rt) continue;
     if (e.viewers > 0 || e.rt.busy()) { e.lastActive = Date.now(); continue; }
     if (Date.now() - e.lastActive < SLEEP_AFTER_MS) continue;
-    console.log(`[bridge] se duerme: ${e.world.name} (${e.world.id})`);
+    console.log(`[bridge] falls asleep: ${e.world.name} (${e.world.id})`);
     const rt = e.rt;
     delete e.rt;
     void rt.stop().catch(() => {});
@@ -252,7 +254,7 @@ void (async () => {
       if (!settings.model && !env['PAC_MODEL']) {
         const p = ps.find((x) => x.connected && x.models.length);
         const m = p?.suggested && p.models.some((x) => x.id === p.suggested) ? p.suggested : p?.models[0]?.id;
-        if (m) { settings = { ...settings, model: m }; saveSettings(settingsFile, settings); console.log(`[bridge] modelo: ${m}`); }
+        if (m) { settings = { ...settings, model: m }; saveSettings(settingsFile, settings); console.log(`[bridge] model: ${m}`); }
       }
       return;
     } catch {
@@ -272,7 +274,7 @@ const server = createBridgeServer({
     publicKey: push.publicKey,
     subscribe: push.subscribe,
     unsubscribe: push.unsubscribe,
-    test: (endpoint) => push.test(endpoint, { title: 'Prompt & Conquer', body: tr('Así te avisará el juego cuando un agente te pregunte algo.'), tag: 'test' }),
+    test: (endpoint) => push.test(endpoint, { title: 'Prompt & Conquer', body: tr('This is how the game will tell you when an agent asks you something.'), tag: 'test' }),
   },
   ...(env['PAC_STATIC_DIR'] ? { staticDir: resolve(env['PAC_STATIC_DIR']) } : {}),
   ...(shared.preview ? { previewAt: shared.preview.publicUrl ? { publicUrl: shared.preview.publicUrl } : { publicPort: shared.preview.publicPort ?? 8081 } } : {}),
@@ -294,12 +296,12 @@ const server = createBridgeServer({
     };
   },
   settings: {
-    get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? 'es', drones: drones() }),
+    get: () => ({ ...(settings.model ?? env['PAC_MODEL'] ? { model: settings.model ?? env['PAC_MODEL']! } : {}), lang: settings.lang ?? defaultLang, drones: drones() }),
     providers: () => catalog(),
     set: (s) => {
       settings = { ...settings, ...s };
       saveSettings(settingsFile, settings);
-      setBridgeLang(settings.lang ?? 'es');
+      setBridgeLang(settings.lang ?? defaultLang);
       tell('drones', `${drones()}\n`);
       // More drones now: queued orders may go, in every world awake.
       for (const e of entries.values()) e.rt?.drain();
@@ -323,9 +325,9 @@ const server = createBridgeServer({
 // HOST: listen on one address only (in the sandbox, the control network's, so agents can't reach the API).
 const host = env['HOST'] || undefined;
 server.listen(port, host, () => {
-  console.log(`[bridge] escuchando en ${host ?? '*'}:${port}; agente: ${unit}; ${worlds.worlds.length} mundos; datos en ${dataDir}`);
+  console.log(`[bridge] listening on ${host ?? '*'}:${port}; agent: ${unit}; ${worlds.worlds.length} worlds; data in ${dataDir}`);
   const pub = (env['PAC_PUBLIC_URL'] ?? 'http://localhost:8080/').replace(/\/?$/, '/');
-  console.log(`[bridge] para emparejar un dispositivo, ábrelo con: ${pub}#pair=${token}&k=${seal.publicKey}`);
+  console.log(`[bridge] to pair a device, open it with: ${pub}#pair=${token}&k=${seal.publicKey}`);
 });
 
 const shutdown = () => {

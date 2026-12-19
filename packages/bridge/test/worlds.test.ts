@@ -24,7 +24,7 @@ test('new worlds: numbered, named, their own map; saved with the control file', 
   const list = openWorlds(dir);
   const w = addWorld(list, '  Mi   tienda  ', new Date(), () => 0.5);
   assert.deepEqual([w.id, w.name, w.seed], ['mundo-2', 'Mi tienda', 500001]);
-  assert.equal(addWorld(list, '').name, 'Mundo 3');
+  assert.equal(addWorld(list, '').name, 'World 3');
   list.current = w.id;
   saveWorlds(dir, list, ctl);
   assert.equal(readFileSync(join(ctl, 'world'), 'utf8'), 'mundo-2\n');

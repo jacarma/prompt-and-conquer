@@ -38,31 +38,31 @@ export function showWorldsScreen(root: string, toast: (msg: string) => void, onU
     head.append(el('b', 'px', w.name));
     if (s?.decisions) head.append(el('span', 'wask', String(s.decisions)));
     b.append(head);
-    const state = !s ? '' : s.working === 1 ? t('1 dron trabajando') : s.working ? t('{n} drones trabajando', { n: s.working }) : s.awake ? t('En reposo') : t('Dormido');
+    const state = !s ? '' : s.working === 1 ? t('1 drone working') : s.working ? t('{n} drones working', { n: s.working }) : s.awake ? t('Idle') : t('Asleep');
     const line = el('div', `wstate${s?.working ? ' busy' : s?.awake ? '' : ' off'}`);
     line.append(el('i', 'light'), el('span', '', state));
     b.append(line);
     if (s) {
       const bits = [
-        s.buildings === 1 ? t('1 edificio') : t('{n} edificios', { n: s.buildings }),
-        ...(s.decisions ? [s.decisions === 1 ? t('1 decisión pendiente') : t('{n} decisiones pendientes', { n: s.decisions })] : []),
-        ...(s.queue ? [t('{n} en cola', { n: s.queue })] : []),
+        s.buildings === 1 ? t('1 building') : t('{n} buildings', { n: s.buildings }),
+        ...(s.decisions ? [s.decisions === 1 ? t('1 decision waiting') : t('{n} decisions waiting', { n: s.decisions })] : []),
+        ...(s.queue ? [t('{n} queued', { n: s.queue })] : []),
       ];
       b.append(el('small', 'wstats', bits.join(' · ')));
-      if (s.last) b.append(el('small', 'wlast', t('Última actividad: {when}', { when: ago(s.last) })));
+      if (s.last) b.append(el('small', 'wlast', t('Last activity: {when}', { when: ago(s.last) })));
     }
     return b;
   }
 
   function newCard(): HTMLElement {
     const c = el('div', 'wcard wnew');
-    c.append(el('b', 'px', t('MUNDO NUEVO')));
-    c.append(el('small', 'wstats', t('Empieza vacío: un proyecto nuevo, con su repo, sus drones y su mapa.')));
+    c.append(el('b', 'px', t('NEW WORLD')));
+    c.append(el('small', 'wstats', t('It starts empty: a new project, with its repo, its drones and its map.')));
     const name = el('input', 'txt');
     name.maxLength = 40;
-    name.placeholder = t('Nombre (si quieres)');
+    name.placeholder = t('Name (optional)');
     name.autocomplete = 'off';
-    const go = el('button', 'go', t('Fundarlo'));
+    const go = el('button', 'go', t('Found it'));
     go.type = 'button';
     go.addEventListener('click', async () => {
       go.disabled = true;
@@ -78,7 +78,7 @@ export function showWorldsScreen(root: string, toast: (msg: string) => void, onU
   async function refresh(): Promise<void> {
     const l = await fetchWorlds(root);
     if (l === 'unpaired') return onUnpaired();
-    if (!l) { if (!list.childElementCount) toast(t('No se pudo leer la lista de mundos.')); return; }
+    if (!l) { if (!list.childElementCount) toast(t('The list of worlds couldn\'t be read.')); return; }
     // Don't wipe a name being typed.
     if (typing) return;
     // Most recent activity first.

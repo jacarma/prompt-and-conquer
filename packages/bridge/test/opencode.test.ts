@@ -77,7 +77,7 @@ test('a whole turn: busy, tools, steps, a question, and its last words', async (
     oc.emit('message.part.updated', { sessionID: 'ses_1', time: 2, part: { id: 'prt_1', sessionID: 'ses_1', type: 'tool', callID: 'call_1', tool: 'write', state: { status: 'running', input: { filePath: '/workspace/index.html' } } } });
     oc.emit('message.part.updated', { sessionID: 'ses_1', time: 3, part: { id: 'prt_1', sessionID: 'ses_1', type: 'tool', callID: 'call_1', tool: 'write', state: { status: 'completed' } } });
     oc.emit('todo.updated', { sessionID: 'ses_1', todos: [{ content: 'HTML', status: 'completed', priority: 'high' }, { content: 'Estilos', status: 'in_progress', priority: 'high' }, { content: 'Nada', status: 'cancelled', priority: 'low' }] });
-    oc.emit('question.asked', { id: 'que_1', sessionID: 'ses_1', questions: [{ question: '¿Color?', header: 'Construir', options: [{ label: 'Azul', description: 'frío' }] }] });
+    oc.emit('question.asked', { id: 'que_1', sessionID: 'ses_1', questions: [{ question: '¿Color?', header: 'Build', options: [{ label: 'Azul', description: 'frío' }] }] });
     oc.emit('question.replied', { sessionID: 'ses_1', requestID: 'que_1', answers: [['Azul']] });
     oc.state.messages = [
       { info: { role: 'user' }, parts: [{ type: 'text', text: 'Encargo' }] },
@@ -147,7 +147,7 @@ test('after a restart, a turn that ended while away still ends, and what is pend
   await first.call({ type: 'send', unit: 'agente', text: 'Hola', fresh: true });
   oc.state.messages = [{ info: { role: 'assistant' }, parts: [{ type: 'text', text: 'CONSTRUIDO: hecho' }] }];
   oc.state.status = {};
-  oc.state.questions = [{ id: 'que_1', sessionID: 'ses_1', questions: [{ question: '¿Sí?', header: 'Construir', options: [{ label: 'Sí' }] }] }];
+  oc.state.questions = [{ id: 'que_1', sessionID: 'ses_1', questions: [{ question: '¿Sí?', header: 'Build', options: [{ label: 'Sí' }] }] }];
   const realNow = Date.now;
   Date.now = () => realNow() + 60_000; // the message went out long ago
   const events: HarnessEvent[] = [];
@@ -170,8 +170,8 @@ test('OpenCode requests read into the harness\'s terms', () => {
   assert.deepEqual(readQuestion({ id: 'que_1', questions: [{ question: '¿A?', header: 'H', options: [{ label: 'x' }, { nope: 1 }], custom: false, multiple: true }] }, 'u'), {
     id: 'que_1', unit: 'u', questions: [{ header: 'H', question: '¿A?', options: [{ label: 'x' }], multiple: true, custom: false }],
   });
-  assert.equal(readPermission({ id: 'per_1', permission: 'bash', patterns: [], metadata: { command: 'rm -rf node_modules' } }, 'u')?.question, 'Quiere ejecutar: rm -rf node_modules');
-  assert.equal(readPermission({ id: 'per_2', permission: 'external_directory', patterns: ['/tmp/*'], metadata: {} }, 'u')?.question, 'Quiere tocar fuera del proyecto: /tmp/*');
+  assert.equal(readPermission({ id: 'per_1', permission: 'bash', patterns: [], metadata: { command: 'rm -rf node_modules' } }, 'u')?.question, 'It wants to run: rm -rf node_modules');
+  assert.equal(readPermission({ id: 'per_2', permission: 'external_directory', patterns: ['/tmp/*'], metadata: {} }, 'u')?.question, 'It wants to touch something outside the project: /tmp/*');
   assert.equal(readPermission({ id: 'per_3', permission: 'doom_loop', patterns: [], metadata: {} }, 'u')?.kind, 'defense');
   assert.deepEqual(readTodos([{ content: ' a ', status: 'weird' }, { status: 'pending' }]), [{ step: 'a', status: 'pending' }]);
 });

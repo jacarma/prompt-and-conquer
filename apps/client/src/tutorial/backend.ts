@@ -29,46 +29,46 @@ export function presets(): Preset[] {
   return [
     {
       id: 'bakery',
-      text: t('Una web para mi panadería'),
-      name: t('Web de la panadería'),
+      text: t('A website for my bakery'),
+      name: t('Bakery website'),
       design: { base: 'shop', emblem: 'baguette', facade: 'none', size: 2 },
-      question: t('¿Qué tiene que tener la web?'),
+      question: t('What should the website have?'),
       options: [
-        { id: 'menu', label: t('Productos y horario'), detail: t('Lo justo para empezar') },
-        { id: 'orders', label: t('Productos, horario y encargos'), detail: t('Los clientes reservan su pan') },
-        { id: 'cover', label: t('Solo una portada'), detail: t('Nombre, foto y dirección') },
+        { id: 'menu', label: t('Products and opening hours'), detail: t('Just enough to start') },
+        { id: 'orders', label: t('Products, hours and pre-orders'), detail: t('Customers reserve their bread') },
+        { id: 'cover', label: t('Just a front page'), detail: t('Name, photo and address') },
       ],
       recommended: 'menu',
-      steps: [t('Escribir la portada'), t('Añadir los productos'), t('Añadir el horario'), t('Probar en el móvil')],
-      summary: t('Una página con los productos del día y el horario, lista para el móvil.'),
+      steps: [t('Write the front page'), t('Add the products'), t('Add the opening hours'), t('Test it on a phone')],
+      summary: t('A page with the day\'s products and the opening hours, ready for phones.'),
     },
     {
       id: 'timer',
-      text: t('Un temporizador para hacer pan'),
-      name: t('Temporizador de pan'),
+      text: t('A timer for baking bread'),
+      name: t('Bread timer'),
       design: { base: 'shop', emblem: 'bread_loaf', facade: 'clock', size: 1 },
-      question: t('¿Qué tiempos tiene que contar?'),
+      question: t('Which times should it count?'),
       options: [
-        { id: 'phases', label: t('Amasado, levado y horno'), detail: t('Una fase detrás de otra') },
-        { id: 'one', label: t('Un solo temporizador'), detail: t('Lo más sencillo') },
+        { id: 'phases', label: t('Kneading, rising and baking'), detail: t('One phase after another') },
+        { id: 'one', label: t('A single timer'), detail: t('The simplest') },
       ],
       recommended: 'phases',
-      steps: [t('Escribir el reloj'), t('Añadir las fases'), t('Avisar con un sonido')],
-      summary: t('Un temporizador con las tres fases del pan y un aviso al terminar cada una.'),
+      steps: [t('Write the clock'), t('Add the phases'), t('Alert with a sound')],
+      summary: t('A timer with bread\'s three phases and an alert when each one ends.'),
     },
     {
       id: 'recipes',
-      text: t('Un cuaderno de recetas'),
-      name: t('Cuaderno de recetas'),
+      text: t('A recipe book'),
+      name: t('Recipe book'),
       design: { base: 'house', emblem: 'books', facade: 'none', size: 2 },
-      question: t('¿Dónde se guardan las recetas?'),
+      question: t('Where are the recipes kept?'),
       options: [
-        { id: 'local', label: t('En el propio móvil'), detail: t('Sin cuentas ni servidor') },
-        { id: 'file', label: t('En un fichero para compartir'), detail: t('Se puede pasar a otro móvil') },
+        { id: 'local', label: t('On the phone itself'), detail: t('No accounts, no server') },
+        { id: 'file', label: t('In a file to share'), detail: t('It can move to another phone') },
       ],
       recommended: 'local',
-      steps: [t('Escribir la lista de recetas'), t('Añadir el formulario'), t('Guardar en el móvil')],
-      summary: t('Un cuaderno para apuntar recetas que se guardan en el móvil.'),
+      steps: [t('Write the recipe list'), t('Add the form'), t('Save on the phone')],
+      summary: t('A book to write down recipes, kept on the phone.'),
     },
   ];
 }
@@ -101,17 +101,17 @@ export function tutorialBackend(seed: number, base: string): TutorialBackend {
   let head = '';
 
   const build = (p: Preset, id: string, tile: Tile) => async ({ fact, wait, ask }: SimContext) => {
-    fact('game:notice', { message: t('Encargo: «{text}»', { text: p.text }) });
+    fact('game:notice', { message: t('Order: «{text}»', { text: p.text }) });
     fact('game:module_planned', { moduleId: id, name: p.name, kind: 'web', tile });
     fact('game:module_progress', { moduleId: id, progress: 0 });
-    fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile, activity: t('Leyendo el encargo') });
+    fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile, activity: t('Reading the order') });
     await wait(1800);
     fact('game:module_report', { moduleId: id, design: p.design });
     fact('game:cost', { amountEur: 0.01 });
     const choice = await ask({ kind: 'build', moduleId: id, question: p.question, options: p.options, recommended: p.recommended });
     const picked = p.options.find((o) => o.id === choice)?.label ?? p.options[0]!.label;
     fact('game:module_report', { moduleId: id, plan: `${p.text}: ${picked}.` });
-    fact('game:notice', { message: t('Empieza la obra: «{name}»', { name: p.name }) });
+    fact('game:notice', { message: t('Construction begins: «{name}»', { name: p.name }) });
     for (let i = 0; i < p.steps.length; i++) {
       const steps = p.steps.map((step, j) => ({ step, status: j < i ? 'completed' as const : j === i ? 'in_progress' as const : 'pending' as const }));
       fact('game:module_report', { moduleId: id, steps });
@@ -128,8 +128,8 @@ export function tutorialBackend(seed: number, base: string): TutorialBackend {
       changes: [{ id: head.slice(0, 7), message: p.name }],
     });
     fact('game:module_completed', { moduleId: id });
-    fact('game:notice', { message: t('«{name}» construido: {summary}', { name: p.name, summary: p.summary }) });
-    fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile: CAMP, activity: t('En el campamento') });
+    fact('game:notice', { message: t('«{name}» built: {summary}', { name: p.name, summary: p.summary }) });
+    fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile: CAMP, activity: t('At the camp') });
     last = p;
     busy = false;
   };
@@ -141,7 +141,7 @@ export function tutorialBackend(seed: number, base: string): TutorialBackend {
     },
     resume: (input) => work.resume(input),
     async order(text) {
-      if (busy) return t('El dron está trabajando: espera a que termine.');
+      if (busy) return t('The drone is working: wait until it\'s done.');
       const all = presets();
       // Anything typed is built too, as a small shop with its words as the name.
       const p = all.find((x) => x.text === text.trim()) ?? {
@@ -156,12 +156,12 @@ export function tutorialBackend(seed: number, base: string): TutorialBackend {
     port: {
       frame: true,
       async open() {
-        if (!last) return t('Construye algo antes: el puerto enseña lo que hay en el proyecto.');
+        if (!last) return t('Build something first: the port shows what\'s in the project.');
         void ports.run(async ({ fact, wait }) => {
           fact('game:port', { state: 'building', sha: head, kind: 'static' });
           await wait(3000);
           fact('game:port', { state: 'ready', sha: head, kind: 'static' });
-          fact('game:notice', { message: t('El barco ha vuelto: la versión está publicada.') });
+          fact('game:notice', { message: t('The ship is back: the version is published.') });
         });
         return undefined;
       },
@@ -193,7 +193,7 @@ export function tutorialBackend(seed: number, base: string): TutorialBackend {
       void work.run(async ({ fact }) => {
         fact('game:world_founded', { name: t('Tutorial'), at: Date.now() });
         fact('game:clock', { day: 1 });
-        fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile: CAMP, activity: t('En el campamento') });
+        fact('game:agent_moved', { agentId: DRONE, role: 'builder', tile: CAMP, activity: t('At the camp') });
       });
     },
   };

@@ -35,8 +35,8 @@ export function createRulesCard(rules: NonNullable<Backend['rules']>, toast: (ms
     for (const b of boxes('rulesStyles')) b.checked = i.rules.styles.includes(b.value);
     text.value = i.text;
     $('rulesMine').textContent = i.form
-      ? t('Lo que escribas en «Texto» fuera de estas opciones se respeta.')
-      : t('Este proyecto ya tenía sus normas: al guardar aquí, estas opciones se añaden al final, sin tocar lo demás.');
+      ? t('Whatever you write in «Text» outside these options is kept.')
+      : t('This project already had its rules: saving here adds these options at the end, without touching the rest.');
     // A file written by hand opens as it is.
     show(i.form ? 'simple' : 'text');
   }

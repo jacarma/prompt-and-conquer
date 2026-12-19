@@ -53,7 +53,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   };
 
   function showProvider(p: ProviderInfo | undefined, keepModel?: string) {
-    $('setProviderState').textContent = p && !p.connected ? t('{name} no tiene sesión: en el ordenador, ./start.sh --provider.', { name: p.name }) : '';
+    $('setProviderState').textContent = p && !p.connected ? t('{name} is not signed in: on the computer, ./start.sh --provider.', { name: p.name }) : '';
     model.replaceChildren(...(p?.models ?? []).map((m) => option(m.id, m.name)));
     const pick = [keepModel, p?.suggested].find((m) => m && p?.models.some((x) => x.id === m));
     if (pick) model.value = pick;
@@ -63,7 +63,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
 
   function render(i: SettingsInfo) {
     info = i;
-    lang.value = i.lang ?? 'es';
+    lang.value = i.lang ?? 'en';
     drones.value = String(i.drones ?? 2);
     const none = !i.providers.some((p) => p.connected);
     $('setFirst').hidden = !none;
@@ -73,10 +73,10 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     if (current) provider.value = current.id;
     showProvider(current, i.model);
     $('setAccess').textContent = viaTailscale()
-      ? t('Juegas por Tailscale: cifrado, y solo entre los dispositivos de tu cuenta.')
+      ? t('You\'re playing through Tailscale: encrypted, and only between your account\'s devices.')
       : onThisMachine()
-      ? t('Juegas en el ordenador: nada sale de él. Para el móvil: en tu Wi-Fi, ./start.sh --phone; fuera de casa, con Tailscale (abajo).')
-      : t('Juegas por tu Wi-Fi, sin cifrar: en una Wi-Fi compartida, otros podrían ver lo que haces y el token del juego (no tus claves, que van cifradas). Úsalo solo en tu casa.');
+      ? t('You\'re playing on the computer: nothing leaves it. For the phone: on your Wi-Fi, ./start.sh --phone; away from home, with Tailscale (below).')
+      : t('You\'re playing over your Wi-Fi, unencrypted: on a shared Wi-Fi, others could see what you do and the game\'s token (not your keys, which are encrypted). Use it only at home.');
   }
 
   /**
@@ -96,36 +96,36 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     };
     if ('error' in s) return void (text.textContent = s.error);
     if (s.state === 'off') {
-      text.textContent = t('Para jugar fuera de casa, con HTTPS: en el ordenador, ./start.sh --tailscale.');
+      text.textContent = t('To play away from home, with HTTPS: on the computer, ./start.sh --tailscale.');
       return;
     }
     if (s.state === 'starting' || (s.state === 'signin' && !s.signinUrl)) {
-      text.textContent = t('Tailscale está arrancando…');
+      text.textContent = t('Tailscale is starting…');
       return;
     }
     if (s.state === 'signin') {
-      text.textContent = t('Inicia sesión con la misma cuenta que tienes en el móvil. Este ordenador aparecerá en tu red de Tailscale como «pac».');
-      button(s.signinUrl!, t('Conectar con Tailscale'));
+      text.textContent = t('Sign in with the same account you use on your phone. This computer will show up in your Tailscale network as «pac».');
+      button(s.signinUrl!, t('Connect with Tailscale'));
       return;
     }
     if (!s.https) {
-      text.textContent = t('Conectado como {host}. Falta activar HTTPS: en el panel de Tailscale, DNS → HTTPS Certificates → Enable.', { host: s.host });
-      button(s.dnsAdmin, t('Abrir el panel de Tailscale'));
+      text.textContent = t('Connected as {host}. HTTPS still has to be turned on: in the Tailscale admin panel, DNS → HTTPS Certificates → Enable.', { host: s.host });
+      button(s.dnsAdmin, t('Open the Tailscale admin panel'));
       return;
     }
     const token = pairing.token(), key = pairing.sealKey();
     const pair = token ? `https://${s.host}/#pair=${token}${key ? `&k=${key}` : ''}` : undefined;
     if (viaTailscale()) {
-      text.textContent = t('Juegas por Tailscale, en https://{host}/.', { host: s.host });
+      text.textContent = t('You\'re playing through Tailscale, at https://{host}/.', { host: s.host });
     } else if (!pair) {
-      text.textContent = t('Listo en https://{host}/. Empareja el móvil con ./start.sh --tailscale en el ordenador.', { host: s.host });
+      text.textContent = t('Ready at https://{host}/. Pair your phone with ./start.sh --tailscale on the computer.', { host: s.host });
     } else if (onThisMachine()) {
-      text.textContent = t('Listo en https://{host}/. En el móvil, con Tailscale encendido, escanea el QR: quien lo vea puede jugar, enséñaselo solo a tu móvil.', { host: s.host });
+      text.textContent = t('Ready at https://{host}/. On your phone, with Tailscale on, scan the QR: whoever sees it can play, show it only to your phone.', { host: s.host });
       drawQr(qr, pair);
       qr.hidden = false;
     } else {
-      text.textContent = t('Listo en https://{host}/. Ábrelo desde aquí, con Tailscale encendido en este dispositivo: entra ya emparejado.', { host: s.host });
-      button(pair, t('Abrir por Tailscale'));
+      text.textContent = t('Ready at https://{host}/. Open it from here, with Tailscale on in this device: it opens already paired.', { host: s.host });
+      button(pair, t('Open through Tailscale'));
     }
   }
 
@@ -140,29 +140,29 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     $('setPush').hidden = false;
     go.hidden = test.hidden = true;
     if (!isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      text.textContent = t('Las notificaciones necesitan HTTPS: entra por Tailscale.');
+      text.textContent = t('Notifications need HTTPS: come in through Tailscale.');
       return;
     }
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) {
-      text.textContent = t('Recarga la página para poder activarlas.');
+      text.textContent = t('Reload the page to be able to turn them on.');
       return;
     }
     if (Notification.permission === 'denied') {
-      text.textContent = t('Este navegador las tiene bloqueadas para el juego: permítelas en los ajustes del sitio.');
+      text.textContent = t('This browser blocks them for the game: allow them in the site\'s settings.');
       return;
     }
     const sub = await reg.pushManager.getSubscription();
     if (sub) {
       // The bridge may have forgotten it (a new install): told again, harmlessly.
       const error = await push.subscribe(sub.toJSON());
-      text.textContent = error ?? t('Activadas en este dispositivo: te avisará cuando un agente te pregunte algo, aunque el móvil esté bloqueado.');
-      go.textContent = t('Desactivar');
+      text.textContent = error ?? t('On for this device: it will tell you when an agent asks you something, even with the phone locked.');
+      go.textContent = t('Turn off');
       go.className = 'ghost';
       test.hidden = !!error;
     } else {
-      text.textContent = t('Para enterarte de las preguntas de los agentes con el juego cerrado.');
-      go.textContent = t('Activar notificaciones');
+      text.textContent = t('To hear about the agents\' questions with the game closed.');
+      go.textContent = t('Turn on notifications');
       go.className = 'go';
     }
     go.hidden = false;
@@ -179,9 +179,9 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
       if (current) {
         await push.unsubscribe(current.endpoint);
         await current.unsubscribe();
-        return toast(t('Notificaciones desactivadas.'));
+        return toast(t('Notifications off.'));
       }
-      if ((await Notification.requestPermission()) !== 'granted') return toast(t('Sin permiso, no hay notificaciones.'));
+      if ((await Notification.requestPermission()) !== 'granted') return toast(t('Without permission, no notifications.'));
       const key = await push.publicKey();
       if (typeof key !== 'string') return toast(key.error);
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64url(key) });
@@ -190,9 +190,9 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
         await sub.unsubscribe();
         return toast(error);
       }
-      toast(t('Notificaciones activadas.'));
+      toast(t('Notifications on.'));
     } catch (e) {
-      toast(t('No se pudieron activar: {why}', { why: e instanceof Error ? e.message : String(e) }));
+      toast(t('Couldn\'t turn them on: {why}', { why: e instanceof Error ? e.message : String(e) }));
     } finally {
       go.disabled = false;
       void showPush();
@@ -203,7 +203,7 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
     const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
     if (!push || !sub) return;
     const error = await push.test(sub.endpoint);
-    toast(error ?? t('Enviada: llegará en unos segundos.'));
+    toast(error ?? t('Sent: it\'ll arrive in a few seconds.'));
   });
 
   async function pollTailscale() {
@@ -219,15 +219,15 @@ export function createSettingsCard(settings: NonNullable<Backend['settings']>, t
   go.addEventListener('click', async () => {
     go.disabled = true;
     const error = await settings.save({
-      lang: lang.value === 'en' ? 'en' : 'es',
+      lang: lang.value === 'es' ? 'es' : 'en',
       drones: Number(drones.value),
       ...(model.value && !model.hidden ? { model: model.value } : {}),
     });
     go.disabled = false;
     if (error) return toast(error);
     card.classList.remove('on');
-    const langChanged = info && (info.lang ?? 'es') !== lang.value;
-    toast(t('Guardado.'));
+    const langChanged = info && (info.lang ?? 'en') !== lang.value;
+    toast(t('Saved.'));
     // The interface's language comes with the page.
     if (langChanged) setTimeout(() => location.reload(), 800);
   });

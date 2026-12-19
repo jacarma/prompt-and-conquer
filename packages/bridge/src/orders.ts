@@ -19,7 +19,7 @@ import { bridgeLang, tr } from './lang.ts';
  *               starts the building, with no confirmation: if it had nothing
  *               left to ask, there is nothing to confirm.
  *   building    the unit works on the site. It is
- *               finished only when the agent ends with «CONSTRUIDO: …» and
+ *               finished only when the agent ends with «BUILT: …» and
  *               there is a new commit on main. There is no percentage: the
  *               agent's work can't be measured honestly before it's done.
  *   done / discarded
@@ -53,7 +53,7 @@ export interface Order {
   /** Last commit on main when building started, and when it was finished. */
   baseSha?: string;
   headSha?: string;
-  /** The agent's «CONSTRUIDO:» line. */
+  /** The agent's «BUILT:» line. */
   summary?: string;
   changes?: Change[];
   /** How the building looks (the architect's pick, plus size from the lines changed). */
@@ -164,7 +164,7 @@ export interface PlanPart { target: 'new' | string; name: string; text: string }
 export function readPlan(text: string): { name: string; plan: string; parts: PlanPart[] } | undefined {
   const m = /^[\s*_#>-]*PLAN[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
   if (!m) return undefined;
-  const name = clip(m[1]!.replace(/[*_`]/g, '').trim() || tr('Sin nombre'), 40);
+  const name = clip(m[1]!.replace(/[*_`]/g, '').trim() || tr('Unnamed'), 40);
   let plan = text.slice(m.index + m[0].length).trim();
   const parts: PlanPart[] = [];
   const p = /^[\s*_#>-]*(?:PARTES|PARTS)[*_]*\s*:[*_]*\s*$/im.exec(plan);
@@ -178,10 +178,10 @@ export function readPlan(text: string): { name: string; plan: string; parts: Pla
   return { name, plan, parts };
 }
 
-/** «CONSTRUIDO: summary» (or «BUILT:», if the agent translated it along with the rest). */
+/** «BUILT: summary» (or «CONSTRUIDO:», what agents were told before English came first). */
 export function readBuilt(text: string): string | undefined {
   const m = /^[\s*_#>-]*(?:CONSTRUIDO|BUILT)[*_]*\s*:[*_]*\s*(.*)$/im.exec(text);
-  return m ? m[1]!.replace(/[*_`]/g, '').trim() || tr('Hecho.') : undefined;
+  return m ? m[1]!.replace(/[*_`]/g, '').trim() || tr('Done.') : undefined;
 }
 
 export class Orders {
@@ -204,7 +204,7 @@ export class Orders {
     this.later = opts.later ?? (() => {});
     this.units = opts.units ?? (() => []);
     this.authorOf = opts.authorOf ?? (() => undefined);
-    this.player = opts.player ?? 'el jugador';
+    this.player = opts.player ?? 'the player';
     this.architect = opts.architect ?? keywordArchitect;
     this.file = opts.file;
     this.repo = opts.repo;
@@ -243,7 +243,7 @@ export class Orders {
     return {
       queued: true,
       events: [
-        gameEvent('game:notice', { message: tr('En cola: «{text}»', { text: clip(text, 80) }) }),
+        gameEvent('game:notice', { message: tr('Queued: «{text}»', { text: clip(text, 80) }) }),
         ...(last ? [] : [gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! })]),
         gameEvent('game:queue', { waiting: this.queue().length }),
       ],
@@ -296,8 +296,8 @@ export class Orders {
     const last = o.improves ? this.orders.filter((x) => mod(x) === mod(o) && x.phase === 'done').at(-1) : undefined;
     return {
       events: [
-        ...(fromQueue ? [gameEvent('game:notice', { message: o.improves ? tr('Sale de la cola la mejora de «{name}»', { name: o.name }) : tr('Sale de la cola: «{text}»', { text: clip(o.text, 80) }) })] : []),
-        ...this.t.goTo(unit, o.tile, o.improves ? tr('Pensando la mejora') : tr('Pensando el encargo')),
+        ...(fromQueue ? [gameEvent('game:notice', { message: o.improves ? tr('The improvement of «{name}» leaves the queue', { name: o.name }) : tr('Leaves the queue: «{text}»', { text: clip(o.text, 80) }) })] : []),
+        ...this.t.goTo(unit, o.tile, o.improves ? tr('Thinking about the improvement') : tr('Thinking about the order')),
       ],
       calls: [this.say(o, o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url, this.buildings()) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), true)],
     };
@@ -314,10 +314,10 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: o.improves ? tr('Empieza la mejora de «{name}»', { name: o.name }) : tr('Empieza la obra: «{name}»', { name: o.name }) }),
+        gameEvent('game:notice', { message: o.improves ? tr('The improvement of «{name}» begins', { name: o.name }) : tr('Construction begins: «{name}»', { name: o.name }) }),
         ...(o.improves ? [] : [gameEvent('game:module_progress', { moduleId: o.id, progress: 0 })]),
         gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan ?? o.text, ...(o.improves ? { steps: [] } : {}) }),
-        ...this.t.goTo(unit, o.tile, tr('Construyendo {name}', { name: o.name })),
+        ...this.t.goTo(unit, o.tile, tr('Building {name}', { name: o.name })),
       ],
       calls: [this.say(o, partMessage(o, this.repo?.url), true)],
     };
@@ -333,9 +333,9 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: tr('Encargo: «{text}»', { text: clip(text, 80) }) }),
+        gameEvent('game:notice', { message: tr('Order: «{text}»', { text: clip(text, 80) }) }),
         gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile! }),
-        ...this.t.goTo(sessionKey, o.tile, tr('Pensando el encargo')),
+        ...this.t.goTo(sessionKey, o.tile, tr('Thinking about the order')),
       ],
       calls: [this.say(o, talkMessage(this.player, text, this.repo?.url, this.buildings()), true)],
     };
@@ -354,8 +354,8 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: tr('Mejora de «{name}»: «{text}»', { name: o.name, text: clip(text, 80) }) }),
-        ...this.t.goTo(sessionKey, o.tile, tr('Pensando la mejora')),
+        gameEvent('game:notice', { message: tr('Improvement of «{name}»: «{text}»', { name: o.name, text: clip(text, 80) }) }),
+        ...this.t.goTo(sessionKey, o.tile, tr('Thinking about the improvement')),
       ],
       calls: [this.say(o, improveMessage(this.player, o.name, last, text, this.repo?.url, this.buildings()), true)],
     };
@@ -366,7 +366,7 @@ export class Orders {
     const o = this.active(e.unit);
     // One decision at a time: a second turn end (or a duplicate event) waits for the answer.
     if (!o || o.decision) return none();
-    const text = e.state === 'final' ? (e.text ?? '') : tr('Se ha parado: {why}', { why: e.error ?? (e.state === 'aborted' ? tr('cancelado') : 'error') });
+    const text = e.state === 'final' ? (e.text ?? '') : tr('It stopped: {why}', { why: e.error ?? (e.state === 'aborted' ? tr('cancelled') : 'error') });
     if (o.phase === 'talking') {
       const read = e.state === 'final' ? readPlan(text) : undefined;
       const plan = read && { ...read, parts: this.resolveParts(o, read.parts) };
@@ -380,19 +380,19 @@ export class Orders {
         o.plan = plan.plan;
         return this.build(o);
       }
-      return this.decide(o, clip(text || tr('El agente ha terminado sin proponer un plan.'), 300), undefined, [
-        { id: 'reply', label: tr('Contestar'), input: tr('Tu respuesta') },
-        { id: 'plan', label: tr('Que proponga un plan') },
-        { id: 'discard', label: tr('Descartar') },
+      return this.decide(o, clip(text || tr('The agent finished without proposing a plan.'), 300), undefined, [
+        { id: 'reply', label: tr('Reply'), input: tr('Your answer') },
+        { id: 'plan', label: tr('Ask it for a plan') },
+        { id: 'discard', label: tr('Discard') },
       ], 'reply');
     }
     // building
     const built = e.state === 'final' ? readBuilt(text) : undefined;
     if (built !== undefined) return this.finish(o, built);
-    return this.decide(o, clip(text || tr('El agente ha terminado su turno sin decir que esté construido.'), 300), undefined, [
-      { id: 'reply', label: tr('Contestar'), input: tr('Tu respuesta') },
-      { id: 'continue', label: tr('Que siga') },
-      { id: 'discard', label: o.improves ? tr('Abandonar la mejora') : tr('Abandonar la obra') },
+    return this.decide(o, clip(text || tr('The agent ended its turn without saying it is built.'), 300), undefined, [
+      { id: 'reply', label: tr('Reply'), input: tr('Your answer') },
+      { id: 'continue', label: tr('Let it go on') },
+      { id: 'discard', label: o.improves ? tr('Abandon the improvement') : tr('Abandon the building') },
     ], 'continue');
   }
 
@@ -416,7 +416,7 @@ export class Orders {
         gameEvent('game:module_report', { moduleId: mod(o), steps }),
         // A finished building being improved keeps its finished look.
         ...(o.improves ? [] : [gameEvent('game:module_progress', { moduleId: o.id, progress: o.progress })]),
-        ...this.t.setTask(sessionKey, tr('Paso {n}/{total} · {step}', { n: n + 1, total: steps.length, step: clip(steps[n]!.step, 60) })),
+        ...this.t.setTask(sessionKey, tr('Step {n}/{total} · {step}', { n: n + 1, total: steps.length, step: clip(steps[n]!.step, 60) })),
       ],
       calls: [],
     };
@@ -429,10 +429,10 @@ export class Orders {
   undelivered(unit: string, error?: string): Step {
     const o = this.active(unit);
     if (!o || o.decision) return none();
-    const question = error ? tr('El mensaje no llegó al agente ({error}).', { error: clip(error, 120) }) : tr('El agente no está trabajando en «{name}». ¿Le escribo otra vez?', { name: o.name });
+    const question = error ? tr('The message didn\'t reach the agent ({error}).', { error: clip(error, 120) }) : tr('The agent isn\'t working on «{name}». Shall I write to it again?', { name: o.name });
     return this.decide(o, question, undefined, [
-      { id: 'retry', label: tr('Reintentar') },
-      { id: 'discard', label: tr('Descartar') },
+      { id: 'retry', label: tr('Retry') },
+      { id: 'discard', label: tr('Discard') },
     ], 'retry');
   }
 
@@ -446,9 +446,9 @@ export class Orders {
     if (!o || o.decision || o.portFailure === sha) return none();
     o.portFailure = sha;
     o.portLog = [error, ...log.slice(-12)].join('\n');
-    return this.decide(o, tr('«{name}» no arranca en el puerto: {error}', { name: o.name, error: clip(error, 160) }), undefined, [
-      { id: 'fix', label: tr('Que lo arregle') },
-      { id: 'ignore', label: tr('Dejarlo así') },
+    return this.decide(o, tr('«{name}» doesn\'t start in the port: {error}', { name: o.name, error: clip(error, 160) }), undefined, [
+      { id: 'fix', label: tr('Have it fixed') },
+      { id: 'ignore', label: tr('Leave it') },
     ], 'fix');
   }
 
@@ -461,9 +461,9 @@ export class Orders {
       this.save();
       if (a.choice !== 'fix') return none();
       const r = this.units().length
-        ? this.order(`Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o))
-        : this.create(o.sessionKey, `Arregla «${o.name}»: la última versión no arranca en el puerto (la vista previa del proyecto). Lo que dice:\n${o.portLog ?? ''}`, mod(o));
-      if ('busy' in r) return { events: [gameEvent('game:notice', { message: tr('El agente está con «{busy}»: pídele el arreglo de «{name}» después, con «Mejorar».', { busy: r.busy.name, name: o.name }) })], calls: [] };
+        ? this.order(fixText(o), mod(o))
+        : this.create(o.sessionKey, fixText(o), mod(o));
+      if ('busy' in r) return { events: [gameEvent('game:notice', { message: tr('The agent is on «{busy}»: ask it to fix «{name}» later, with «Improve».', { busy: r.busy.name, name: o.name }) })], calls: [] };
       if ('unknown' in r) return none();
       return r;
     }
@@ -477,14 +477,14 @@ export class Orders {
           ?? (o.phase === 'building' ? { text: buildMessage(o.name, this.repo?.url) }
             : { text: o.improves && last ? improveMessage(this.player, o.name, last, o.text, this.repo?.url, this.buildings()) : talkMessage(this.player, o.text, this.repo?.url, this.buildings()), fresh: true });
         this.save();
-        return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')), calls: [this.say(o, m.text, m.fresh)] };
+        return { events: this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Building {name}', { name: o.name }) : tr('Thinking about the order')), calls: [this.say(o, m.text, m.fresh)] };
       }
       case 'reply':
-        return this.send(o, a.text ?? 'Sigue.', o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo'));
+        return this.send(o, a.text ?? 'Go on.', o.phase === 'building' ? tr('Building {name}', { name: o.name }) : tr('Thinking about the order'));
       case 'plan':
-        return this.send(o, 'Con lo que sabes, propón ya el plan: termina tu turno con PLAN: y el nombre, y debajo lo que incluye.', tr('Pensando el plan'));
+        return this.send(o, 'With what you know, propose the plan now: end your turn with PLAN: and the name, and under it what it includes.', tr('Thinking about the plan'));
       case 'continue':
-        return this.send(o, 'Sigue con la construcción. Cuando esté subido a main, termina con CONSTRUIDO:.', tr('Construyendo {name}', { name: o.name }));
+        return this.send(o, 'Go on with the build. When it is pushed to main, end with BUILT:.', tr('Building {name}', { name: o.name }));
       default:
         o.phase = 'discarded';
         this.save();
@@ -494,9 +494,9 @@ export class Orders {
           events: [
             // A discarded improvement leaves the building as it was.
             ...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]),
-            gameEvent('game:notice', { message: o.improves ? tr('Mejora descartada: «{name}»', { name: o.name }) : tr('Encargo descartado: «{name}»', { name: o.name }) }),
+            gameEvent('game:notice', { message: o.improves ? tr('Improvement discarded: «{name}»', { name: o.name }) : tr('Order discarded: «{name}»', { name: o.name }) }),
             ...this.t.setTask(o.sessionKey, undefined),
-            ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')),
+            ...this.t.goTo(o.sessionKey, undefined, tr('At the camp')),
           ],
         };
     }
@@ -513,14 +513,14 @@ export class Orders {
     this.save();
     return {
       events: [
-        gameEvent('game:notice', { message: o.improves ? tr('Empieza la mejora de «{name}»', { name: o.name }) : tr('Empieza la obra: «{name}»', { name: o.name }) }),
+        gameEvent('game:notice', { message: o.improves ? tr('The improvement of «{name}» begins', { name: o.name }) : tr('Construction begins: «{name}»', { name: o.name }) }),
         ...(o.improves ? [] : [
           gameEvent('game:module_planned', { moduleId: o.id, name: o.name, kind: o.kind!, tile: o.tile }),
           gameEvent('game:module_progress', { moduleId: o.id, progress: 0 }),
         ]),
         // A new plan replaces the old one in the card; the summary waits for the end.
         ...(o.plan ? [gameEvent('game:module_report', { moduleId: mod(o), plan: o.plan, ...(o.improves ? { steps: [] } : {}) })] : []),
-        ...this.t.goTo(o.sessionKey, o.tile, tr('Construyendo {name}', { name: o.name })),
+        ...this.t.goTo(o.sessionKey, o.tile, tr('Building {name}', { name: o.name })),
       ],
       calls: [this.say(o, o.partOf ? `${buildMessage(o.name, this.repo?.url)}\n\n${partContext(o)}` : buildMessage(o.name, this.repo?.url))],
     };
@@ -572,7 +572,7 @@ export class Orders {
       if (!last) events.push(gameEvent('game:module_planned', { moduleId: child.id, name: child.name, kind: child.kind!, tile: child.tile! }));
     });
     const fresh = parts.filter((p) => p.target === 'new').length;
-    events.unshift(gameEvent('game:notice', { message: tr('«{name}»: {n} obras ({fresh} nuevas, {old} mejoras), cada una con su dron.', { name: plan.name, n: parts.length, fresh, old: parts.length - fresh }) }));
+    events.unshift(gameEvent('game:notice', { message: tr('«{name}»: {n} jobs ({fresh} new, {old} improvements), each with its drone.', { name: plan.name, n: parts.length, fresh, old: parts.length - fresh }) }));
     if (mineIndex >= 0) {
       const p = parts[mineIndex]!;
       if (!o.improves) o.name = p.name;
@@ -583,7 +583,7 @@ export class Orders {
       // Nothing here for its own site: it goes, and its drone takes a part.
       o.phase = 'discarded';
       this.save();
-      events.push(...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]), ...this.t.setTask(o.sessionKey, undefined), ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')));
+      events.push(...(o.improves ? [] : [gameEvent('game:module_removed', { moduleId: o.id })]), ...this.t.setTask(o.sessionKey, undefined), ...this.t.goTo(o.sessionKey, undefined, tr('At the camp')));
     }
     this.save();
     return { events: [...events, ...mine.events, gameEvent('game:queue', { waiting: this.queue().length })], calls: mine.calls };
@@ -602,8 +602,8 @@ export class Orders {
       const mine = author && this.repo.changes ? (await this.repo.changes(o.baseSha, author)).length > 0 : true;
       if (!head || head === o.baseSha || !mine) {
         return {
-          events: [gameEvent('game:notice', { message: tr('Dice que «{name}» está construido, pero no hay nada nuevo en el repo: le pido que lo suba.', { name: o.name }) })],
-          calls: [this.say(o, `Dices que está construido, pero en main de ${this.repo.url} no hay commits nuevos desde que empezaste. Haz push a main y termina otra vez con CONSTRUIDO:.`)],
+          events: [gameEvent('game:notice', { message: tr('It says «{name}» is built, but there\'s nothing new in the repo: I\'m asking it to push it.', { name: o.name }) })],
+          calls: [this.say(o, `You say it is built, but main in ${this.repo.url} has no new commits since you started. Push to main and end again with BUILT:.`)],
         };
       }
     }
@@ -618,9 +618,9 @@ export class Orders {
         gameEvent('game:module_completed', { moduleId: mod(o) }),
         ...(await this.report(o)),
         ...this.resize(o),
-        gameEvent('game:notice', { message: (o.improves ? tr('«{name}» mejorado: {summary}', { name: o.name, summary: clip(summary, 200) }) : tr('«{name}» construido: {summary}', { name: o.name, summary: clip(summary, 200) })) }),
+        gameEvent('game:notice', { message: (o.improves ? tr('«{name}» improved: {summary}', { name: o.name, summary: clip(summary, 200) }) : tr('«{name}» built: {summary}', { name: o.name, summary: clip(summary, 200) })) }),
         ...this.t.setTask(o.sessionKey, undefined),
-        ...this.t.goTo(o.sessionKey, undefined, tr('En el campamento')),
+        ...this.t.goTo(o.sessionKey, undefined, tr('At the camp')),
       ],
       calls: [],
     };
@@ -741,7 +741,7 @@ export class Orders {
       // Queued ones have no drone yet: they wait on the ship.
       if (o.phase === 'discarded' || o.phase === 'queued') continue;
       // A finished building may have a question of its own (it doesn't run in the port).
-      if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Construyendo {name}', { name: o.name }) : tr('Pensando el encargo')));
+      if (o.phase !== 'done' && o.tile) out.push(...this.t.goTo(o.sessionKey, o.tile, o.phase === 'building' ? tr('Building {name}', { name: o.name }) : tr('Thinking about the order')));
       if (o.decision) out.push(...this.t.ask(o.sessionKey, o.decision));
     }
     out.push(gameEvent('game:queue', { waiting: this.queue().length }));
@@ -755,8 +755,10 @@ export class Orders {
 
   /** A message to the order's agent; `fresh` starts a new conversation (each order has its own). */
   private say(o: Order, spoken: string, fresh = false): HarnessCall {
-    // The agent asks in Spanish unless told otherwise; the player may read English.
-    const text = bridgeLang() === 'en' ? `${spoken}\n\n(The player reads English: write your questions, the plan, the steps and the summary in English. The PLAN: and CONSTRUIDO: markers stay exactly as they are.)` : spoken;
+    // Every message says the player's language: the agent writes what the player reads in it, the markers as they are.
+    // A retry resends the last message, line included: never twice.
+    const line = languageLine();
+    const text = spoken.endsWith(line) ? spoken : `${spoken}\n\n${line}`;
     o.lastMessage = { text, ...(fresh ? { fresh: true } : {}) };
     return { type: 'send', unit: o.sessionKey, text, ...(fresh ? { fresh: true } : {}) };
   }
@@ -786,57 +788,66 @@ const none = (): Step => ({ events: [], calls: [] });
 /** The building an order works on. */
 const mod = (o: Order): string => o.moduleId ?? o.id;
 
+/** The player's language, for the agent: what the player reads goes in it; the markers stay in English. */
+function languageLine(): string {
+  const language = bridgeLang() === 'es' ? 'Spanish' : 'English';
+  return `(The player reads ${language}: write your questions and their options, the plan, the steps and the summary in ${language}. The PLAN:, PARTS: and BUILT: markers stay in English, exactly as written.)`;
+}
+
+/** The order to fix a building whose last version doesn't start in the port. */
+const fixText = (o: Order) => `Fix «${o.name}»: its latest version doesn't start in the port (the project's preview). What it says:\n${o.portLog ?? ''}`;
+
 function improveMessage(player: string, name: string, last: Order, text: string, repo: string | undefined, buildings: { id: string; name: string }[] = []): string {
   return [
-    `[Prompt & Conquer] Mejora de «${name}» [${mod(last)}], que ya está construido${repo ? ` en ${repo} (rama main)` : ''}.`,
-    last.plan ? `Lo que se acordó entonces:\n${last.plan}` : '',
-    last.summary ? `Lo que se dijo al terminar: ${last.summary}` : '',
+    `[Prompt & Conquer] Improvement to «${name}» [${mod(last)}], which is already built${repo ? ` in ${repo} (branch main)` : ''}.`,
+    last.plan ? `What was agreed then:\n${last.plan}` : '',
+    last.summary ? `What was said when it was finished: ${last.summary}` : '',
     '',
-    `${cap(player)} quiere: «${text}»`,
+    `${cap(player)} wants: «${text}»`,
     '',
-    'Mira cómo está ahora, y pregunta lo que necesites con tu herramienta de preguntas (en rondas de 1 a 3 preguntas, opciones cortas en español, la recomendada primero). No cambies nada todavía.',
-    'Cuando no te quede nada por preguntar, termina tu turno con una línea «PLAN:» con un nombre corto para la mejora y, debajo, de 3 a 5 líneas con lo que vas a cambiar. Te diré adelante enseguida.',
+    'Look at how it is now, and ask what you need with your question tool (in rounds of 1 to 3 questions, short options, the recommended one first). Don\'t change anything yet.',
+    'When you have nothing left to ask, end your turn with a «PLAN:» line with a short name for the improvement and, under it, 3 to 5 lines with what you will change. I\'ll give you the go-ahead right away.',
     PARTS_HELP.replace('3. ', ''),
-    `   Lo que cambia en «${name}» va en una línea [${mod(last)}].`,
-    ...(buildings.length ? [`Edificios que ya existen: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.`] : []),
+    `   What changes in «${name}» goes on a [${mod(last)}] line.`,
+    ...(buildings.length ? [`Buildings that already exist: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.`] : []),
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
 function talkMessage(player: string, text: string, repo: string | undefined, buildings: { id: string; name: string }[] = []): string {
   return [
-    `[Prompt & Conquer] Encargo nuevo de ${player}: «${text}»`,
+    `[Prompt & Conquer] New order from ${player}: «${text}»`,
     '',
-    repo ? `Repo del proyecto: ${repo} (rama main).` : '',
-    'Antes de escribir código, acordad qué se construye:',
-    '1. Pregunta lo que necesites con tu herramienta de preguntas, en rondas de 1 a 3 preguntas, con 2 a 4 opciones cortas en español y la recomendada primero. Puedes mirar el repo, pero no lo cambies todavía.',
-    '2. Cuando no te quede nada por preguntar, termina tu turno con una línea que empiece por «PLAN:» seguida de un nombre corto (2 a 4 palabras) y, debajo, de 3 a 5 líneas con lo que incluye. Te diré adelante enseguida.',
+    repo ? `The project's repo: ${repo} (branch main).` : '',
+    'Before writing code, agree on what gets built:',
+    '1. Ask what you need with your question tool, in rounds of 1 to 3 questions, with 2 to 4 short options and the recommended one first. You can look at the repo, but don\'t change it yet.',
+    '2. When you have nothing left to ask, end your turn with a line starting with «PLAN:» followed by a short name (2 to 4 words) and, under it, 3 to 5 lines with what it includes. I\'ll give you the go-ahead right away.',
     PARTS_HELP,
-    buildings.length ? `Edificios que ya existen: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.` : '',
+    buildings.length ? `Buildings that already exist: ${buildings.map((b) => `«${b.name}» [${b.id}]`).join(', ')}.` : '',
   ].filter((l, i) => l !== '' || i === 1).join('\n');
 }
 
 /** How to split a plan into parts, each on its own building and with its own agent, at the same time. */
 const PARTS_HELP = [
-  '3. Debajo del plan, siempre, una sección «PARTES:» con las obras en que se divide, una línea por obra:',
-  '   - [nuevo] Nombre corto: lo que incluye (un edificio nuevo)',
-  '   - [obra-…] Nombre del edificio: lo que cambia en él (uno que ya existe, con su id de la lista de abajo)',
-  '   Cómo dividir: una parte por cada componente o módulo que pida el encargo (por ejemplo «un lienzo» y «una barra de herramientas» son dos), y una parte por cada edificio que ya existe y haya que tocar. Mejor varias obras pequeñas que una grande. Solo si de verdad es una sola cosa, una sola línea.',
-  '   Cada parte la construirá un agente distinto, a la vez, en su propio clon: que cada una toque sus propios ficheros, y que digan cómo se conectan entre ellas (eventos, funciones, nombres de fichero).',
+  '3. Under the plan, always, a «PARTS:» section with the works it splits into, one line per work:',
+  '   - [new] Short name: what it includes (a new building)',
+  '   - [obra-…] Building name: what changes in it (one that already exists, with its id from the list below)',
+  '   How to split: one part per component or module the order asks for (for example «a canvas» and «a toolbar» are two), and one part per existing building that has to be touched. Several small works are better than a big one. Only if it really is a single thing, a single line.',
+  '   Each part will be built by a different agent, at the same time, in its own clone: each should touch its own files, and say how they connect to each other (events, functions, file names).',
 ].join('\n');
 
 /** What a part's drone needs to know: its part, and what the other drones are doing meanwhile. */
 function partContext(o: Order): string {
   return [
-    `Es una parte de «${o.partOf!.name}».`,
-    o.partOf!.others.length ? `A la vez, otros agentes hacen: ${o.partOf!.others.map((n) => `«${n}»`).join(', ')}. No toques lo suyo; si necesitas algo de ellos, haz \`git pull --rebase origin main\` más tarde.` : '',
+    `It is a part of «${o.partOf!.name}».`,
+    o.partOf!.others.length ? `Meanwhile, other agents are doing: ${o.partOf!.others.map((n) => `«${n}»`).join(', ')}. Don't touch theirs; if you need something of theirs, do \`git pull --rebase origin main\` later.` : '',
   ].filter(Boolean).join(' ');
 }
 
 /** A part agreed with the rest of its order: straight to building. */
 function partMessage(o: Order, repo: string | undefined): string {
   return [
-    `[Prompt & Conquer] ${o.improves ? `Mejora de «${o.name}»` : `Obra nueva: «${o.name}»`}, ya acordada con el jugador.`,
-    `Lo que hay que hacer: ${o.plan ?? o.text}`,
+    `[Prompt & Conquer] ${o.improves ? `Improvement to «${o.name}»` : `New work: «${o.name}»`}, already agreed with the player.`,
+    `What has to be done: ${o.plan ?? o.text}`,
     partContext(o),
     '',
     buildMessage(o.name, repo),
@@ -845,11 +856,11 @@ function partMessage(o: Order, repo: string | undefined): string {
 
 function buildMessage(name: string, repo: string | undefined): string {
   return [
-    `Adelante con «${name}».`,
-    repo ? `Constrúyelo en ${repo}: haz commits y push a main.` : 'Constrúyelo, con commits, y súbelo.',
-    'Lleva tu progreso en tu lista de tareas (todo): un paso por cada punto del plan, y márcalos in_progress y completed según avanzas. Es lo que se ve en el mapa para saber por dónde vas.',
-    'Si te atascas o hay que decidir algo, pregunta con tu herramienta de preguntas.',
-    'Cuando esté construido y subido, termina tu turno con una línea que empiece por «CONSTRUIDO:» y, en una frase, qué hay y cómo probarlo.',
+    `Go ahead with «${name}».`,
+    repo ? `Build it in ${repo}: commit and push to main.` : 'Build it, with commits, and push it.',
+    'Keep your progress in your task list (todo): one step per point of the plan, and mark them in_progress and completed as you go. It is what the map shows to tell how far along you are.',
+    'If you get stuck or something has to be decided, ask with your question tool.',
+    'When it is built and pushed, end your turn with a line starting with «BUILT:» and, in one sentence, what is there and how to try it.',
   ].join('\n');
 }
 

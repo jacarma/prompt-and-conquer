@@ -147,10 +147,10 @@ test('order: text as JSON; busy and offline are 409 and 503 with a message', asy
     assert.deepEqual(got, ['Una landing']);
     assert.equal((await post(JSON.stringify({ text: '   ' }))).status, 400);
     assert.equal((await post(JSON.stringify({ text: 'x' }), 'text/plain')).status, 415);
-    reply = { ok: false, status: 409, message: 'El agente ya está con «Landing».' };
+    reply = { ok: false, status: 409, message: 'The agent is already on «Landing».' };
     const busy = await post(JSON.stringify({ text: 'Otra' }));
     assert.equal(busy.status, 409);
-    assert.deepEqual(await busy.json(), { message: 'El agente ya está con «Landing».' });
+    assert.deepEqual(await busy.json(), { message: 'The agent is already on «Landing».' });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));

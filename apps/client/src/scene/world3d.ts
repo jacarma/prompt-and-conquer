@@ -913,7 +913,7 @@ export class World3D {
     toast.textContent = 'Enviando…';
     document.body.append(toast);
     fetch('/__terrain-report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report) })
-      .then((r) => { toast.textContent = r.ok ? 'Triángulo reportado ✓' : 'No se pudo reportar'; })
+      .then((r) => { toast.textContent = r.ok ? 'Triangle reported ✓' : 'Couldn\'t report it'; })
       .catch(() => { toast.textContent = 'No se pudo reportar'; })
       .finally(() => setTimeout(() => toast.remove(), 1800));
   }

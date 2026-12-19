@@ -97,7 +97,7 @@ The bridge creates a token the first time it starts (in `bridge-data/token`; or 
 docker compose exec bridge node --experimental-strip-types packages/bridge/scripts/pair.ts http://<mac-ip>:8080/
 ```
 
-Without an address it uses `PAC_PUBLIC_URL`. The link carries the token: whoever sees the QR code can use the game, so show it only to your phone. It's also in `docker compose logs bridge | grep emparejar`, with `localhost` (replace it with the address you reach the Mac by). The game keeps the token and removes it from the address bar; without it, the map asks to pair. To revoke every device: delete `token` from the volume and restart the bridge.
+Without an address it uses `PAC_PUBLIC_URL`. The link carries the token: whoever sees the QR code can use the game, so show it only to your phone. It's also in `docker compose logs bridge | grep pair`, with `localhost` (replace it with the address you reach the Mac by). The game keeps the token and removes it from the address bar; without it, the map asks to pair. To revoke every device: delete `token` from the volume and restart the bridge.
 
 If you come in by a **name** (`macbook.local`, the Tailscale one…), add it to `PAC_HOSTS`; with an IP there's no need.
 

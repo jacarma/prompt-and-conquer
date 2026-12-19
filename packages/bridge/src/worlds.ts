@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tr } from './lang.ts';
 import { join } from 'node:path';
 
 /**
@@ -42,7 +43,7 @@ export function openWorlds(dataDir: string, now = new Date()): WorldList {
     if (worlds.length) list = { current: worlds.some((w) => w.id === v.current) ? v.current! : worlds[0]!.id, worlds };
   }
   if (!list) {
-    const first: World = { id: 'mundo-1', name: 'Mundo 1', seed: FIRST_SEED, created: now.toISOString() };
+    const first: World = { id: 'mundo-1', name: tr('World {n}', { n: 1 }), seed: FIRST_SEED, created: now.toISOString() };
     list = { current: first.id, worlds: [first] };
     mkdirSync(worldDir(dataDir, first.id), { recursive: true });
     for (const f of WORLD_FILES) {
@@ -58,7 +59,7 @@ export function openWorlds(dataDir: string, now = new Date()): WorldList {
 export function addWorld(list: WorldList, name: string, now = new Date(), rnd = Math.random): World {
   const n = Math.max(0, ...list.worlds.map((w) => Number(w.id.slice('mundo-'.length)))) + 1;
   const clean = name.replace(/\s+/g, ' ').trim().slice(0, 40);
-  const w: World = { id: `mundo-${n}`, name: clean || `Mundo ${n}`, seed: 1 + Math.floor(rnd() * 1_000_000), created: now.toISOString() };
+  const w: World = { id: `mundo-${n}`, name: clean || tr('World {n}', { n }), seed: 1 + Math.floor(rnd() * 1_000_000), created: now.toISOString() };
   list.worlds.push(w);
   return w;
 }

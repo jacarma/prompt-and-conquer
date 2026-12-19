@@ -77,12 +77,12 @@ export function readPermission(v: unknown, unit: string): HarnessApproval | unde
   const patterns = Array.isArray(r['patterns']) ? r['patterns'].filter((p): p is string => typeof p === 'string') : [];
   const what = str(meta['command']) ?? str(meta['filepath']) ?? str(meta['filePath']) ?? str(meta['url']) ?? patterns.join(', ');
   const question =
-    permission === 'bash' ? tr('Quiere ejecutar: {what}', { what: clip(what, 200) })
-    : permission === 'edit' ? tr('Quiere cambiar {what}', { what: clip(what, 160) })
-    : permission === 'webfetch' ? tr('Quiere abrir {what}', { what: clip(what, 160) })
-    : permission === 'external_directory' ? tr('Quiere tocar fuera del proyecto: {what}', { what: clip(what, 160) })
-    : permission === 'doom_loop' ? tr('Está repitiendo lo mismo una y otra vez: ¿le dejas seguir?')
-    : (what ? tr('Pide permiso ({permission}): {what}', { permission, what: clip(what, 160) }) : tr('Pide permiso ({permission})', { permission }));
+    permission === 'bash' ? tr('It wants to run: {what}', { what: clip(what, 200) })
+    : permission === 'edit' ? tr('It wants to change {what}', { what: clip(what, 160) })
+    : permission === 'webfetch' ? tr('It wants to open {what}', { what: clip(what, 160) })
+    : permission === 'external_directory' ? tr('It wants to touch something outside the project: {what}', { what: clip(what, 160) })
+    : permission === 'doom_loop' ? tr('It\'s repeating the same thing over and over: let it go on?')
+    : (what ? tr('It asks for permission ({permission}): {what}', { permission, what: clip(what, 160) }) : tr('It asks for permission ({permission})', { permission }));
   const replies: ApprovalReply[] = ['once', 'always', 'reject'];
   return { id, unit, question, kind: permission === 'doom_loop' ? 'defense' : 'build', replies, ...(permission === 'bash' && what.length > 200 ? { detail: clip(what, 300) } : {}) };
 }
@@ -103,7 +103,7 @@ export function readTodos(v: unknown): PlanStep[] {
 function errorText(v: unknown): string {
   const e = obj(v);
   const data = obj(e?.['data']);
-  return clip(str(data?.['message']) ?? str(e?.['name']) ?? tr('El agente ha fallado'), 300);
+  return clip(str(data?.['message']) ?? str(e?.['name']) ?? tr('The agent failed'), 300);
 }
 
 export function openCodeHarness(o: OpenCodeOptions): Harness {
@@ -357,7 +357,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
             if (type) await handle(type, obj(e!['properties']) ?? {}).catch((err: unknown) => console.error('[opencode] evento', type, err));
           }
         }
-        throw new Error('el flujo de eventos se cerró');
+        throw new Error('the event stream closed');
       } catch (e) {
         if (stopped) return;
         status({ state: 'disconnected', reason: e instanceof Error ? e.message : String(e) });
@@ -384,7 +384,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
             // The first request of a fresh OpenCode prepares the project: it can take half a minute.
             const s = obj(await api('POST', '/session', { title: clip(c.text.split('\n').find((l) => l.trim()) ?? 'Encargo', 80) }, 120_000, dirOf(c.unit)));
             const id = str(s?.['id']);
-            if (!id) throw new Error('OpenCode no devolvió la sesión');
+            if (!id) throw new Error('OpenCode returned no session');
             if (session) owner.delete(session);
             session = id;
             current.set(c.unit, id);
@@ -447,7 +447,7 @@ export function openCodeHarness(o: OpenCodeOptions): Harness {
       const tools = Object.fromEntries((Array.isArray(ids) ? ids : []).filter((i): i is string => typeof i === 'string').map((i) => [i, false]));
       const s = obj(await api('POST', '/session', { title: 'Arquitecto' }));
       const id = str(s?.['id']);
-      if (!id) throw new Error('OpenCode no devolvió la sesión');
+      if (!id) throw new Error('OpenCode returned no session');
       try {
         const model = modelNow();
         const r = obj(await api('POST', `/session/${id}/message`, {

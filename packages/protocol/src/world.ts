@@ -225,7 +225,7 @@ export function toDecision(i: Interrupt, threadId: string, runId: string): Decis
   } else {
     const en = i.responseSchema?.properties?.['choice']?.enum;
     options = en ? en.map((v) => ({ id: String(v), label: String(v) })) : [
-      { id: 'yes', label: 'Sí' },
+      { id: 'yes', label: 'Yes' },
       { id: 'no', label: 'No' },
     ];
   }
@@ -234,7 +234,7 @@ export function toDecision(i: Interrupt, threadId: string, runId: string): Decis
     interruptId: i.id,
     threadId,
     runId,
-    question: i.message ?? 'El agente necesita una decisión',
+    question: i.message ?? 'The agent needs a decision',
     kind: kind === 'build' || kind === 'defense' || kind === 'conquest' ? kind : 'build',
     options,
   };

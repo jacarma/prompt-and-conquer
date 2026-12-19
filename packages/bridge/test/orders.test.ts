@@ -9,6 +9,7 @@ import { Translator, toolActivity } from '../src/translate.ts';
 import type { HarnessCall } from '../src/harness.ts';
 import { Orders, classify, readBuilt, readPlan } from '../src/orders.ts';
 import type { Step } from '../src/orders.ts';
+import { setBridgeLang } from '../src/lang.ts';
 
 const S = 'agente';
 
@@ -79,8 +80,8 @@ const PLAN = 'Vale, lo tengo claro.\n\n**PLAN:** Lista de la compra\n- Añadir y
 test('an order: the site at once, the plan starts the building, done only with a new commit', async () => {
   const h = harness();
   h.order('Una lista de la compra');
-  assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una lista de la compra»/);
-  assert.match(h.lastMessage()!, /Repo del proyecto: \/repo \(rama main\)/);
+  assert.match(h.lastMessage()!, /New order from Javi: «Una lista de la compra»/);
+  assert.match(h.lastMessage()!, /The project's repo: \/repo \(branch main\)/);
   assert.deepEqual(h.calls.at(-1), { type: 'send', unit: S, text: h.lastMessage(), fresh: true }, 'each order in a conversation of its own');
   const site = h.world.modules['obra-1']!;
   assert.deepEqual([site.name, site.status], ['Una lista de la compra', 'planned'], 'the site is there while they talk');
@@ -92,12 +93,12 @@ test('an order: the site at once, the plan starts the building, done only with a
   assert.deepEqual([m.name, m.kind, m.status], ['Lista de la compra', 'web', 'building']);
   assert.match(m.report?.plan ?? '', /localStorage/, 'tapping the site shows the plan');
   assert.deepEqual(h.world.agents[S]?.tile, m.tile, 'the drone goes to the site');
-  assert.match(h.lastMessage()!, /Adelante con «Lista de la compra»/);
+  assert.match(h.lastMessage()!, /Go ahead with «Lista de la compra»/);
 
   await h.turn('CONSTRUIDO: listo');
   assert.equal(h.world.modules['obra-1']?.progress, 0, 'no made-up percentage');
   assert.notEqual(h.world.modules['obra-1']?.status, 'done', 'no new commit: not built');
-  assert.match(h.lastMessage()!, /no hay commits nuevos/);
+  assert.match(h.lastMessage()!, /has no new commits/);
 
   h.head = 'c1';
   await h.turn('CONSTRUIDO: index.html con la lista; ábrelo en el navegador.');
@@ -109,15 +110,15 @@ test('an order: the site at once, the plan starts the building, done only with a
     url: 'http://localhost:3000/agente/proyecto/compare/c0...c1',
     design: { base: 'shop', emblem: 'none', facade: 'none', size: 2 },
   });
-  assert.ok(h.world.log.some((l) => /construido: index\.html/.test(l)), h.world.log.join(' / '));
-  assert.equal(h.world.agents[S]?.activity, 'En el campamento');
+  assert.ok(h.world.log.some((l) => /built: index\.html/.test(l)), h.world.log.join(' / '));
+  assert.equal(h.world.agents[S]?.activity, 'At the camp');
 });
 
 test('the agent\'s step list is the progress, and the step it is on shows on the unit', async () => {
   const h = harness();
   h.order('Una lista de la compra');
   await h.turn(PLAN);
-  assert.match(h.lastMessage()!, /lista de tareas/, 'the agent is asked to keep one');
+  assert.match(h.lastMessage()!, /task list/, 'the agent is asked to keep one');
   assert.equal((h.calls.at(-1) as { fresh?: boolean }).fresh, undefined, 'building goes on in the same conversation');
   const step = h.orders.steps(S, [
     { step: 'Estructura HTML', status: 'completed' },
@@ -130,7 +131,7 @@ test('the agent\'s step list is the progress, and the step it is on shows on the
   const m = h.world.modules['obra-1']!;
   assert.equal(m.progress, 25);
   assert.equal(m.report?.steps?.length, 4);
-  assert.equal(h.world.agents[S]?.activity?.split('\n')[0], 'Paso 2/4 · Guardar en localStorage');
+  assert.equal(h.world.agents[S]?.activity?.split('\n')[0], 'Step 2/4 · Guardar en localStorage');
   assert.deepEqual(h.orders.steps(S, []).events, [], 'an empty list changes nothing');
 });
 
@@ -146,8 +147,8 @@ test('improving a building: the unit works on it, it keeps its name and look, an
   h.order('Que se pueda compartir', 'obra-1');
   assert.deepEqual(Object.keys(h.world.modules), ['obra-1'], 'no new site');
   assert.deepEqual(h.world.agents[S]?.tile, tile, 'the drone goes back to the building');
-  assert.match(h.lastMessage()!, /Mejora de «Lista de la compra»/);
-  assert.match(h.lastMessage()!, /Lo que se dijo al terminar: la lista/);
+  assert.match(h.lastMessage()!, /Improvement to «Lista de la compra»/);
+  assert.match(h.lastMessage()!, /What was said when it was finished: la lista/);
   assert.match(h.lastMessage()!, /«Que se pueda compartir»/);
 
   await h.turn('PLAN: Compartir la lista\n- Un enlace para compartir');
@@ -160,7 +161,7 @@ test('improving a building: the unit works on it, it keeps its name and look, an
   const r = h.world.modules['obra-1']!.report!;
   assert.equal(r.summary, 'ahora se comparte');
   assert.deepEqual(r.changes?.map((c) => c.id), ['c2', 'c1'], 'the improvement\'s commits, then the original ones');
-  assert.ok(h.world.log.some((l) => /«Lista de la compra» mejorado/.test(l)));
+  assert.ok(h.world.log.some((l) => /«Lista de la compra» improved/.test(l)));
 });
 
 test('the architect designs the building when it starts; it grows with the lines; an improvement keeps its body', async () => {
@@ -188,7 +189,7 @@ test('discarding an order while talking takes its site off the map', async () =>
   assert.equal(h.world.decisions[0]?.moduleId, 'obra-1', 'the question belongs to the site');
   await h.decide('discard');
   assert.deepEqual(Object.keys(h.world.modules), []);
-  assert.equal(h.world.agents[S]?.activity, 'En el campamento');
+  assert.equal(h.world.agents[S]?.activity, 'At the camp');
   assert.equal(h.orders.active(S), undefined, 'a new order can start');
 });
 
@@ -198,7 +199,7 @@ test('a turn that ends with a question in prose becomes a decision to reply to',
   await h.turn('¿La quieres en Node o en Python?');
   assert.equal(h.world.decisions[0]?.question, '¿La quieres en Node o en Python?');
   await h.decide('reply', 'Node');
-  assert.equal(h.lastMessage(), 'Node');
+  assert.match(h.lastMessage()!, /^Node\n\n\(The player reads English/);
   await h.turn(PLAN);
   assert.equal(h.world.modules['obra-1']?.kind, 'api', 'the order text decides the shape too');
 });
@@ -228,8 +229,8 @@ test('plans and endings are read through markdown', () => {
   assert.equal(readBuilt('Hecho.\n**CONSTRUIDO:** la web está en main'), 'la web está en main');
   assert.equal(readBuilt('Done.\nBUILT: the page is on main'), 'the page is on main', 'in English too');
   assert.equal(classify('cobrar con Stripe'), 'payments');
-  assert.equal(toolActivity('write', { path: '/workspace/proyecto/index.html' }), 'Escribiendo index.html');
-  assert.equal(toolActivity('exec', { command: 'npm test -- --watch=false\nmás' }), 'Ejecutando: npm test -- --watch=false');
+  assert.equal(toolActivity('write', { path: '/workspace/proyecto/index.html' }), 'Writing index.html');
+  assert.equal(toolActivity('exec', { command: 'npm test -- --watch=false\nmás' }), 'Running: npm test -- --watch=false');
   assert.equal(classify('pantalla de login'), 'auth');
   assert.equal(classify('Componente para elegir una fecha. Cuando el usuario elige un año, se anima'), 'web', '«usuario» is not auth');
   assert.equal(classify('Guardar las notas en SQLite'), 'data');
@@ -243,12 +244,12 @@ test('a message that never arrived, or an agent no longer on the order, asks to 
   h.order('Una lista de la compra');
   const first = h.lastMessage();
   for (const e of h.orders.undelivered(S, 'timeout').events) h.take(e);
-  assert.match(h.world.decisions[0]?.question ?? '', /no llegó al agente \(timeout\)/);
+  assert.match(h.world.decisions[0]?.question ?? '', /didn't reach the agent \(timeout\)/);
   await h.decide('retry');
   assert.deepEqual(h.calls.at(-1), { type: 'send', unit: S, text: first, fresh: true }, 'the same message, again in a fresh conversation');
 
   for (const e of h.orders.undelivered(S).events) h.take(e);
-  assert.match(h.world.decisions[0]?.question ?? '', /no está trabajando en «Una lista de la compra»/);
+  assert.match(h.world.decisions[0]?.question ?? '', /isn't working on «Una lista de la compra»/);
   await h.decide('discard');
   assert.equal(h.orders.active(S), undefined);
 });
@@ -269,7 +270,7 @@ test('a building under way can be abandoned, which stops the agent; a retry with
   delete o.lastMessage;
   for (const e of h.orders.undelivered(S).events) h.take(e);
   await h.decide('retry');
-  assert.match(h.lastMessage()!, /Encargo nuevo de Javi: «Una agenda»/);
+  assert.match(h.lastMessage()!, /New order from Javi: «Una agenda»/);
   assert.equal((h.calls.at(-1) as { fresh?: boolean }).fresh, true);
 });
 
@@ -281,10 +282,10 @@ test('a finished building whose version doesn\'t run in the port: its agent can 
   await h.turn('CONSTRUIDO: la lista');
   assert.deepEqual(h.orders.portFailed('otro', 'x').events, [], 'a version no building left');
   for (const e of h.orders.portFailed('c1', 'el servidor se paró al arrancar (1)', ['$ npm run start', 'Error: Cannot find module']).events) h.take(e);
-  assert.match(h.world.decisions[0]?.question ?? '', /«Lista de la compra» no arranca en el puerto/);
+  assert.match(h.world.decisions[0]?.question ?? '', /«Lista de la compra» doesn't start in the port/);
   assert.deepEqual(h.orders.portFailed('c1', 'x').events, [], 'asked once per version');
   await h.decide('fix');
-  assert.match(h.lastMessage()!, /Mejora de «Lista de la compra»/);
+  assert.match(h.lastMessage()!, /Improvement to «Lista de la compra»/);
   assert.match(h.lastMessage()!, /Cannot find module/, 'with what the port said');
   assert.equal(h.world.modules['obra-1']?.status, 'done', 'the building stays while it is fixed');
 
@@ -297,4 +298,18 @@ test('a finished building whose version doesn\'t run in the port: its agent can 
   await g.decide('ignore');
   assert.equal(g.orders.active(S), undefined, 'left as it is');
   assert.equal(g.world.modules['obra-1']?.status, 'done');
+});
+
+test('the agent is told the player\'s language, once per message', async () => {
+  setBridgeLang('es');
+  try {
+    const h = harness();
+    h.order('Una agenda');
+    const m = h.lastMessage()!;
+    assert.match(m, /^\[Prompt & Conquer\] New order from/, 'the order itself is in English');
+    assert.match(m, /\(The player reads Spanish: write your questions and their options, the plan, the steps and the summary in Spanish\. The PLAN:, PARTS: and BUILT: markers stay in English, exactly as written\.\)$/);
+    assert.equal(m.match(/The player reads/g)?.length, 1);
+  } finally {
+    setBridgeLang('en');
+  }
 });

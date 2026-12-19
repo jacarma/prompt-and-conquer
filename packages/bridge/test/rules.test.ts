@@ -14,9 +14,9 @@ test('choices are cleaned: unknown values fall back, free words stay one safe li
 test('the block keeps the choices: written, then read back the same', () => {
   const r = { ...DEFAULT_RULES, langs: ['typescript' as const], styles: ['eslint' as const, 'prettier' as const], libs: 'Preact; sin jQuery' };
   const text = withRules('', r);
-  assert.match(text, /^# Normas del proyecto/);
-  assert.match(text, /escaparate/);
-  assert.match(text, /Estilo: ESLint y Prettier/);
+  assert.match(text, /^# Project rules/);
+  assert.match(text, /storefront/);
+  assert.match(text, /Style: ESLint and Prettier/);
   assert.deepEqual(parseRules(text), r);
   assert.match(renderBlock(r, 'en'), /storefront[\s\S]*ESLint and Prettier/);
 });
@@ -26,7 +26,7 @@ test('saving the form never touches what the player wrote outside the block', ()
   const once = withRules(mine, DEFAULT_RULES);
   assert.ok(once.startsWith(mine.trimEnd()));
   const twice = withRules(`${once}\nY comentarios en inglés.\n`, { ...DEFAULT_RULES, arch: 'capas' });
-  assert.match(twice, /Nada de clases\.[\s\S]*por capas[\s\S]*comentarios en inglés/);
+  assert.match(twice, /Nada de clases\.[\s\S]*by layers[\s\S]*comentarios en inglés/);
   assert.equal(twice.match(/pac:normas \{/g)?.length, 1);
   assert.equal(parseRules(twice)?.arch, 'capas');
   assert.equal(parseRules(mine), undefined);
@@ -37,7 +37,7 @@ test('a commit on the bare repo as «jugador»: on an empty repo, on top of othe
   const bare = join(dir, 'w', 'mundo-3');
   await ensureRepo(bare);
   assert.deepEqual(await readRulesFile(bare), { text: undefined, main: false });
-  const first = await commitRules(bare, 'uno\n', 'Normas');
+  const first = await commitRules(bare, 'uno\n', 'Rules');
   assert.ok(first);
   assert.deepEqual(await readRulesFile(bare), { text: 'uno\n', main: true });
   // Someone else's work arrives; the rules go on top, keeping it.

@@ -66,7 +66,7 @@ test('subscriptions: checked, kept, sent to, and forgotten when the push service
   push.subscribe(SUB);
   push.subscribe(SUB);
   assert.equal(push.count(), 1);
-  await push.notify({ title: 'Mundo 1', body: '¿Postgres o SQLite?', world: 'mundo-1', tag: 'mundo-1' });
+  await push.notify({ title: 'World 1', body: '¿Postgres o SQLite?', world: 'mundo-1', tag: 'mundo-1' });
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.url, SUB.endpoint);
   assert.equal(sent[0]!.headers['content-encoding'], 'aes128gcm');

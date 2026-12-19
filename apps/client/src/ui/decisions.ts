@@ -3,9 +3,9 @@ import { t } from '../i18n.ts';
 
 /** Translated when shown, not on import: the language may be set after this module loads. */
 const KIND_LABEL: Record<Decision['kind'], () => string> = {
-  build: () => t('CONSTRUCCIÓN'),
-  defense: () => t('DEFENSA'),
-  conquest: () => t('CONQUISTA'),
+  build: () => t('CONSTRUCTION'),
+  defense: () => t('DEFENSE'),
+  conquest: () => t('CONQUEST'),
 };
 
 /** The decision card: one question, a few options, one button. */
@@ -33,7 +33,7 @@ export function createDecisionCard(getState: () => WorldState, decide: (interrup
       label.textContent = o.label;
       if (o.detail) { const s = document.createElement('small'); s.textContent = o.detail; label.appendChild(s); }
       b.appendChild(label);
-      if (o.id === d.recommended) { const r = document.createElement('span'); r.className = 'rec px'; r.textContent = t('RECOMENDADO'); b.appendChild(r); }
+      if (o.id === d.recommended) { const r = document.createElement('span'); r.className = 'rec px'; r.textContent = t('RECOMMENDED'); b.appendChild(r); }
       b.addEventListener('click', () => {
         picked = o.id;
         render();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -13,123 +13,123 @@
 </head>
 <body>
   <div class="load" id="load">
-    <div class="px">Levantando el terreno…</div>
+    <div class="px">Raising the land…</div>
     <div class="bar"><i id="lbar"></i></div>
-    <small id="ltxt">0 modelos</small>
+    <small id="ltxt">0 models</small>
   </div>
 
   <header class="hud">
-    <div><button class="px project" id="project" type="button" aria-label="Volver a tus mundos">[NUEVO PROYECTO]</button><small id="day">Día 1</small></div>
-    <button class="gear" id="bSettings" type="button" aria-label="Ajustes">⚙</button>
+    <div><button class="px project" id="project" type="button" aria-label="Back to your worlds">[NEW PROJECT]</button><small id="day">Day 1</small></div>
+    <button class="gear" id="bSettings" type="button" aria-label="Settings">⚙</button>
     <div class="res">
       <span><i class="dot gold"></i><span id="budget">0,00 €</span></span>
-      <span><i class="dot blue"></i><span id="agents">0 agentes</span></span>
+      <span><i class="dot blue"></i><span id="agents">0 agents</span></span>
     </div>
   </header>
-  <div class="perf" id="perf"><b id="fps">–</b> fps · <b id="calls">–</b> draw calls<br><span id="pstate">cargando</span></div>
+  <div class="perf" id="perf"><b id="fps">–</b> fps · <b id="calls">–</b> draw calls<br><span id="pstate">loading</span></div>
 
   <div id="overlay"></div>
 
-  <section class="card" id="card" aria-label="Decisión pendiente">
+  <section class="card" id="card" aria-label="Pending decision">
     <div class="k px" id="cardKind"></div>
     <h2 id="cardQ"></h2>
     <p class="risk" id="cardRisk"></p>
     <div class="opts" id="opts"></div>
     <textarea class="txt" id="cardText" rows="3" maxlength="4000" hidden></textarea>
-    <button class="go" id="go" type="button">Decidir</button>
+    <button class="go" id="go" type="button">Decide</button>
   </section>
-  <section class="card" id="modCard" aria-label="Obra">
+  <section class="card" id="modCard" aria-label="Site">
     <div class="k px" id="modKind"></div>
     <h2 id="modName"></h2>
     <p class="risk" id="modStatus"></p>
     <div class="scroll">
-      <p class="rh">Lo que se acordó</p>
+      <p class="rh">What was agreed</p>
       <p class="report" id="modPlan"></p>
-      <p class="rh" id="modStepsH">Pasos</p>
+      <p class="rh" id="modStepsH">Steps</p>
       <ul class="steps" id="modSteps"></ul>
-      <p class="rh">Lo que dice el agente</p>
+      <p class="rh">What the agent says</p>
       <p class="report" id="modSummary"></p>
-      <p class="rh">Cambios</p>
+      <p class="rh">Changes</p>
       <ul class="changes" id="modChanges"></ul>
-      <a id="modLink" target="_blank" rel="noopener noreferrer" hidden>Ver los cambios</a>
-      <a id="modStudio" hidden>Abrir en el estudio de edificios</a>
+      <a id="modLink" target="_blank" rel="noopener noreferrer" hidden>See the changes</a>
+      <a id="modStudio" hidden>Open in the building studio</a>
     </div>
     <div class="row">
-      <button class="ghost" id="modClose" type="button">Cerrar</button>
-      <button class="go" id="modImprove" type="button" hidden>Mejorar</button>
+      <button class="ghost" id="modClose" type="button">Close</button>
+      <button class="go" id="modImprove" type="button" hidden>Improve</button>
     </div>
   </section>
-  <section class="card" id="portCard" aria-label="Puertos">
+  <section class="card" id="portCard" aria-label="Ports">
     <div class="dhead">
-      <div class="k px">PUERTOS</div>
-      <button class="icon" id="portX" type="button" aria-label="Cerrar">✕</button>
+      <div class="k px">PORTS</div>
+      <button class="icon" id="portX" type="button" aria-label="Close">✕</button>
     </div>
     <div class="scroll" id="portList"></div>
   </section>
-  <section class="card" id="frameCard" aria-label="Lo que se ha construido">
+  <section class="card" id="frameCard" aria-label="What was built">
     <div class="dhead">
-      <div class="k px">VISITA</div>
-      <button class="icon" id="frameX" type="button" aria-label="Cerrar">✕</button>
+      <div class="k px">VISIT</div>
+      <button class="icon" id="frameX" type="button" aria-label="Close">✕</button>
     </div>
-    <iframe id="frame" title="Lo que se ha construido" sandbox="allow-scripts"></iframe>
+    <iframe id="frame" title="What was built" sandbox="allow-scripts"></iframe>
   </section>
-  <section class="card" id="setCard" aria-label="Ajustes">
-    <div class="k px">AJUSTES</div>
-    <h2 id="setTitle">El juego</h2>
-    <p class="risk" id="setFirst" hidden>No hay ningún proveedor de modelos conectado. En el ordenador donde está el juego, ejecuta <code>./start.sh --provider</code> e inicia sesión (con una clave o con tu suscripción).</p>
-    <p class="rh">Idioma</p>
-    <select class="txt" id="setLang"><option value="es">Español</option><option value="en">English</option></select>
-    <p class="rh" id="setProviderH">Proveedor del modelo</p>
+  <section class="card" id="setCard" aria-label="Settings">
+    <div class="k px">SETTINGS</div>
+    <h2 id="setTitle">The game</h2>
+    <p class="risk" id="setFirst" hidden>No model provider is connected. On the computer where the game runs, run <code>./start.sh --provider</code> and sign in (with a key or with your subscription).</p>
+    <p class="rh">Language</p>
+    <select class="txt" id="setLang"><option value="en">English</option><option value="es">Español</option></select>
+    <p class="rh" id="setProviderH">Model provider</p>
     <select class="txt" id="setProvider"></select>
     <p class="risk" id="setProviderState"></p>
-    <p class="rh">Modelo</p>
+    <p class="rh">Model</p>
     <select class="txt" id="setModel"></select>
-    <p class="rh">Drones a la vez</p>
+    <p class="rh">Drones at once</p>
     <select class="txt" id="setDrones"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
-    <p class="risk">Cada dron es un agente trabajando en paralelo: gasta como uno. Los encargos que no caben esperan en la nave.</p>
-    <p class="rh">Acceso</p>
+    <p class="risk">Each drone is an agent working in parallel: it spends like one. Orders that don't fit wait on the ship.</p>
+    <p class="rh">Access</p>
     <p class="risk" id="setAccess"></p>
     <div id="setPush" hidden>
-      <p class="rh">Notificaciones</p>
+      <p class="rh">Notifications</p>
       <p class="risk" id="setPushText"></p>
       <div class="row">
-        <button class="ghost" id="setPushTest" type="button" hidden>Probar</button>
-        <button class="go" id="setPushGo" type="button" hidden>Activar notificaciones</button>
+        <button class="ghost" id="setPushTest" type="button" hidden>Test</button>
+        <button class="go" id="setPushGo" type="button" hidden>Turn on notifications</button>
       </div>
     </div>
     <div id="setTs" hidden>
-      <p class="rh">Fuera de casa, con Tailscale</p>
+      <p class="rh">Away from home, with Tailscale</p>
       <p class="risk" id="setTsText"></p>
       <a class="go" id="setTsGo" target="_blank" rel="noopener noreferrer" hidden></a>
       <canvas id="setTsQr" hidden></canvas>
     </div>
     <div class="row">
-      <button class="ghost" id="setClose" type="button">Cerrar</button>
-      <button class="go" id="setGo" type="button">Guardar</button>
+      <button class="ghost" id="setClose" type="button">Close</button>
+      <button class="go" id="setGo" type="button">Save</button>
     </div>
   </section>
-  <section class="card" id="rulesCard" aria-label="Normas">
-    <div class="dhead"><div class="k px">NORMAS</div><button class="icon" id="rulesClose" type="button" aria-label="Cerrar">✕</button></div>
-    <h2>Las normas de este mundo</h2>
-    <p class="risk">Los drones las siguen en todo el proyecto. Se guardan en el repo, en <code>AGENTS.md</code>.</p>
-    <div class="seg" role="group" aria-label="Cómo editarlas">
-      <button class="ghost" id="rulesSimpleTab" type="button" aria-pressed="true">Sencillo</button>
-      <button class="ghost" id="rulesTextTab" type="button" aria-pressed="false">Texto</button>
+  <section class="card" id="rulesCard" aria-label="Rules">
+    <div class="dhead"><div class="k px">RULES</div><button class="icon" id="rulesClose" type="button" aria-label="Close">✕</button></div>
+    <h2>This world's rules</h2>
+    <p class="risk">The drones follow them across the project. They are kept in the repo, in <code>AGENTS.md</code>.</p>
+    <div class="seg" role="group" aria-label="How to edit them">
+      <button class="ghost" id="rulesSimpleTab" type="button" aria-pressed="true">Simple</button>
+      <button class="ghost" id="rulesTextTab" type="button" aria-pressed="false">Text</button>
     </div>
     <div class="scroll" id="rulesSimple">
-      <p class="rh">Arquitectura</p>
+      <p class="rh">Architecture</p>
       <select class="txt" id="rulesArch">
-        <option value="modulos">Un módulo por funcionalidad</option>
-        <option value="capas">Por capas</option>
-        <option value="libre">Sin preferencia</option>
+        <option value="modulos">One module per feature</option>
+        <option value="capas">By layers</option>
+        <option value="libre">No preference</option>
       </select>
-      <p class="rh">Lenguaje</p>
+      <p class="rh">Programming language</p>
       <div class="chips" id="rulesLangs">
         <label><input type="checkbox" value="typescript">TypeScript</label>
         <label><input type="checkbox" value="javascript">JavaScript</label>
         <label><input type="checkbox" value="python">Python</label>
       </div>
-      <p class="rh">Linters y formato</p>
+      <p class="rh">Linters and formatting</p>
       <div class="chips" id="rulesStyles">
         <label><input type="checkbox" value="eslint">ESLint</label>
         <label><input type="checkbox" value="prettier">Prettier</label>
@@ -138,22 +138,22 @@
       </div>
       <p class="rh">Tests</p>
       <select class="txt" id="rulesTests">
-        <option value="libre">Sin preferencia</option>
-        <option value="si">Con cada cambio</option>
-        <option value="no">No hacen falta</option>
+        <option value="libre">No preference</option>
+        <option value="si">With every change</option>
+        <option value="no">Not needed</option>
       </select>
-      <p class="rh">Librerías</p>
-      <input class="txt" id="rulesLibs" maxlength="300" placeholder="Por ejemplo: Preact y Tailwind, sin jQuery" autocomplete="off">
+      <p class="rh">Libraries</p>
+      <input class="txt" id="rulesLibs" maxlength="300" placeholder="For example: Preact and Tailwind, no jQuery" autocomplete="off">
       <p class="risk" id="rulesMine"></p>
     </div>
     <textarea class="txt" id="rulesText" rows="12" maxlength="32768" spellcheck="false" hidden></textarea>
     <div class="row">
-      <button class="go" id="rulesGo" type="button">Guardar</button>
+      <button class="go" id="rulesGo" type="button">Save</button>
     </div>
   </section>
-  <section class="card" id="ghCard" aria-label="Puerto de GitHub">
-    <div class="k px">PUERTO DE GITHUB</div>
-    <h2>Copia este mundo en tu GitHub</h2>
+  <section class="card" id="ghCard" aria-label="GitHub port">
+    <div class="k px">GITHUB PORT</div>
+    <h2>Copy this world to your GitHub</h2>
     <ol class="ghsteps" data-lang="es">
       <li>Crea un repo <b>nuevo y vacío</b>, solo para esto: <a href="https://github.com/new" target="_blank" rel="noopener noreferrer">github.com/new</a>.</li>
       <li>Crea un token <i>fine-grained</i>: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">nuevo token</a>. En <b>Repository access</b>, «Only select repositories» y ese repo. En <b>Permissions</b>, solo <b>Contents: Read and write</b> (GitHub añade solo <b>Metadata</b>, de lectura). Caducidad corta.</li>
@@ -171,33 +171,33 @@
     </div>
     <p class="risk" id="ghWarn"></p>
     <div class="row">
-      <button class="ghost" id="ghClose" type="button">Cancelar</button>
-      <button class="go" id="ghGo" type="button">Conectar</button>
+      <button class="ghost" id="ghClose" type="button">Cancel</button>
+      <button class="go" id="ghGo" type="button">Connect</button>
     </div>
   </section>
-  <section class="card" id="orderSheet" aria-label="Encargo nuevo">
-    <div class="k px">CONSTRUIR</div>
-    <h2 id="orderQ">¿Qué construimos?</h2>
-    <p class="risk">El agente te hará preguntas hasta que acordéis el plan. Después empieza la obra.</p>
-    <textarea class="txt" id="orderText" rows="4" maxlength="4000" placeholder="Por ejemplo: una página para apuntar la lista de la compra"></textarea>
+  <section class="card" id="orderSheet" aria-label="New order">
+    <div class="k px">BUILD</div>
+    <h2 id="orderQ">What shall we build?</h2>
+    <p class="risk">The agent will ask you questions until you agree on the plan. Then construction starts.</p>
+    <textarea class="txt" id="orderText" rows="4" maxlength="4000" placeholder="For example: a page to keep the shopping list"></textarea>
     <div class="row">
-      <button class="ghost" id="orderCancel" type="button">Cancelar</button>
-      <button class="go" id="orderGo" type="button">Encargar</button>
+      <button class="ghost" id="orderCancel" type="button">Cancel</button>
+      <button class="go" id="orderGo" type="button">Order</button>
     </div>
   </section>
-  <section class="card" id="pairCard" aria-label="Emparejar este dispositivo">
-    <div class="k px">EMPAREJAR</div>
-    <h2>Este dispositivo no está emparejado</h2>
-    <p class="risk" data-lang="es">Ábrelo con el enlace de emparejamiento: el bridge lo escribe al arrancar. En el ordenador donde corre: <code>docker compose logs bridge | grep emparejar</code></p>
-    <p class="risk" data-lang="en" hidden>Open it with the pairing link: the bridge writes it when it starts. On the computer where it runs: <code>docker compose logs bridge | grep emparejar</code></p>
+  <section class="card" id="pairCard" aria-label="Pair this device">
+    <div class="k px">PAIR</div>
+    <h2>This device isn't paired</h2>
+    <p class="risk" data-lang="es">Ábrelo con el enlace de emparejamiento: el bridge lo escribe al arrancar. En el ordenador donde corre: <code>docker compose logs bridge | grep pair</code></p>
+    <p class="risk" data-lang="en" hidden>Open it with the pairing link: the bridge writes it when it starts. On the computer where it runs: <code>docker compose logs bridge | grep pair</code></p>
   </section>
   <div class="toast" id="toast" role="status"></div>
 
   <main class="worlds-screen" id="worldsScreen" hidden>
     <header class="wtop">
-      <div class="wbar"><div class="px wtitle">PROMPT &amp; CONQUER</div><button class="gear" id="wSettings" type="button" aria-label="Ajustes">⚙</button></div>
-      <h1>Tus mundos</h1>
-      <p class="risk">Cada mundo sigue trabajando mientras estás en otro.</p>
+      <div class="wbar"><div class="px wtitle">PROMPT &amp; CONQUER</div><button class="gear" id="wSettings" type="button" aria-label="Settings">⚙</button></div>
+      <h1>Your worlds</h1>
+      <p class="risk">Every world keeps working while you are in another.</p>
     </header>
     <div class="wlist" id="worldsList"></div>
   </main>
@@ -233,9 +233,9 @@
   </main>
 
   <nav class="dock">
-    <button type="button" id="bBuild"><svg width="18" height="18" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="2" width="6" height="1" fill="#e8dcc0"/><rect x="1" y="3" width="4" height="3" fill="#e8dcc0"/><rect x="2" y="0" width="2" height="2" fill="#e8dcc0"/></svg>Construir</button>
-    <button type="button" id="bExplore"><svg width="18" height="18" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="1" height="6" fill="#e8dcc0"/><rect x="2" y="0" width="3" height="2" fill="#e8dcc0"/><rect x="2" y="2" width="2" height="1" fill="#e8dcc0"/></svg>Explorar</button>
-    <button type="button" id="bQueue"><span class="badge off" id="badge">0</span>Decisiones</button>
+    <button type="button" id="bBuild"><svg width="18" height="18" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="2" width="6" height="1" fill="#e8dcc0"/><rect x="1" y="3" width="4" height="3" fill="#e8dcc0"/><rect x="2" y="0" width="2" height="2" fill="#e8dcc0"/></svg>Build</button>
+    <button type="button" id="bExplore"><svg width="18" height="18" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="1" height="6" fill="#e8dcc0"/><rect x="2" y="0" width="3" height="2" fill="#e8dcc0"/><rect x="2" y="2" width="2" height="1" fill="#e8dcc0"/></svg>Explore</button>
+    <button type="button" id="bQueue"><span class="badge off" id="badge">0</span>Decisions</button>
   </nav>
 
   <script type="module" src="/src/main.ts"></script>

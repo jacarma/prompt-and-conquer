@@ -63,8 +63,8 @@ function sh(cmd: string, cwd: string, timeoutMs = STEP_TIMEOUT_MS): Promise<void
     const p = spawn('sh', ['-c', cmd], { cwd, env: { ...env, CI: '1', npm_config_cache: join(CACHE, 'npm') } });
     p.stdout.on('data', (d: Buffer) => note(d.toString()));
     p.stderr.on('data', (d: Buffer) => note(d.toString()));
-    const t = setTimeout(() => { p.kill('SIGKILL'); ko(new Error(`«${cmd}» tardó más de ${timeoutMs / 60_000} min`)); }, timeoutMs);
-    p.on('close', (code) => { clearTimeout(t); if (code === 0) ok(); else ko(new Error(`«${cmd}» terminó con error (${code})`)); });
+    const t = setTimeout(() => { p.kill('SIGKILL'); ko(new Error(`«${cmd}» took more than ${timeoutMs / 60_000} min`)); }, timeoutMs);
+    p.on('close', (code) => { clearTimeout(t); if (code === 0) ok(); else ko(new Error(`«${cmd}» ended with an error (${code})`)); });
   });
 }
 
@@ -88,7 +88,7 @@ async function checkout(sha: string): Promise<string> {
 async function answers(port: number, child: ChildProcess): Promise<void> {
   const until = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < until) {
-    if (child.exitCode !== null) throw new Error(`el servidor se paró al arrancar (${child.exitCode})`);
+    if (child.exitCode !== null) throw new Error(`the server stopped while starting (${child.exitCode})`);
     const up = await new Promise<boolean>((r) => {
       const s = connect(port, '127.0.0.1', () => { s.end(); r(true); });
       s.on('error', () => r(false));
@@ -96,7 +96,7 @@ async function answers(port: number, child: ChildProcess): Promise<void> {
     if (up) return;
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`nadie contesta en el puerto ${port} tras ${START_TIMEOUT_MS / 1000} s (¿usa la variable PORT?)`);
+  throw new Error(`nothing answers on port ${port} after ${START_TIMEOUT_MS / 1000} s (does it use the PORT variable?)`);
 }
 
 async function build(sha: string): Promise<void> {
@@ -117,7 +117,7 @@ async function build(sha: string): Promise<void> {
     const next: Live = { sha, plan, dir };
     if (plan.kind === 'static') {
       const root = plan.roots.find((r) => existsSync(join(dir, r, 'index.html')));
-      if (!root) throw new Error(`no hay index.html en ${plan.roots.join(', ')}`);
+      if (!root) throw new Error(`no index.html in ${plan.roots.join(', ')}`);
       next.root = resolve(dir, root);
     } else {
       // A port of its own, so the version being replaced keeps serving meanwhile.
@@ -131,7 +131,7 @@ async function build(sha: string): Promise<void> {
       next.child = child;
       next.port = port;
     }
-    if (target !== sha) throw new Error('superado por un commit más nuevo');
+    if (target !== sha) throw new Error('overtaken by a newer commit');
     const old = live;
     live = next;
     if (old?.child?.pid) try { process.kill(-old.child.pid, 'SIGTERM'); } catch { /* already gone */ }
@@ -162,7 +162,7 @@ async function poll(): Promise<void> {
   if (!sha) {
     // Another world, still empty: what was up belonged to the one before.
     if (live) { target = undefined; dropLive(); }
-    if (status.state !== 'unsupported') setStatus({ state: 'unsupported', error: 'El proyecto todavía no tiene nada en main' });
+    if (status.state !== 'unsupported') setStatus({ state: 'unsupported', error: 'The project has nothing on main yet' });
     return;
   }
   if (sha !== target && !building) await build(sha);
@@ -200,23 +200,23 @@ async function serveStatic(root: string, req: IncomingMessage, res: ServerRespon
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
       return void res.end(await readFile(join(root, 'index.html')));
     }
-    page(res, 404, 'No está', `No hay nada en <code>${path.replace(/[<>&"]/g, '')}</code>.`);
+    page(res, 404, 'Not here', `There is nothing at <code>${path.replace(/[<>&"]/g, '')}</code>.`);
   }
 }
 
 const app = createServer((req, res) => {
   const l = live;
-  if (!enabled) return page(res, 503, 'El puerto está cerrado', 'Ábrelo desde el juego, en «Explorar».');
+  if (!enabled) return page(res, 503, 'The port is closed', 'Open it from the game, in «Explore».');
   if (!l) {
-    const why = status.state === 'building' ? 'Se está construyendo la primera versión: vuelve en un momento.' : status.error ?? 'Todavía no hay nada que enseñar.';
-    return page(res, 503, 'El puerto aún está vacío', why);
+    const why = status.state === 'building' ? 'The first version is being built: come back in a moment.' : status.error ?? 'Nothing to show yet.';
+    return page(res, 503, 'The port is still empty', why);
   }
   if (l.root) return void serveStatic(l.root, req, res);
   const up = request({ host: '127.0.0.1', port: l.port, path: req.url, method: req.method, headers: req.headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);
     r.pipe(res);
   });
-  up.on('error', () => page(res, 502, 'El servidor no contesta', 'La aplicación se ha parado o no responde.'));
+  up.on('error', () => page(res, 502, 'The server doesn\'t answer', 'The app has stopped or isn\'t responding.'));
   req.pipe(up);
 });
 // WebSockets (dev servers, live apps): a plain byte pipe to the app.
@@ -268,7 +268,7 @@ createServer((req, res) => {
 mkdirSync(WORK, { recursive: true });
 // Checkouts left by a previous run: nothing is serving them any more.
 for (const d of await readdir(WORK).catch(() => [])) rmSync(join(WORK, d), { recursive: true, force: true });
-console.log(`[preview] producto en :${PORT}, estado en :${STATUS_PORT}; ${enabled ? 'abierto' : 'cerrado hasta que se abra el puerto'}`);
+console.log(`[preview] product on :${PORT}, status on :${STATUS_PORT}; ${enabled ? 'open' : 'closed until the port is opened'}`);
 const tick = async () => {
   await poll().catch((e: unknown) => console.error('[preview]', e));
   setTimeout(() => void tick(), POLL_MS);

@@ -119,7 +119,7 @@ test('a plan in parts: each one a building of its own (new or existing), each wi
   assert.equal(c.orders.active('c')?.moduleId, 'obra-1', 'and the existing building gets an improvement');
   assert.equal(c.orders.active('b')?.phase, 'building', 'parts were agreed already: straight to building');
   const toB = c.calls.filter((x) => x.type === 'send' && x.unit === 'b').at(-1);
-  assert.match(toB?.type === 'send' ? toB.text : '', /A la vez, otros agentes hacen: «Selector de color», «Paleta»/);
+  assert.match(toB?.type === 'send' ? toB.text : '', /Meanwhile, other agents are doing: «Selector de color», «Paleta»/);
 });
 
 test('a plan whose only part is another building: the order moves there', async () => {
@@ -144,7 +144,7 @@ test('an improvement whose plan names a building that does not exist stays on it
   await c.turn('a', 'CONSTRUIDO: selector');
   c.order('Haz la animación más lenta', 'obra-1');
   const asked = c.calls.at(-1);
-  assert.match(asked?.type === 'send' ? asked.text : '', /línea \[obra-1\]/, 'the agent is told the building\'s id');
+  assert.match(asked?.type === 'send' ? asked.text : '', /\[obra-1\] line/, 'the agent is told the building\'s id');
   await c.turn('a', 'PLAN: tiempo-lento\n- 3 s\nPARTES:\n- [obra-selector] Selector temporal: duración a 3 s');
   assert.deepEqual(Object.keys(c.world.modules), ['obra-1'], 'no new building');
   const o = c.orders.active('a');

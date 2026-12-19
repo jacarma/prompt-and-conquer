@@ -41,7 +41,7 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
   skip.type = 'button';
   skip.className = 'icon';
   skip.textContent = '✕';
-  skip.setAttribute('aria-label', t('Saltar el tutorial'));
+  skip.setAttribute('aria-label', t('Skip the tutorial'));
   const nextB = document.createElement('button');
   nextB.type = 'button';
   nextB.className = 'go';
@@ -69,51 +69,51 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
   const module = (s: WorldState) => Object.values(s.modules)[0];
 
   const steps: Step[] = [
-    { say: t('Esto es una demo: aquí nada se construye de verdad. En el juego real, la IA crea software real, y tú la diriges así. Cada proyecto empieza como tierra virgen; tu nave acaba de aterrizar.'), next: t('Empezar'), read: 9000 },
-    { say: t('Toca «Construir» para encargarle algo al agente.'), target: () => $('bBuild'), done: (s) => on('orderSheet') || !!module(s) },
+    { say: t('This is a demo: nothing really gets built here. In the real game, AI builds real software, and this is how you steer it. Every project starts as untouched land; your ship has just landed.'), next: t('Start'), read: 9000 },
+    { say: t('Tap «Build» to order something from the agent.'), target: () => $('bBuild'), done: (s) => on('orderSheet') || !!module(s) },
     {
-      say: t('Elige un encargo (o escribe el tuyo) y toca «Encargar».'),
+      say: t('Pick an order (or write your own) and tap «Order».'),
       target: () => (box.value.trim() ? $('orderGo') : chips.firstElementChild),
       done: (s) => !!module(s),
       act: async () => { await tap(chips.firstElementChild); await tap($('orderGo')); },
     },
     {
-      say: t('Antes de construir, el agente pregunta lo que necesita. Toca la «?» sobre la obra.'),
+      say: t('Before building, the agent asks what it needs. Tap the «?» over the construction site.'),
       target: () => document.querySelector('.mark.ask'),
       done: (s) => on('card') || (!!module(s)?.report?.plan && s.decisions.length === 0),
     },
-    { say: t('Elige una respuesta (la recomendada ya está marcada) y toca «Decidir».'), target: () => $('go'), done: (s) => s.decisions.length === 0 },
-    { say: t('El dron construye. El progreso es su propia lista de pasos: nada de porcentajes inventados.'), done: (s) => module(s)?.status === 'done' },
+    { say: t('Pick an answer (the recommended one is already selected) and tap «Decide».'), target: () => $('go'), done: (s) => s.decisions.length === 0 },
+    { say: t('The drone builds. The progress is its own list of steps: no made-up percentages.'), done: (s) => module(s)?.status === 'done' },
     {
-      say: t('¡Terminado! Toca su nombre para ver qué se hizo.'),
+      say: t('Done! Tap its name to see what was done.'),
       target: () => document.querySelector('.tag[data-module]:not(.wip):not(.hid)'),
       done: () => on('modCard'),
       read: 2500,
     },
     {
-      say: t('Ahora, a verlo funcionando: cierra la tarjeta y toca «Explorar».'),
+      say: t('Now, to see it working: close the card and tap «Explore».'),
       target: () => (on('modCard') ? $('modClose') : $('bExplore')),
       done: () => on('portCard'),
       read: 3500,
       act: async () => { if (on('modCard')) await tap($('modClose')); await tap($('bExplore')); },
     },
-    { say: t('Esto es el puerto. Ábrelo: cada versión nueva del proyecto se publicará aquí.'), target: () => portButton(0), done: (s) => !!s.port },
-    { say: t('El barco zarpa con la versión nueva y vuelve cuando está publicada.'), done: (s) => s.port?.state === 'ready' },
+    { say: t('This is the port. Open it: every new version of the project will be published here.'), target: () => portButton(0), done: (s) => !!s.port },
+    { say: t('The ship sails with the new version and comes back when it\'s published.'), done: (s) => s.port?.state === 'ready' },
     {
-      say: t('Lista. Toca «Explorar» y luego «Visitar».'),
+      say: t('Ready. Tap «Explore» and then «Visit».'),
       target: () => portButton(0),
       done: () => on('frameCard'),
       act: async () => { if (!on('portCard')) await tap($('bExplore')); await tap(portButton(0)); },
     },
-    { say: t('Esto es lo que ha hecho el agente. En el juego de verdad se sirve desde tu ordenador. Ciérralo cuando quieras.'), target: () => $('frameX'), done: () => !on('frameCard'), read: 5000 },
+    { say: t('This is what the agent made. In the real game it is served from your computer. Close it whenever you like.'), target: () => $('frameX'), done: () => !on('frameCard'), read: 5000 },
     {
-      say: t('Por último, el puerto de GitHub: copia cada versión en un repo tuyo. Aquí es de prueba y no pide nada.'),
+      say: t('Last, the GitHub port: it copies every version to a repo of yours. Here it\'s a demo and asks for nothing.'),
       target: () => portButton(1),
       done: (s) => s.remote?.state === 'ok',
       read: 3500,
       act: async () => { if (!on('portCard')) await tap($('bExplore')); await tap(portButton(1)); },
     },
-    { say: t('¡Tutorial completado! Para jugar con agentes de verdad, instálalo en tu ordenador: es gratis y de código abierto. Y cuéntame qué te ha parecido: es un prototipo y tu opinión me ayuda mucho.'), next: t('Seguir jugando'), read: 6000 },
+    { say: t('Tutorial complete! To play with real agents, install it on your computer: it\'s free and open source. And tell me what you thought: it\'s a prototype and your feedback helps a lot.'), next: t('Keep playing'), read: 6000 },
   ];
 
   let i = -1;
@@ -146,7 +146,7 @@ export function startGuide(getState: () => WorldState, subscribe: (l: () => void
         a.textContent = label;
         return a;
       };
-      buttons.unshift(link(FEEDBACK_URL, t('Dar tu opinión')), link(REPO_URL, t('Instalarlo (GitHub)')));
+      buttons.unshift(link(FEEDBACK_URL, t('Give feedback')), link(REPO_URL, t('Install it (GitHub)')));
     }
     row.replaceChildren(...buttons);
     row.hidden = !buttons.length;

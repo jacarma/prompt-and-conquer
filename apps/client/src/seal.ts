@@ -32,7 +32,7 @@ export function fromB64url(s: string): Uint8Array {
 /** Seals `secret` for the holder of `publicKey` (base64url, 32 bytes). */
 export function seal(publicKey: string, secret: string): Sealed {
   const to = fromB64url(publicKey);
-  if (to.length !== 32) throw new Error('clave pública no válida');
+  if (to.length !== 32) throw new Error('invalid public key');
   const eph = x25519.utils.randomSecretKey();
   const ephPub = x25519.getPublicKey(eph);
   const shared = x25519.getSharedSecret(eph, to);

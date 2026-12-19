@@ -22,9 +22,9 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const eur = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 
 const BRIDGE_STATUS: Record<Exclude<BridgeStatus, 'live' | 'unpaired'>, string> = {
-  connected: t('Conectado con los agentes.'),
-  disconnected: t('Sin conexión con el bridge. Reintentando…'),
-  'answer-failed': t('La respuesta no llegó al bridge. Vuelve a intentarlo.'),
+  connected: t('Connected to the agents.'),
+  disconnected: t('No connection to the bridge. Retrying…'),
+  'answer-failed': t('The answer didn\'t reach the bridge. Try again.'),
 };
 
 function toast(msg: string) {
@@ -89,7 +89,7 @@ async function main() {
   }
   const models = await loadModels((done, total) => {
     $('lbar').style.width = `${(done / total) * 100}%`;
-    $('ltxt').textContent = t('{done} / {total} modelos', { done, total });
+    $('ltxt').textContent = t('{done} / {total} models', { done, total });
   });
   const backend = kind === 'bridge'
     ? bridgeBackend(base, (s) => {
@@ -111,15 +111,15 @@ async function main() {
   if (at?.length === 2 && at.every(Number.isFinite)) world.lookAt(at[0]!, at[1]!, Number(params.get('zoom')) || undefined);
   const card = createDecisionCard(store.get, (id, choice, text) => {
     store.decide(id, choice, text);
-    toast(t('Orden enviada.'));
+    toast(t('Order sent.'));
   });
   // The order box: something new, or an improvement of a building (improving ≠ undefined).
   let improving: string | undefined;
   const openSheet = (moduleId?: string, name?: string) => {
     card.close();
     improving = moduleId;
-    $('orderQ').textContent = name ? t('¿Qué mejoramos de «{name}»?', { name }) : t('¿Qué construimos?');
-    orderGo.textContent = name ? t('Mejorar') : t('Encargar');
+    $('orderQ').textContent = name ? t('What shall we improve in «{name}»?', { name }) : t('What shall we build?');
+    orderGo.textContent = name ? t('Improve') : t('Order');
     sheet.classList.add('on');
     orderText.focus();
   };
@@ -142,17 +142,17 @@ async function main() {
   world.onFrame = ({ fps, calls, idle }) => {
     $('fps').textContent = String(fps);
     $('calls').textContent = String(calls);
-    $('pstate').textContent = idle ? t('en reposo: GPU parada') : t('activo (30 fps máx.)');
+    $('pstate').textContent = idle ? t('idle: GPU stopped') : t('active (30 fps max.)');
   };
 
   store.subscribe((state, prev) => {
     world.sync(state);
     card.sync(state);
     modCard.sync();
-    $('day').textContent = t('Día {n}', { n: state.day });
+    $('day').textContent = t('Day {n}', { n: state.day });
     $('budget').textContent = `${eur.format(state.budget.spentEur)} / ${eur.format(state.budget.limitEur)}`;
     const n = Object.keys(state.agents).length;
-    $('agents').textContent = n === 1 ? t('1 agente') : t('{n} agentes', { n });
+    $('agents').textContent = n === 1 ? t('1 agent') : t('{n} agents', { n });
     const badge = $('badge');
     badge.textContent = String(state.decisions.length);
     badge.classList.toggle('off', state.decisions.length === 0);
@@ -170,7 +170,7 @@ async function main() {
     rulesCard?.close();
     portCard.close();
     if (card.isOpen()) card.close();
-    else if (!card.open()) toast(t('No hay decisiones pendientes.'));
+    else if (!card.open()) toast(t('No pending decisions.'));
   });
   $('bBuild').addEventListener('click', () => {
     if (sheet.classList.contains('on')) return closeSheet();
@@ -189,7 +189,7 @@ async function main() {
     if (error) return toast(error);
     orderText.value = '';
     closeSheet();
-    toast(improving ? t('Mejora encargada. El agente te preguntará lo que necesite.') : t('Encargo enviado. El agente te preguntará lo que necesite.'));
+    toast(improving ? t('Improvement ordered. The agent will ask you what it needs.') : t('Order sent. The agent will ask you what it needs.'));
   });
   // Ajustes: the gear. On a first start without any provider key, it opens by itself.
   const gear = $('bSettings');

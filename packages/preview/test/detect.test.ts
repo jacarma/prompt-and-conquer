@@ -31,5 +31,5 @@ test('what the agent says in .pac/preview.json wins, within the checkout', () =>
 });
 
 test('nothing to run', () => {
-  assert.deepEqual(detect(files({ 'README.md': '# x' })), { kind: 'none', reason: 'No hay index.html, package.json ni .pac/preview.json en la raíz' });
+  assert.deepEqual(detect(files({ 'README.md': '# x' })), { kind: 'none', reason: 'No index.html, package.json or .pac/preview.json at the root' });
 });

@@ -79,7 +79,7 @@ export function createOverlay(
       const fire = m.incidents.length > 0;
       tag.className = `tag px pick${fire ? ' fire' : ''}${m.status === 'done' ? '' : ' wip'}`;
       // No percentage: an agent's work can't be measured honestly before it's done.
-      text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · ${t('EN OBRA')}`);
+      text(tag, m.status === 'done' ? m.name.toUpperCase() : `${m.name.toUpperCase()} · ${t('UNDER CONSTRUCTION')}`);
       const spot = world.labelSpot(state, m.id, where) ?? layout.rel(m.tile.x, m.tile.z + 0.55, 0.15);
       const p = project(spot);
       const s = sizeOf(tag);
@@ -113,14 +113,14 @@ export function createOverlay(
     for (const a of Object.values(state.agents)) {
       const pos = world.dronePos(a.id);
       if (!pos) continue;
-      if (a.activity && a.activity !== t('En el campamento')) {
+      if (a.activity && a.activity !== t('At the camp')) {
         const tag = el(`act:${a.id}`, div('tag act'));
         text(tag, a.activity);
         at(tag, project(pos.clone().setY(pos.y - 0.35)));
       }
       const decision = state.decisions.find((d) => d.threadId === a.id);
       if (decision) {
-        const mk = marker(`mark:agent:${a.id}`, 'ask', t('El agente te pregunta algo'), () => {
+        const mk = marker(`mark:agent:${a.id}`, 'ask', t('The agent is asking you something'), () => {
           onMarker(getState().decisions.find((d) => d.threadId === a.id)?.interruptId ?? null);
         });
         at(mk, project(pos.clone().setY(pos.y + 0.3)), true);
@@ -135,7 +135,7 @@ export function createOverlay(
       at(tag, project(pos));
       const decision = state.decisions.find((d) => d.territoryId === ter.id);
       if (decision) {
-        const mk = marker(`mark:ter:${ter.id}`, 'ask', t('Decisión sobre {name}', { name: ter.name }), () => onMarker(decision.interruptId));
+        const mk = marker(`mark:ter:${ter.id}`, 'ask', t('Decision about {name}', { name: ter.name }), () => onMarker(decision.interruptId));
         at(mk, project(pos.clone().setY(1.6)), true);
       }
     }
@@ -144,17 +144,17 @@ export function createOverlay(
     const harborUsed = discovered.some((ter) => ter.tile.x === harbor.x - layout.map.base.x && ter.tile.z === harbor.z - layout.map.base.z);
     if (!harborUsed && !state.port) {
       const coast = el('way:harbor', div('tag px fog'));
-      text(coast, t('COSTA · SIN PUERTO'));
+      text(coast, t('COAST · NO PORT'));
       at(coast, project(layout.abs(harbor.x, harbor.z, 0.6)));
     }
     // The ports, once opened (closed ones too): their name and state; tapping opens their card.
     const p = state.port, r = state.remote;
     const ports: [PortKind, string, string | undefined][] = [
-      ['preview', t('PUERTO PREVIEW'), !p ? undefined
-        : p.state === 'closed' ? t('CERRADO') : p.state === 'ready' ? t('ABIERTO') : p.state === 'building' ? t('PREPARANDO')
-        : p.state === 'failed' ? t('AVERIADO') : t('SIN NADA QUE MOSTRAR')],
-      ['github', t('PUERTO GITHUB'), !r ? undefined
-        : r.state === 'closed' ? t('CERRADO') : r.state === 'copying' ? t('COPIANDO') : r.state === 'failed' ? t('NO SE PUDO COPIAR') : t('AL DÍA')],
+      ['preview', t('PREVIEW PORT'), !p ? undefined
+        : p.state === 'closed' ? t('CLOSED') : p.state === 'ready' ? t('OPEN') : p.state === 'building' ? t('PREPARING')
+        : p.state === 'failed' ? t('BROKEN') : t('NOTHING TO SHOW')],
+      ['github', t('GITHUB PORT'), !r ? undefined
+        : r.state === 'closed' ? t('CLOSED') : r.state === 'copying' ? t('COPYING') : r.state === 'failed' ? t('COULDN\'T COPY') : t('UP TO DATE')],
     ];
     for (const [kind, name, state2] of ports) {
       if (!state2) continue;
@@ -165,7 +165,7 @@ export function createOverlay(
         b.addEventListener('click', () => onPort(kind));
         return b;
       });
-      tag.classList.toggle('shut', state2 === t('CERRADO'));
+      tag.classList.toggle('shut', state2 === t('CLOSED'));
       text(tag, `${name}\n${state2}`);
       const spot = world.portTile(kind);
       at(tag, project(layout.abs(spot.x, spot.z, 1.9)), true);
@@ -178,11 +178,11 @@ export function createOverlay(
       b.addEventListener('click', onShip);
       return b;
     });
-    text(ship, state.queue ? t('NAVE · {n} EN COLA', { n: state.queue }) : t('NAVE'));
+    text(ship, state.queue ? t('SHIP · {n} QUEUED', { n: state.queue }) : t('SHIP'));
     ship.classList.toggle('hid', world.landingNow);
     at(ship, project(world.shipLabelSpot()));
     const gate = el('way:pass', div('tag px fog'));
-    text(gate, t('PASO · SIN DEFENSAS'));
+    text(gate, t('PASS · UNDEFENDED'));
     at(gate, project(layout.abs(pass.x, layout.map.rangeEnd, 0.6)));
 
     for (const [key, e] of els) if (!seen.has(key)) { e.remove(); els.delete(key); }

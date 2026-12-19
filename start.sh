@@ -12,7 +12,12 @@
 set -e
 cd "$(dirname "$0")/infra/sandbox"
 
+# The computer's language: Spanish if it says so, English otherwise. In WSL,
+# Windows' own (Linux there usually has none, C.UTF-8).
 case "${LC_ALL:-${LANG:-}}" in es*) es=1 ;; *) es= ;; esac
+if [ -z "$es" ] && grep -qi microsoft /proc/version 2>/dev/null; then
+  case "$(powershell.exe -NoProfile -Command '(Get-Culture).Name' 2>/dev/null | tr -d '\r')" in es*) es=1 ;; esac
+fi
 say() { if [ -n "$es" ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 
 if ! docker compose version >/dev/null 2>&1; then
@@ -32,6 +37,9 @@ if [ ! -f .env ]; then
   cp .env.example .env
   pw=$(openssl rand -hex 24 2>/dev/null || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
   sed -i.bak "s/^OPENCODE_SERVER_PASSWORD=.*/OPENCODE_SERVER_PASSWORD=$pw/" .env && rm -f .env.bak
+  # The game starts in this computer's language (⚙ changes it).
+  if [ -n "$es" ]; then sed -i.bak "s/^PAC_LANG=.*/PAC_LANG=es/" .env; else sed -i.bak "s/^PAC_LANG=.*/PAC_LANG=en/" .env; fi
+  rm -f .env.bak
 fi
 
 set_env() {
@@ -205,7 +213,7 @@ if grep -q '^PAC_BIND=0.0.0.0' .env; then
     say "" ""
     say "En el móvil (misma Wi-Fi): escanea el QR. Quien lo vea puede jugar: enséñaselo solo a tu móvil." \
         "On the phone (same Wi-Fi): scan the QR. Whoever sees it can play: show it only to your phone."
-    pair "http://$ip:8080/" | grep -v '^Ojo:'
+    pair "http://$ip:8080/" | grep -v '^Note:'
     if [ -n "$wsl" ]; then
       say "Si el móvil no carga: en Windows, la Wi-Fi tiene que ser una red «privada», y el firewall tiene que dejar pasar a Docker Desktop." \
           "If the phone doesn't load: on Windows, the Wi-Fi has to be a «private» network, and the firewall has to let Docker Desktop through."
@@ -238,7 +246,7 @@ if grep -q '^COMPOSE_PROFILES=.*tailscale' .env; then
       if ts status --json --peers=false | tr -d ' \n' | grep -q "\"CertDomains\":\[[^]]*\"$host\""; then
         say "Fuera de casa (Tailscale): https://$host/. En el móvil, con Tailscale encendido, escanea el QR. Quien lo vea puede jugar: enséñaselo solo a tu móvil." \
             "Away from home (Tailscale): https://$host/. On the phone, with Tailscale on, scan the QR. Whoever sees it can play: show it only to your phone."
-        pair "https://$host/" | grep -v '^Ojo:'
+        pair "https://$host/" | grep -v '^Note:'
       else
         say "Tailscale está conectado como $host, pero falta HTTPS: en https://login.tailscale.com/admin/dns, «HTTPS Certificates» → Enable." \
             "Tailscale is connected as $host, but HTTPS is missing: at https://login.tailscale.com/admin/dns, «HTTPS Certificates» → Enable."

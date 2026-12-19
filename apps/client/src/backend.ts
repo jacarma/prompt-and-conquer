@@ -106,9 +106,9 @@ export async function createWorld(base: string, name: string): Promise<{ id: str
   try {
     const r = await fetch(new URL('worlds', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ name }) });
     const b = (await r.json().catch(() => null)) as { world?: { id?: unknown } } | null;
-    return r.ok && typeof b?.world?.id === 'string' ? { id: b.world.id } : { error: t('No se pudo crear el mundo.') };
+    return r.ok && typeof b?.world?.id === 'string' ? { id: b.world.id } : { error: t('The world couldn\'t be created.') };
   } catch {
-    return { error: t('No se pudo crear el mundo.') };
+    return { error: t('The world couldn\'t be created.') };
   }
 }
 
@@ -118,7 +118,7 @@ export function simulatorBackend(opts: { speed?: number; scenario?: keyof typeof
   return {
     on: (l) => sim.on(l),
     resume: (input) => sim.resume(input),
-    order: async () => t('Los encargos van a agentes de verdad: abre el juego desde el bridge.'),
+    order: async () => t('Orders go to real agents: open the game from the bridge.'),
     start: () => { void sim.run(scenario); },
   };
 }
@@ -213,7 +213,7 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
     try {
       const r = await fetch(new URL(path, base), { method: 'POST', headers: authHeaders() });
       if (r.status === 401) onStatus('unpaired');
-      return r.ok ? undefined : t('El puerto no contesta. Vuelve a intentarlo.');
+      return r.ok ? undefined : t('The port doesn\'t answer. Try again.');
     } catch {
       return failed;
     }
@@ -224,9 +224,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
       if (r.status === 401) onStatus('unpaired');
       if (r.ok) return undefined;
       const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
-      return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+      return typeof b?.message === 'string' ? b.message : t('The bridge answered {status}.', { status: r.status });
     } catch {
-      return t('No se pudo hablar con el bridge.');
+      return t('Couldn\'t talk to the bridge.');
     }
   }
   const listeners = new Set<(e: AguiEvent) => void>();
@@ -249,8 +249,8 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
         .catch(() => onStatus('answer-failed'));
     },
     port: {
-      open: () => portCall('port/open', t('No se pudo abrir el puerto.')),
-      close: () => portCall('port/close', t('No se pudo cerrar el puerto.')),
+      open: () => portCall('port/open', t('The port couldn\'t be opened.')),
+      close: () => portCall('port/close', t('The port couldn\'t be closed.')),
       async enter(path = '/') {
         try {
           const [info, r] = await Promise.all([
@@ -258,7 +258,7 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
             fetch(new URL('port/ticket', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ path }) }),
           ]);
           if (r.status === 401) onStatus('unpaired');
-          if (!r.ok || !info.port) return { error: t('El puerto no está disponible.') };
+          if (!r.ok || !info.port) return { error: t('The port isn\'t available.') };
           const { path: way } = (await r.json()) as { path: string };
           // Its own origin: same host, its own port (or the address it was given, e.g. through Tailscale).
           // Through Tailscale (HTTPS) it has an HTTPS port of its own.
@@ -266,7 +266,7 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           const origin = info.port.url?.replace(/\/$/, '') ?? `${location.protocol}//${location.hostname}:${portNumber}`;
           return { url: origin + way };
         } catch {
-          return { error: t('No se pudo entrar en el puerto.') };
+          return { error: t('Couldn\'t get into the port.') };
         }
       },
     },
@@ -276,9 +276,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           const r = await fetch(new URL('settings', root), { headers: authHeaders(), cache: 'no-store' });
           if (r.status === 401) onStatus('unpaired');
           const b = (await r.json().catch(() => null)) as (SettingsInfo & { message?: string }) | null;
-          return r.ok && b ? b : { error: b?.message ?? t('No se pudieron leer los ajustes.') };
+          return r.ok && b ? b : { error: b?.message ?? t('The settings couldn\'t be read.') };
         } catch {
-          return { error: t('No se pudo hablar con el bridge.') };
+          return { error: t('Couldn\'t talk to the bridge.') };
         }
       },
       async save(body) {
@@ -287,9 +287,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           if (r.status === 401) onStatus('unpaired');
           if (r.ok) return undefined;
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
-          return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+          return typeof b?.message === 'string' ? b.message : t('The bridge answered {status}.', { status: r.status });
         } catch {
-          return t('No se pudo hablar con el bridge.');
+          return t('Couldn\'t talk to the bridge.');
         }
       },
     },
@@ -299,9 +299,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           const r = await fetch(new URL('push', root), { headers: authHeaders(), cache: 'no-store' });
           if (r.status === 401) onStatus('unpaired');
           const b = (await r.json().catch(() => null)) as { publicKey?: unknown } | null;
-          return r.ok && typeof b?.publicKey === 'string' ? b.publicKey : { error: t('Este bridge no envía notificaciones: actualízalo.') };
+          return r.ok && typeof b?.publicKey === 'string' ? b.publicKey : { error: t('This bridge doesn\'t send notifications: update it.') };
         } catch {
-          return { error: t('No se pudo hablar con el bridge.') };
+          return { error: t('Couldn\'t talk to the bridge.') };
         }
       },
       subscribe: (sub) => pushCall('push/subscribe', sub),
@@ -316,9 +316,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           // 404: an older bridge, or one with no Tailscale socket.
           if (r.status === 404) return { state: 'off', dnsAdmin: '' };
           const b = (await r.json().catch(() => null)) as TailscaleInfo | null;
-          return r.ok && b ? b : { error: t('No se pudo leer el estado de Tailscale.') };
+          return r.ok && b ? b : { error: t('Couldn\'t read Tailscale\'s status.') };
         } catch {
-          return { error: t('No se pudo hablar con el bridge.') };
+          return { error: t('Couldn\'t talk to the bridge.') };
         }
       },
     },
@@ -328,9 +328,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           const r = await fetch(new URL('rules', base), { headers: authHeaders(), cache: 'no-store' });
           if (r.status === 401) onStatus('unpaired');
           const b = (await r.json().catch(() => null)) as RulesInfo | null;
-          return r.ok && b ? b : { error: t('No se pudieron leer las normas.') };
+          return r.ok && b ? b : { error: t('The rules couldn\'t be read.') };
         } catch {
-          return { error: t('No se pudo hablar con el bridge.') };
+          return { error: t('Couldn\'t talk to the bridge.') };
         }
       },
       async save(body) {
@@ -339,9 +339,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
           if (r.status === 401) onStatus('unpaired');
           if (r.ok) return undefined;
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
-          return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+          return typeof b?.message === 'string' ? b.message : t('The bridge answered {status}.', { status: r.status });
         } catch {
-          return t('No se pudo hablar con el bridge.');
+          return t('Couldn\'t talk to the bridge.');
         }
       },
     },
@@ -351,7 +351,7 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
         let secret: { sealed: Sealed } | { token: string };
         if (key) secret = { sealed: seal(key, token) };
         else if (onThisMachine()) secret = { token };
-        else return t('Este dispositivo se emparejó sin la clave para cifrar: vuelve a escanear el QR del juego.');
+        else return t('This device was paired without the encryption key: scan the game\'s QR again.');
         try {
           const r = await fetch(new URL('github/open', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ url, ...secret }) });
           if (r.status === 401) onStatus('unpaired');
@@ -361,18 +361,18 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
             return choose.length ? { choose } : undefined;
           }
           const b = (await r.json().catch(() => null)) as { message?: unknown } | null;
-          return typeof b?.message === 'string' ? b.message : t('El bridge contestó {status}.', { status: r.status });
+          return typeof b?.message === 'string' ? b.message : t('The bridge answered {status}.', { status: r.status });
         } catch {
-          return t('No se pudo hablar con el bridge.');
+          return t('Couldn\'t talk to the bridge.');
         }
       },
       async close() {
         try {
           const r = await fetch(new URL('github/close', base), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: '{}' });
           if (r.status === 401) onStatus('unpaired');
-          return r.ok ? undefined : t('No se pudo cerrar el puerto de GitHub.');
+          return r.ok ? undefined : t('The GitHub port couldn\'t be closed.');
         } catch {
-          return t('No se pudo cerrar el puerto de GitHub.');
+          return t('The GitHub port couldn\'t be closed.');
         }
       },
     },
@@ -382,9 +382,9 @@ export function bridgeBackend(root: string, onStatus: (s: BridgeStatus) => void 
         if (r.ok) return undefined;
         if (r.status === 401) onStatus('unpaired');
         const body = (await r.json().catch(() => null)) as { message?: unknown } | null;
-        return typeof body?.message === 'string' ? body.message : t('El bridge no aceptó el encargo ({status}).', { status: r.status });
+        return typeof body?.message === 'string' ? body.message : t('The bridge didn\'t accept the order ({status}).', { status: r.status });
       } catch {
-        return t('El encargo no llegó al bridge. Vuelve a intentarlo.');
+        return t('The order didn\'t reach the bridge. Try again.');
       }
     },
     start() {

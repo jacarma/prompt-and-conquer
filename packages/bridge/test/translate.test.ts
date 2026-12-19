@@ -34,28 +34,28 @@ function harness() {
 const busy = (turn: string): HarnessEvent => ({ type: 'busy', unit: U, turn });
 const tool = (turn: string, phase: 'start' | 'end', name: string, id: string, args?: Record<string, unknown>): HarnessEvent => ({ type: 'tool', unit: U, turn, id, name, phase, ...(args ? { args } : {}) });
 const end = (turn: string, state: 'final' | 'error' | 'aborted' = 'final', error?: string): HarnessEvent => ({ type: 'turn_end', unit: U, turn, state, ...(error ? { error } : {}) });
-const approval = (id: string, extra: Partial<HarnessApproval> = {}): HarnessApproval => ({ id, unit: U, question: 'Quiere ejecutar: npm install left-pad', kind: 'build', replies: ['once', 'always', 'reject'], ...extra });
-const deploy = { header: 'Construir', question: '¿Dónde despliego la landing?', options: [{ label: 'Staging (Recommended)', description: 'Sin riesgo' }, { label: 'Producción', description: 'La ve todo el mundo' }] };
+const approval = (id: string, extra: Partial<HarnessApproval> = {}): HarnessApproval => ({ id, unit: U, question: 'It wants to run: npm install left-pad', kind: 'build', replies: ['once', 'always', 'reject'], ...extra });
+const deploy = { header: 'Build', question: '¿Dónde despliego la landing?', options: [{ label: 'Staging (Recommended)', description: 'Sin riesgo' }, { label: 'Producción', description: 'La ve todo el mundo' }] };
 const prompt = (id: string, questions: HarnessQuestion['questions'] = [deploy]): HarnessQuestion => ({ id, unit: U, questions });
 
 test('a turn starts, uses tools, and ends', () => {
   const h = harness();
   h.on(busy('t1'));
   h.on(tool('t1', 'start', 'bash', 'c1', { command: 'npm test' }));
-  assert.equal(h.world.agents[U]?.activity, 'Ejecutando: npm test');
+  assert.equal(h.world.agents[U]?.activity, 'Running: npm test');
   h.on(tool('t1', 'end', 'bash', 'c1'));
   h.on(end('t1'));
   assert.deepEqual(h.events.map((e) => e.type), ['RUN_STARTED', 'CUSTOM', 'CUSTOM', 'TOOL_CALL_START', 'TOOL_CALL_END', 'RUN_FINISHED', 'CUSTOM']);
   assert.equal(Object.values(h.world.runs)[0]?.status, 'finished');
-  assert.equal(h.world.agents[U]?.activity, 'En el campamento');
+  assert.equal(h.world.agents[U]?.activity, 'At the camp');
 });
 
 test('what the unit says it is doing comes from the tool', () => {
-  assert.equal(toolActivity('write', { filePath: '/workspace/src/index.html' }), 'Escribiendo index.html');
-  assert.equal(toolActivity('read', { filePath: '/workspace/a.ts' }), 'Leyendo a.ts');
-  assert.equal(toolActivity('question'), 'Preguntándote');
-  assert.equal(toolActivity('todowrite'), 'Apuntando el plan');
-  assert.equal(toolActivity('bash', { command: 'git add .\ngit commit' }), 'Ejecutando: git add .');
+  assert.equal(toolActivity('write', { filePath: '/workspace/src/index.html' }), 'Writing index.html');
+  assert.equal(toolActivity('read', { filePath: '/workspace/a.ts' }), 'Reading a.ts');
+  assert.equal(toolActivity('question'), 'Asking you');
+  assert.equal(toolActivity('todowrite'), 'Writing down the plan');
+  assert.equal(toolActivity('bash', { command: 'git add .\ngit commit' }), 'Running: git add .');
 });
 
 test('an approval mid-turn becomes a decision; answering it sends the reply and the turn goes on', () => {
@@ -64,10 +64,10 @@ test('an approval mid-turn becomes a decision; answering it sends the reply and 
   h.on({ type: 'approval', approval: approval('ap1', { detail: 'Instala paquetes de npm' }) });
   const d = h.world.decisions[0];
   assert.ok(d);
-  assert.equal(d.question, 'Quiere ejecutar: npm install left-pad');
+  assert.equal(d.question, 'It wants to run: npm install left-pad');
   assert.equal(d.risk, 'Instala paquetes de npm');
-  assert.deepEqual(d.options.map((o) => o.label), ['Permitir esta vez', 'Permitir siempre', 'Denegar']);
-  assert.equal(h.world.agents[U]?.activity, 'Esperando tu decisión');
+  assert.deepEqual(d.options.map((o) => o.label), ['Allow this time', 'Always allow', 'Deny']);
+  assert.equal(h.world.agents[U]?.activity, 'Waiting for your decision');
 
   assert.deepEqual(h.decide('ap1', 'once'), [{ type: 'approve', id: 'ap1', reply: 'once' }]);
   assert.equal(h.world.decisions.length, 0);
@@ -84,7 +84,7 @@ test('approvals of one unit travel together; cancelling or an unknown choice rej
   const h = harness();
   h.on(busy('t1'));
   h.on({ type: 'approval', approval: approval('ap1') });
-  h.on({ type: 'approval', approval: approval('ap2', { question: 'Quiere ejecutar: git push', replies: ['once', 'reject'] }) });
+  h.on({ type: 'approval', approval: approval('ap2', { question: 'It wants to run: git push', replies: ['once', 'reject'] }) });
   assert.deepEqual(h.world.decisions.map((d) => d.interruptId), ['ap1', 'ap2']);
   assert.equal(new Set(h.world.decisions.map((d) => d.runId)).size, 1);
   assert.deepEqual(h.decide('ap1', 'always'), [], 'no partial resumes');
@@ -102,7 +102,7 @@ test('an approval settled elsewhere leaves the map; a late answer to it is rejec
   const runId = h.world.decisions[0]!.runId;
   h.on({ type: 'settled', id: 'ap1' });
   assert.equal(h.world.decisions.length, 0);
-  assert.equal(h.world.agents[U]?.activity, 'Trabajando');
+  assert.equal(h.world.agents[U]?.activity, 'Working');
   const out = h.tr.resume({ threadId: U, runId, resume: [{ interruptId: 'ap1', status: 'resolved', payload: { choice: 'once' } }] });
   assert.deepEqual(out.calls, []);
   assert.equal(out.events[0]?.type, 'RUN_ERROR');
@@ -143,7 +143,7 @@ test('a question becomes a decision, with its own words as a way out; the answer
   assert.deepEqual(d.options.map((o) => [o.id, o.label, o.detail]), [
     ['Staging (Recommended)', 'Staging', 'Sin riesgo'],
     ['Producción', 'Producción', 'La ve todo el mundo'],
-    ['__own', 'Otra respuesta', undefined],
+    ['__own', 'Another answer', undefined],
   ]);
   assert.equal(d.recommended, 'Staging (Recommended)');
   assert.equal(d.kind, 'build');
@@ -210,6 +210,6 @@ test('after a restart, decisions left open in the log are closed', () => {
 });
 
 test('decision kinds read from the header, in Spanish or English', () => {
-  assert.deepEqual(['Construir', 'Defensa', 'Conquista'].map(headerKind), ['build', 'defense', 'conquest']);
+  assert.deepEqual(['Build', 'Defensa', 'Conquista'].map(headerKind), ['build', 'defense', 'conquest']);
   assert.deepEqual(['Build', 'Defence', 'Defense', 'Conquest'].map(headerKind), ['build', 'defense', 'defense', 'conquest']);
 });

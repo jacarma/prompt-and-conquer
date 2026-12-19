@@ -1,8 +1,8 @@
 {
   "name": "Prompt & Conquer",
   "short_name": "P&C",
-  "description": "Dirige a tus agentes de IA como en un juego de estrategia.",
-  "lang": "es",
+  "description": "Steer AI coding agents like a strategy game, from your phone.",
+  "lang": "en",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -112,7 +112,7 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
       const why = e instanceof Error ? e.message : String(e);
       // A lost message would leave its order waiting forever: the player decides.
       if (c.type === 'send') apply(orders.undelivered(c.unit, why));
-      else log.append({ type: 'RUN_ERROR', message: tr('{harness} no aceptó la respuesta: {why}', { harness: harness.name, why }) });
+      else log.append({ type: 'RUN_ERROR', message: tr('{harness} didn\'t accept the answer: {why}', { harness: harness.name, why }) });
     });
   };
   apply = (step: Step) => {
@@ -124,12 +124,12 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
       if (next.events.length || next.calls.length) apply(next);
     }
   };
-  const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: tr('Error con el encargo: {error}', { error: e instanceof Error ? e.message : String(e) }) }));
+  const applyLater = (p: Promise<Step>) => p.then(apply, (e: unknown) => log.append({ type: 'RUN_ERROR', message: tr('Error with the order: {error}', { error: e instanceof Error ? e.message : String(e) }) }));
 
   let lastStatus = '';
   let connected = false;
   const onStatus = (s: HarnessStatus) => {
-    const line = s.state === 'connected' ? tr('Conectado con {harness}', { harness: harness.name }) : tr('Sin conexión con {harness}', { harness: harness.name });
+    const line = s.state === 'connected' ? tr('Connected to {harness}', { harness: harness.name }) : tr('No connection to {harness}', { harness: harness.name });
     connected = s.state === 'connected';
     console.log(`[bridge] ${tag} ${line}${s.state === 'disconnected' ? ` (${s.reason})` : ''}`);
     // Only transitions reach the game log, not every reconnect attempt.
@@ -150,7 +150,7 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
       }
       // A subscription whose session couldn't be renewed, or a key that stopped working: the player signs in again.
       if (e.type === 'turn_end' && e.error && /\b401\b|unauthori[sz]ed|invalid[ _-]?(api[ _-]?)?(key|token)|expired|authentication/i.test(e.error)) {
-        publish([gameEvent('game:notice', { message: tr('El proveedor del modelo no acepta la sesión o la clave: en el ordenador, vuelve a iniciarla con ./start.sh --provider') })]);
+        publish([gameEvent('game:notice', { message: tr('The model provider doesn\'t accept the session or the key: on the computer, sign in again with ./start.sh --provider') })]);
       }
       if (e.type === 'turn_end') {
         applyLater(orders.turnEnded({ unit: e.unit, state: e.state, ...(e.text !== undefined ? { text: e.text } : {}), ...(e.error ? { error: e.error } : {}) }));
@@ -173,7 +173,7 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
         const j = JSON.stringify(r);
         if (j === lastRemoteJson) return;
         lastRemoteJson = j;
-        const notice = r.state === 'failed' ? tr('GitHub: no se pudo copiar main: {error}', { error: r.error ?? 'error' }) : r.state === 'closed' ? tr('El puerto de GitHub, cerrado: ya no se copia nada.') : undefined;
+        const notice = r.state === 'failed' ? tr('GitHub: main couldn\'t be copied: {error}', { error: r.error ?? 'error' }) : r.state === 'closed' ? tr('The GitHub port, closed: nothing is copied any more.') : undefined;
         publish([gameEvent('game:remote', r), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
       },
     });
@@ -188,9 +188,9 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
   };
   if (repoDir) {
     void ensureRepo(repoDir).then(() => readRulesFile(repoDir)).then((f) => {
-      if (!f.main) return saveRules(withRules('', DEFAULT_RULES, bridgeLang()), tr('Normas del proyecto, las de partida'));
+      if (!f.main) return saveRules(withRules('', DEFAULT_RULES, bridgeLang()), tr('Project rules, the starting ones'));
       return undefined;
-    }).catch((e: unknown) => console.error(`[bridge] ${tag} normas de partida`, e));
+    }).catch((e: unknown) => console.error(`[bridge] ${tag} starting rules`, e));
   }
 
   // The port. The one preview serves the world being looked at; what it says counts here
@@ -210,10 +210,10 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
       lastPortState = p;
       const short = p.sha ? ` (${p.sha.slice(0, 7)})` : '';
       const notice =
-        p.state === 'ready' ? tr('El puerto: versión nueva lista{sha}', { sha: short })
-        : p.state === 'failed' ? tr('El puerto: la versión{sha} no arranca: {error}', { sha: short, error: p.error ?? 'error' })
-        : p.state === 'unsupported' && was?.state !== 'unsupported' ? tr('El puerto no sabe qué enseñar: {error}', { error: p.error ?? '' })
-        : p.state === 'closed' ? tr('El puerto, cerrado')
+        p.state === 'ready' ? tr('The port: new version ready{sha}', { sha: short })
+        : p.state === 'failed' ? tr('The port: version{sha} doesn\'t start: {error}', { sha: short, error: p.error ?? 'error' })
+        : p.state === 'unsupported' && was?.state !== 'unsupported' ? tr('The port doesn\'t know what to show: {error}', { error: p.error ?? '' })
+        : p.state === 'closed' ? tr('The port, closed')
         : undefined;
       publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
       // A building whose version doesn't run isn't really standing: its agent can fix it.
@@ -227,9 +227,9 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
         for (const x of local) applyLater(orders.answer(x));
       },
       onOrder: (text, moduleId) => {
-        if (!connected) return { ok: false, status: 503, message: tr('Sin conexión con {harness}.', { harness: harness.name }) };
+        if (!connected) return { ok: false, status: 503, message: tr('No connection to {harness}.', { harness: harness.name }) };
         const r = orders.order(text, moduleId);
-        if ('unknown' in r) return { ok: false, status: 404, message: tr('Esa obra no la construyó un agente: no se puede mejorar desde aquí.') };
+        if ('unknown' in r) return { ok: false, status: 404, message: tr('That building wasn\'t built by an agent: it can\'t be improved from here.') };
         apply(r);
         return { ok: true };
       },
@@ -248,12 +248,12 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
           try {
             const now = (await readRulesFile(repoDir)).text ?? '';
             const text = 'text' in b ? b.text : withRules(now, b.rules, bridgeLang());
-            const done = await saveRules(text, tr('Normas del proyecto, cambiadas desde el juego'));
-            if (done) publish([gameEvent('game:notice', { message: tr('Normas guardadas: los drones las siguen desde su próximo encargo.') })]);
+            const done = await saveRules(text, tr('Project rules, changed from the game'));
+            if (done) publish([gameEvent('game:notice', { message: tr('Rules saved: the drones follow them from their next order.') })]);
             return undefined;
           } catch (e) {
-            console.error(`[bridge] ${tag} normas`, e);
-            return tr('No se pudieron guardar las normas.');
+            console.error(`[bridge] ${tag} rules`, e);
+            return tr('The rules couldn\'t be saved.');
           }
         },
       } } : {}),

@@ -4,11 +4,11 @@ import { t } from '../i18n.ts';
 
 const KIND_LABEL: Record<Module['kind'], string> = {
   web: 'WEB',
-  auth: t('ACCESO'),
+  auth: t('ACCESS'),
   api: 'API',
-  data: t('DATOS'),
-  payments: t('PAGOS'),
-  infra: t('INFRAESTRUCTURA'),
+  data: t('DATA'),
+  payments: t('PAYMENTS'),
+  infra: t('INFRASTRUCTURE'),
 };
 
 /**
@@ -28,13 +28,13 @@ export function createModuleCard(getState: () => WorldState, onImprove: (moduleI
     const m = current ? getState().modules[current] : undefined;
     if (!m) return close();
     const r = m.report ?? {};
-    kind.textContent = `${t('OBRA')} · ${KIND_LABEL[m.kind]}`;
+    kind.textContent = `${t('SITE')} · ${KIND_LABEL[m.kind]}`;
     name.textContent = m.name;
     const done = r.steps?.filter((st) => st.status === 'completed').length;
     status.textContent =
-      m.status === 'done' ? t('Construido.')
-      : m.status === 'building' ? (r.steps?.length ? t('En obra: {done} de {total} pasos hechos.', { done: done ?? 0, total: r.steps.length }) : t('En obra.')) + ' ' + t('Se termina cuando el agente lo da por construido y hay un commit nuevo en el repo.')
-      : t('Planificado.');
+      m.status === 'done' ? t('Built.')
+      : m.status === 'building' ? (r.steps?.length ? t('Under construction: {done} of {total} steps done.', { done: done ?? 0, total: r.steps.length }) : t('Under construction.')) + ' ' + t('It is finished when the agent says it is built and there is a new commit in the repo.')
+      : t('Planned.');
     plan.textContent = r.plan ?? '';
     // The agent's own step list: ✓ done, ▶ the one it is on.
     steps.replaceChildren(...(r.steps ?? []).map((st) => {

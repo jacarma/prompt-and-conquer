@@ -21,7 +21,7 @@ Mobile-first RTS-style client for steering AI agents. See README.md for the idea
 - Keep everything about the AG-UI interrupt draft inside `packages/protocol`.
 - Anything coming from agents reaches the DOM via `textContent`, never `innerHTML`.
 - Rendering is on demand: call `world.wake()` after changing the scene; never add an unconditional render loop.
-- Code and identifiers in English; user-facing copy in Spanish.
+- English first, Spanish as an option: code, identifiers and user-facing copy in English; each piece of copy goes through `t()` (client) or `tr()` (bridge) with its Spanish in `packages/protocol/src/i18n.ts` (a test fails if one is missing). Prompts to agents are in English and end with the player's language. Commit messages in English.
 
 ## Commands
 `pnpm test`, `pnpm typecheck`, `pnpm dev`.

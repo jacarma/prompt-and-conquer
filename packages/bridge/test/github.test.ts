@@ -40,11 +40,11 @@ test('the token must reach the repo, be fine-grained and do no more than content
     const c = await checkRepo(repo, 't', fakeApi(routes));
     assert.ok(!c.ok && re.test(c.message), JSON.stringify(c));
   };
-  await no({ '': [401] }, /no acepta el token/);
-  await no({ '': [404] }, /no existe/);
-  await no({ ...good, '': [200, {}, { 'x-oauth-scopes': 'repo' }] }, /token clásico/);
-  await no({ ...good, '/actions/secrets': [200, {}] }, /secretos/);
-  await no({ ...good, '/hooks': [200, []] }, /administrar/);
+  await no({ '': [401] }, /doesn't accept the token/);
+  await no({ '': [404] }, /doesn't exist/);
+  await no({ ...good, '': [200, {}, { 'x-oauth-scopes': 'repo' }] }, /classic token/);
+  await no({ ...good, '/actions/secrets': [200, {}] }, /secrets/);
+  await no({ ...good, '/hooks': [200, []] }, /administer/);
   await no({ '': [200, {}] }, /Contents/);
   await no({ ...good, '/branches?per_page=100': [200, [{ name: 'master', commit: { sha: 'x' } }]] }, /no «main»/);
 });
@@ -75,7 +75,7 @@ test('main is copied, never forced; the token never shows in errors', async () =
   git(work, 'commit', '-qam', 'dos');
   git(work, 'push', '-q', 'origin', 'main');
   const two = git(work, 'rev-parse', 'HEAD');
-  await assert.rejects(pushMain(world, github, 'secreto-123', two), (e: Error) => /no se sobrescriben/.test(e.message) && !e.message.includes('secreto-123'));
+  await assert.rejects(pushMain(world, github, 'secreto-123', two), (e: Error) => /aren't overwritten/.test(e.message) && !e.message.includes('secreto-123'));
   assert.ok(!(await isInMain(world, git(other, 'rev-parse', 'HEAD'))));
 });
 
@@ -101,7 +101,7 @@ test('the GitHub port copies each new main, keeps the token to itself, and close
     assert.equal(git(dir, `--git-dir=${github}`, 'rev-parse', 'main'), one);
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).pushed, one);
     assert.equal(statSync(file).mode & 0o777, 0o600);
-    assert.equal(await port.open('https://gitlab.com/ana/x', 'github_pat_0123456789abcdefghij'), 'Eso no parece un repo de GitHub (usuario/repo, o su dirección).');
+    assert.equal(await port.open('https://gitlab.com/ana/x', 'github_pat_0123456789abcdefghij'), 'That doesn\'t look like a GitHub repo (user/repo, or its address).');
     port.close();
     assert.deepEqual(seen.at(-1), { state: 'closed' });
     assert.throws(() => statSync(file));
@@ -114,6 +114,6 @@ test('the repos a token reaches', async () => {
   const answer = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
   assert.deepEqual(((await listRepos('t', answer([{ full_name: 'ana/tienda' }]))) as RepoRef[]).map((r) => r.web), ['https://github.com/ana/tienda']);
   assert.equal(((await listRepos('t', answer([{ full_name: 'ana/a' }, { full_name: 'ana/b' }]))) as RepoRef[]).length, 2);
-  assert.match((await listRepos('t', answer([]))) as string, /no llega a ningún repo/);
-  assert.match((await listRepos('t', answer({}, 401))) as string, /no acepta el token/);
+  assert.match((await listRepos('t', answer([]))) as string, /doesn't reach any repo/);
+  assert.match((await listRepos('t', answer({}, 401))) as string, /doesn't accept the token/);
 });
