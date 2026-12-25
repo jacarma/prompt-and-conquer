@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { Port } from '@pac/protocol';
+import type { ArchPiece, Port } from '@pac/protocol';
 
 /**
  * The port (the product's preview): its state, from the preview supervisor,
@@ -54,7 +54,24 @@ export function readPort(v: unknown): Port | undefined {
   if (s['kind'] === 'static' || s['kind'] === 'server') p.kind = s['kind'];
   if (typeof s['error'] === 'string') p.error = s['error'].slice(0, 300);
   if ((state === 'failed' || state === 'unsupported') && Array.isArray(s['log'])) p.log = s['log'].filter((l): l is string => typeof l === 'string').slice(-12);
+  const arch = readArch(s['arch']);
+  if (arch) p.arch = arch;
   return p;
+}
+
+const PIECE_STATES = new Set(['waiting', 'running', 'ok', 'failed', 'skipped']);
+/** The arch's pieces from the supervisor (agent-written names: clipped; the client shows them as text). */
+function readArch(v: unknown): ArchPiece[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: ArchPiece[] = [];
+  for (const x of v.slice(0, 12)) {
+    const o = typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : {};
+    if (typeof o['name'] !== 'string' || !PIECE_STATES.has(o['state'] as string)) continue;
+    const piece: ArchPiece = { name: o['name'].slice(0, 24), state: o['state'] as ArchPiece['state'] };
+    if (typeof o['ms'] === 'number' && o['ms'] >= 0) piece.ms = Math.round(o['ms']);
+    out.push(piece);
+  }
+  return out.length ? out : undefined;
 }
 
 /** Polls the supervisor; `on` gets the port whenever it changes. A port never opened counts as closed. */

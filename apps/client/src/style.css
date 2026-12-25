@@ -78,6 +78,18 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .pcard .light.off { background: #8a8a86; color: transparent; }
 .pcard .row { flex-wrap: wrap; align-items: center; margin-top: 14px; }
 .pcard .ask { flex-basis: 100%; font-size: 13px; color: #ffb48a; }
+.pcard .arch { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.pcard .arch b { font-size: 9px; color: #b9b4a3; }
+.pcard .arch .hint { margin: 0; font-size: 12px; color: #b9b4a3; }
+.pcard .arch ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pcard .arch li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.pcard .arch .mark { width: 16px; text-align: center; font-weight: bold; }
+.pcard .arch .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard .arch .ms { color: #b9b4a3; font-size: 12px; }
+.pcard .arch li.ok .mark { color: #5fd07a; }
+.pcard .arch li.failed { color: #ff9a6a; }
+.pcard .arch li.running .mark { color: #ffcf7a; }
+.pcard .arch li.waiting, .pcard .arch li.skipped { color: #8a8a86; }
 /* A shut port is greyed out but its button keeps its colour (and the tutorial's blue outline): a filter on
    the card would reach the button too, whatever the button says. */
 .pcard.shut { border-color: #34362f; }

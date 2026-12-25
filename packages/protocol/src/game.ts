@@ -47,6 +47,31 @@ export interface Port {
   /** Why it failed, or why there is nothing to run; and the end of the log. */
   error?: string;
   log?: string[];
+  /**
+   * The arch: the local CI every version passes before it is shown (the
+   * manifest's `check` and `test`). Absent: the project has no pieces yet.
+   */
+  arch?: ArchPiece[];
+}
+/**
+ * One of the arch's pieces, for the version in `sha`:
+ *   waiting  its turn hasn't come   running  it is being checked
+ *   ok       passed                 failed   didn't pass: the version isn't shown
+ *   skipped  not run, because an earlier piece failed
+ */
+export interface ArchPiece {
+  name: string;
+  state: 'waiting' | 'running' | 'ok' | 'failed' | 'skipped';
+  /** How long it took. */
+  ms?: number;
+}
+
+/** The arch's light, from its pieces: blinking while checking, green ✓, red ✕; none without pieces. */
+export function archLight(arch: readonly ArchPiece[] | undefined): 'checking' | 'ok' | 'failed' | undefined {
+  if (!arch?.length) return undefined;
+  if (arch.some((p) => p.state === 'failed')) return 'failed';
+  if (arch.every((p) => p.state === 'ok')) return 'ok';
+  return 'checking';
 }
 /**
  * The GitHub port: the world's repo copied to GitHub (main, never forced).

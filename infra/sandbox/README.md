@@ -118,7 +118,7 @@ In the game, **Explore** → «Open the port». From then on, every new commit o
 It knows how to run:
 - a page (`index.html` at the root), as is;
 - a Node project: with a `start` script, as a server (it must listen on `PORT`); with `build`, whatever it leaves in `dist/`, `build/` or `out/`;
-- whatever `.pac/preview.json` says (`install`, `build`, and `start` or `static`), which the agent can write.
+- whatever `.pac/world.json` says (`install`, `build`, and `start` or `static`; the older `.pac/preview.json` too), which the agent writes. Its `check` and `test` are the arch: they run after installing and before building, one by one, and a version that fails one isn't shown (without them, `package.json`'s `lint`, `typecheck` and `test` scripts).
 
 Node and Python come in the image; other languages, not yet. Through the `tailscale` container the port is at `:8443` by itself; with Tailscale on the Mac, publish it too (`tailscale serve --bg --https=8443 8081`) and put its address in `PAC_PREVIEW_PUBLIC_URL`.
 

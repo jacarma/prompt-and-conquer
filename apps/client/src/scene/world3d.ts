@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Agent, Module, WorldState } from '@pac/protocol';
+import { archLight } from '@pac/protocol';
 import type { ModelName, Models } from './models.ts';
 import { loadedPieces, preloadPieces } from './models.ts';
 import { blueprint, modelsOf, seedOf } from './buildings.ts';
@@ -147,6 +148,50 @@ function makePort(kind: PortKind): { obj: THREE.Group; top: number } {
   for (const x of [0.6, 1.2, 1.8]) for (const z of [0.1, 0.4]) add(new THREE.BoxGeometry(0.06, drop, 0.06), WOOD, x, -drop / 2, z);
   return { obj, top: 1.18 };
 }
+/** The arch's light: blinking amber while checking, green ✓, red ✕, or dark without pieces. */
+export type ArchLook = 'checking' | 'ok' | 'failed' | 'none';
+const ARCH_COLOR: Record<ArchLook, number> = { checking: 0xffcf7a, ok: 0x5fd07a, failed: 0xff4a32, none: 0x4a4a46 };
+const STONE = mat(0x9a948a);
+
+/**
+ * The arch over the preview port's pier: the local CI every version passes
+ * before it sails. Two stone posts, a lintel, and its light on top; ✓ or ✕
+ * above the light, so it doesn't read by colour alone. In the port's frame
+ * (makePort's). `lamp`: the light's material, which blinks while checking.
+ */
+function makeArch(look: ArchLook): { obj: THREE.Group; lamp: THREE.MeshBasicMaterial; sign: THREE.Group } {
+  const obj = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    obj.add(mesh);
+    return mesh;
+  };
+  const x = 0.62, h = 0.52;
+  for (const z of [0.01, 0.49]) add(new THREE.BoxGeometry(0.09, h, 0.09), STONE, x, h / 2, z);
+  add(new THREE.BoxGeometry(0.13, 0.08, 0.6), STONE, x, h + 0.04, 0.25);
+  const lamp = new THREE.MeshBasicMaterial({ color: ARCH_COLOR[look] });
+  add(new THREE.SphereGeometry(0.07, 12, 8), lamp, x, h + 0.15, 0.25).castShadow = false;
+  // The symbol: a tick or a cross of two bars, in the lamp's colour.
+  const sign = new THREE.Group();
+  if (look === 'ok' || look === 'failed') {
+    const bars: [number, number, number, number][] = look === 'ok'
+      ? [[0.07, -0.03, -0.01, -Math.PI / 4], [0.14, 0.03, 0.02, Math.PI / 3.2]]
+      : [[0.17, 0, 0, Math.PI / 4], [0.17, 0, 0, -Math.PI / 4]];
+    const m = new THREE.MeshBasicMaterial({ color: ARCH_COLOR[look] });
+    for (const [len, bx, by, rot] of bars) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.035, 0.02), m);
+      bar.position.set(bx, by, 0);
+      bar.rotation.z = rot;
+      sign.add(bar);
+    }
+    sign.position.set(x, h + 0.36, 0.25);
+    obj.add(sign);
+  }
+  return { obj, lamp, sign };
+}
+
 /** A port's look: its ship docked, out at sea (working), listing (failed), absent, or the whole port closed. */
 export type PortLook = 'docked' | 'away' | 'listing' | 'empty' | 'closed';
 const CLOSED = new THREE.MeshStandardMaterial({ color: 0x8b8b86, roughness: 0.9 });
@@ -242,6 +287,8 @@ export class World3D {
   onPickShip: () => void = () => {};
   private ship: THREE.Object3D | undefined;
   private ports = new Map<PortKind, { sig: string; obj: THREE.Object3D }>();
+  /** The arch's light while it blinks (checking), for the frame loop. */
+  private archBlink: THREE.MeshBasicMaterial | undefined;
   /** Where the townhall ship stands (its top: where drones leave from and come back to). */
   private shipTop!: THREE.Vector3;
   /** A camera move under way (zoom out, then in to a spot). */
@@ -376,7 +423,9 @@ export class World3D {
       : state.port.state === 'closed' ? 'closed' : state.port.state === 'building' ? 'away' : state.port.state === 'failed' ? 'listing' : state.port.state === 'unsupported' ? 'empty' : 'docked';
     const githubLook: PortLook | undefined = !state.remote ? undefined
       : state.remote.state === 'closed' ? 'closed' : state.remote.state === 'copying' ? 'away' : state.remote.state === 'failed' ? 'listing' : 'docked';
-    this.syncPort('preview', previewLook);
+    // The preview port always has an arch; its light, from the pieces of the version it is on.
+    const archLook: ArchLook = archLight(state.port?.arch) ?? 'none';
+    this.syncPort('preview', previewLook, previewLook && previewLook !== 'closed' ? archLook : undefined);
     this.syncPort('github', githubLook);
     this.wake();
   }
@@ -449,10 +498,10 @@ export class World3D {
    * busy at the tower), lists when the last try failed. Closed: all grey,
    * with a red cross over it, until it opens again.
    */
-  private syncPort(kind: PortKind, look: PortLook | undefined): void {
+  private syncPort(kind: PortKind, look: PortLook | undefined, arch?: ArchLook): void {
     this.syncCrew(kind, look === 'away');
     const cur = this.ports.get(kind);
-    const sig = look ?? '';
+    const sig = `${look ?? ''}/${arch ?? ''}`;
     if (cur?.sig === sig) return;
     const paths = [PORT_SHIP[kind]];
     const pieces = look ? loadedPieces(paths) : undefined;
@@ -462,11 +511,19 @@ export class World3D {
       this.ports.delete(kind);
       this.shadowsDirty = true;
     }
+    if (kind === 'preview') this.archBlink = undefined;
     if (!look || !pieces) return;
     const at = this.portTile(kind);
     const obj = new THREE.Group();
     obj.userData['port'] = kind;
     const port = makePort(kind);
+    // The preview's arch (closed, it shows grey like the rest of the port).
+    if (kind === 'preview') {
+      const a = makeArch(arch ?? 'none');
+      a.sign.rotation.set(-TILT, YAW, 0, 'YXZ');
+      port.obj.add(a.obj);
+      if (arch === 'checking') this.archBlink = a.lamp;
+    }
     port.obj.position.copy(this.layout.abs(at.x + 0.1, at.z, GROUND_Y));
     obj.add(port.obj);
     if (look !== 'empty') {
@@ -732,12 +789,14 @@ export class World3D {
     const drones = [...this.drones.values()];
     const moving = drones.some((d) => d.obj.visible && d.obj.position.distanceToSquared(d.target) > 0.0004);
     // Working drones keep the scene alive; nothing else animates without input.
-    const working = drones.some((d) => d.work);
+    const working = drones.some((d) => d.work) || !!this.archBlink;
     const animating = moving || working || !!this.fly || !!this.landing || now - this.lastInteract < IDLE_MS;
     if (animating && now - this.lastRender >= FRAME_MS) {
       const t = now / 1000;
       if (this.fly) this.stepFly(now);
       if (this.landing) this.stepLanding(now);
+      // The arch checking: its light blinks (about once a second).
+      if (this.archBlink) this.archBlink.color.setHex(Math.sin(t * 6) > 0 ? ARCH_COLOR.checking : 0x6b5a33);
       for (const d of drones) {
         if (d.work) this.weld(d, now, t);
         else {

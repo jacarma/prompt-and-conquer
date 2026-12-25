@@ -63,6 +63,8 @@ export interface Order {
   /** The commit the port couldn't run, once asked about it; and what it said. */
   portFailure?: string;
   portLog?: string;
+  /** The arch's piece it didn't pass, if that is why. */
+  portPiece?: string;
   /** The last message sent to the agent, to send again if it didn't arrive. */
   lastMessage?: { text: string; fresh?: boolean };
   /** The bridge decision open for this order, if any. Kept to raise it again after a restart. */
@@ -441,12 +443,17 @@ export class Orders {
    * The port couldn't build or start `sha`. If a finished building left that
    * version, it isn't really standing: the player decides whether its agent fixes it.
    */
-  portFailed(sha: string, error: string, log: readonly string[] = []): Step {
+  portFailed(sha: string, error: string, log: readonly string[] = [], piece?: string): Step {
     const o = this.orders.filter((x) => x.phase === 'done' && x.headSha === sha).at(-1);
     if (!o || o.decision || o.portFailure === sha) return none();
     o.portFailure = sha;
     o.portLog = [error, ...log.slice(-12)].join('\n');
-    return this.decide(o, tr('«{name}» doesn\'t start in the port: {error}', { name: o.name, error: clip(error, 160) }), undefined, [
+    if (piece) o.portPiece = piece;
+    else delete o.portPiece;
+    const question = piece
+      ? tr('«{name}» didn\'t pass the port\'s arch: «{piece}» failed.', { name: o.name, piece })
+      : tr('«{name}» doesn\'t start in the port: {error}', { name: o.name, error: clip(error, 160) });
+    return this.decide(o, question, undefined, [
       { id: 'fix', label: tr('Have it fixed') },
       { id: 'ignore', label: tr('Leave it') },
     ], 'fix');
@@ -795,7 +802,14 @@ function languageLine(): string {
 }
 
 /** The order to fix a building whose last version doesn't start in the port. */
-const fixText = (o: Order) => `Fix «${o.name}»: its latest version doesn't start in the port (the project's preview). What it says:\n${o.portLog ?? ''}`;
+const fixText = (o: Order) => o.portPiece
+  ? [
+    `Fix «${o.name}»: its latest version didn't pass «${o.portPiece}» at the port's arch (the project's local CI: the check and test commands in .pac/world.json, run before a version is shown). What it says:`,
+    o.portLog ?? '',
+    '',
+    'Fix the code, not the check: never remove, skip or weaken a check or a test to make it pass. If you think the check itself is wrong, ask (a Build decision).',
+  ].join('\n')
+  : `Fix «${o.name}»: its latest version doesn't start in the port (the project's preview). What it says:\n${o.portLog ?? ''}`;
 
 function improveMessage(player: string, name: string, last: Order, text: string, repo: string | undefined, buildings: { id: string; name: string }[] = []): string {
   return [

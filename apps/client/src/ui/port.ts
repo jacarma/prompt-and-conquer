@@ -1,4 +1,4 @@
-import type { Port, Remote, WorldState } from '@pac/protocol';
+import type { ArchPiece, Port, Remote, WorldState } from '@pac/protocol';
 import type { Backend } from '../backend.ts';
 import { onThisMachine, pairing } from '../backend.ts';
 import { t } from '../i18n.ts';
@@ -30,7 +30,7 @@ export function createPortCard(
   let confirming: PortKind | undefined;
   let busy = false;
   /** A port's state: a coloured light next to its name (the word, for screen readers and on long press). */
-  type Info = { open: boolean; tone: 'ok' | 'busy' | 'bad' | 'off'; badge: string; title: string; text: string; log?: string[] };
+  type Info = { open: boolean; tone: 'ok' | 'busy' | 'bad' | 'off'; badge: string; title: string; text: string; log?: string[]; arch?: ArchPiece[] | 'none' };
   const sha = (s?: string) => (s ? ` (${s.slice(0, 7)})` : '');
 
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string): HTMLElementTagNameMap[K] => {
@@ -53,10 +53,15 @@ export function createPortCard(
       return { open: false, tone: 'off', badge: t('CLOSED'), title: t('The port is closed'), text: t('Open it and every new version of the project will be built here for you to see and use. Only devices paired with the game get in.') };
     }
     const log = p.log?.length ? { log: p.log } : {};
+    // The arch: its pieces, or a hint that there are none (only once there is a version to check).
+    const arch = { arch: p.arch?.length ? p.arch : 'none' as const };
+    const stopped = p.arch?.find((x) => x.state === 'failed');
     switch (p.state) {
-      case 'building': return { open: true, tone: 'busy', badge: t('PREPARING'), title: t('Setting sail with the new version{sha}', { sha: sha(p.sha) }), text: t('It\'s being built. Meanwhile, the previous one shows, if there is one.'), ...log };
-      case 'ready': return { open: true, tone: 'ok', badge: t('OPEN'), title: t('Version ready{sha}', { sha: sha(p.sha) }), text: p.kind === 'server' ? t('The application is running.') : t('The pages are published.'), ...log };
-      case 'failed': return { open: true, tone: 'bad', badge: t('BROKEN'), title: t('Version{sha} doesn\'t start', { sha: sha(p.sha) }), text: t('{error} The previous one still shows, if there is one.', { error: p.error ?? t('Error building it.') }), ...log };
+      case 'building': return { open: true, tone: 'busy', badge: t('PREPARING'), title: t('Setting sail with the new version{sha}', { sha: sha(p.sha) }), text: p.arch?.some((x) => x.state === 'running') ? t('Passing through the arch. Meanwhile, the previous one shows, if there is one.') : t('It\'s being built. Meanwhile, the previous one shows, if there is one.'), ...arch, ...log };
+      case 'ready': return { open: true, tone: 'ok', badge: t('OPEN'), title: t('Version ready{sha}', { sha: sha(p.sha) }), text: p.kind === 'server' ? t('The application is running.') : t('The pages are published.'), ...arch, ...log };
+      case 'failed': return stopped
+        ? { open: true, tone: 'bad', badge: t('STOPPED'), title: t('Version{sha} stopped at the arch', { sha: sha(p.sha) }), text: t('«{piece}» didn\'t pass, so it isn\'t shown. The previous one still shows, if there is one.', { piece: stopped.name }), ...arch, ...log }
+        : { open: true, tone: 'bad', badge: t('BROKEN'), title: t('Version{sha} doesn\'t start', { sha: sha(p.sha) }), text: t('{error} The previous one still shows, if there is one.', { error: p.error ?? t('Error building it.') }), ...arch, ...log };
       default: return { open: true, tone: 'off', badge: t('NOTHING TO SHOW'), title: t('The port doesn\'t know what to show'), text: p.error ?? '', ...log };
     }
   }
@@ -88,6 +93,7 @@ export function createPortCard(
     head.append(names);
     if (built) head.append(goThere);
     c.append(head, node('h2', '', info.title), node('p', 'risk', info.text));
+    if (info.arch) c.append(archList(info.arch));
     if (info.log) c.append(node('pre', 'log', info.log.join('\n')));
     if (actions.length) {
       const row = node('div', 'row');
@@ -95,6 +101,33 @@ export function createPortCard(
       c.append(row);
     }
     return c;
+  }
+
+  /**
+   * The arch: one line per piece, with a symbol as well as a colour (✓ ✕),
+   * and how long it took. Names come from the project's manifest: text only.
+   */
+  function archList(arch: ArchPiece[] | 'none'): HTMLElement {
+    const box = node('div', 'arch');
+    box.append(node('b', 'px', t('ARCH')));
+    if (arch === 'none') {
+      box.append(node('p', 'hint', t('No checks yet: every version is shown as it is. Ask for them with an order, like «add tests».')));
+      return box;
+    }
+    const SYMBOL: Record<ArchPiece['state'], string> = { waiting: '·', running: '…', ok: '✓', failed: '✕', skipped: '–' };
+    const LABEL: Record<ArchPiece['state'], string> = { waiting: t('waiting'), running: t('checking'), ok: t('passed'), failed: t('failed'), skipped: t('not run') };
+    const ul = node('ul');
+    for (const p of arch) {
+      const li = node('li', p.state);
+      const mark = node('span', 'mark', SYMBOL[p.state]);
+      mark.setAttribute('aria-label', LABEL[p.state]);
+      mark.title = LABEL[p.state];
+      li.append(mark, node('span', 'name', p.name));
+      if (p.ms !== undefined) li.append(node('span', 'ms', p.ms < 1000 ? '<1 s' : p.ms < 60_000 ? `${Math.round(p.ms / 1000)} s` : `${Math.round(p.ms / 60_000)} min`));
+      ul.append(li);
+    }
+    box.append(ul);
+    return box;
   }
 
   /** The «close» button, or the yes/no asking for it. */

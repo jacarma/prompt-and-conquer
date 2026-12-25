@@ -209,15 +209,17 @@ export function startWorld(world: World, log: EventLog, sh: Shared): WorldRuntim
       const was = lastPortState;
       lastPortState = p;
       const short = p.sha ? ` (${p.sha.slice(0, 7)})` : '';
+      const stopped = p.state === 'failed' ? p.arch?.find((x) => x.state === 'failed')?.name : undefined;
       const notice =
         p.state === 'ready' ? tr('The port: new version ready{sha}', { sha: short })
+        : stopped ? tr('The port: version{sha} stopped at the arch: «{piece}» didn\'t pass', { sha: short, piece: stopped })
         : p.state === 'failed' ? tr('The port: version{sha} doesn\'t start: {error}', { sha: short, error: p.error ?? 'error' })
         : p.state === 'unsupported' && was?.state !== 'unsupported' ? tr('The port doesn\'t know what to show: {error}', { error: p.error ?? '' })
         : p.state === 'closed' ? tr('The port, closed')
         : undefined;
       publish([gameEvent('game:port', p), ...(notice ? [gameEvent('game:notice', { message: notice })] : [])]);
       // A building whose version doesn't run isn't really standing: its agent can fix it.
-      if (p.state === 'failed' && p.sha) apply(orders.portFailed(p.sha, p.error ?? 'error', p.log));
+      if (p.state === 'failed' && p.sha) apply(orders.portFailed(p.sha, p.error ?? 'error', p.log, stopped));
     },
     api: {
       onResume: (input) => {

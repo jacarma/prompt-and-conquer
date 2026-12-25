@@ -507,4 +507,18 @@ export const ES: Record<string, string> = {
   'Give feedback': 'Dar tu opinión',
   'VISIT': 'VISITA',
   'What was built': 'Lo que se ha construido',
+  // The arch (the port's local CI)
+  "The port: version{sha} stopped at the arch: «{piece}» didn't pass": 'El puerto: la versión{sha} se ha parado en el arco: «{piece}» no ha pasado',
+  "«{name}» didn't pass the port's arch: «{piece}» failed.": '«{name}» no ha pasado el arco del puerto: «{piece}» ha fallado.',
+  'Passing through the arch. Meanwhile, the previous one shows, if there is one.': 'Pasando por el arco. Mientras, se ve la anterior, si la hay.',
+  'STOPPED': 'PARADA',
+  'Version{sha} stopped at the arch': 'Versión{sha} parada en el arco',
+  "«{piece}» didn't pass, so it isn't shown. The previous one still shows, if there is one.": '«{piece}» no ha pasado, así que no se muestra. Se sigue viendo la anterior, si la hay.',
+  'ARCH': 'ARCO',
+  'No checks yet: every version is shown as it is. Ask for them with an order, like «add tests».': 'Aún no hay comprobaciones: cada versión se muestra tal cual. Pídelas con una orden, como «añade tests».',
+  'waiting': 'esperando',
+  'checking': 'comprobando',
+  'passed': 'ha pasado',
+  'failed': 'ha fallado',
+  'not run': 'sin ejecutar',
 };

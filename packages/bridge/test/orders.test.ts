@@ -300,6 +300,20 @@ test('a finished building whose version doesn\'t run in the port: its agent can 
   assert.equal(g.world.modules['obra-1']?.status, 'done');
 });
 
+test('a version stopped at the arch: the decision names the piece, and the fix keeps the check', async () => {
+  const h = harness();
+  h.order('Una lista de la compra');
+  await h.turn(PLAN);
+  h.head = 'c1';
+  await h.turn('BUILT: la lista');
+  for (const e of h.orders.portFailed('c1', '«tests» didn\'t pass at the arch', ['FAIL list.test.ts > adds an item'], 'tests').events) h.take(e);
+  assert.match(h.world.decisions[0]?.question ?? '', /didn't pass the port's arch: «tests» failed/);
+  await h.decide('fix');
+  assert.match(h.lastMessage()!, /didn't pass «tests» at the port's arch/);
+  assert.match(h.lastMessage()!, /FAIL list\.test\.ts/, 'with the log');
+  assert.match(h.lastMessage()!, /never remove, skip or weaken a check or a test/);
+});
+
 test('the agent is told the player\'s language, once per message', async () => {
   setBridgeLang('es');
   try {

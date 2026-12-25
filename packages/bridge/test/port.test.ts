@@ -62,3 +62,19 @@ test('the port\'s door: paired devices get a ticket, the ticket a cookie, the co
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+
+test('the arch\'s pieces come through, checked and clipped', () => {
+  const arch = [
+    { name: 'biome', state: 'ok', ms: 2100.4 },
+    { name: 'tests', state: 'failed', ms: 900 },
+    { name: 'x'.repeat(40), state: 'skipped' },
+    { name: 'bad', state: 'exploded' },
+    'nonsense',
+  ];
+  assert.deepEqual(readPort({ state: 'failed', sha: 'abc', error: 'e', log: [], arch })?.arch, [
+    { name: 'biome', state: 'ok', ms: 2100 },
+    { name: 'tests', state: 'failed', ms: 900 },
+    { name: 'x'.repeat(24), state: 'skipped' },
+  ]);
+  assert.equal(readPort({ state: 'ready', arch: [] })?.arch, undefined);
+});

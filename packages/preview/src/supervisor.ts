@@ -9,10 +9,15 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { detect } from './detect.ts';
 import type { Plan } from './detect.ts';
 
+/** One of the arch's pieces, as the game shows it (protocol's ArchPiece). */
+interface ArchPiece { name: string; state: 'waiting' | 'running' | 'ok' | 'failed' | 'skipped'; ms?: number }
+
 /**
  * The port's supervisor. Watches main in the project repo; for each new
- * commit, checks it out, installs, builds and starts it, and only then swaps
- * it in: the last good version keeps serving until the new one works.
+ * commit, checks it out, installs, passes it through the arch (the
+ * manifest's checks and tests, one by one), builds and starts it, and only
+ * then swaps it in: the last good version keeps serving until a new one
+ * passes and works.
  *
  *   :3000  the product (what the player visits, through Caddy)
  *   :9000  GET /status (for the bridge), POST /enable and /disable (open and close the port)
@@ -32,7 +37,7 @@ const STEP_TIMEOUT_MS = 5 * 60_000;
 const START_TIMEOUT_MS = 90_000;
 
 type State = 'off' | 'building' | 'ready' | 'failed' | 'unsupported';
-interface Status { state: State; sha?: string; kind?: 'static' | 'server'; error?: string; log: string[]; shownSha?: string }
+interface Status { state: State; sha?: string; kind?: 'static' | 'server'; error?: string; log: string[]; shownSha?: string; arch?: ArchPiece[] }
 
 interface Live { sha: string; plan: Plan; dir: string; root?: string; child?: ChildProcess; port?: number }
 
@@ -105,6 +110,7 @@ async function build(sha: string): Promise<void> {
   log.length = 0;
   setStatus({ state: 'building', sha });
   let child: ChildProcess | undefined;
+  let arch: ArchPiece[] = [];
   try {
     const dir = await checkout(sha);
     const plan = detect({ has: (p) => existsSync(join(dir, p)), read: (p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), 'utf8') : undefined) });
@@ -113,6 +119,24 @@ async function build(sha: string): Promise<void> {
       return;
     }
     if (plan.install) await sh(plan.install, dir);
+    // The arch: each piece in turn; the first that fails stops the version.
+    const pieces = plan.checks ?? [];
+    arch = pieces.map((p) => ({ name: p.name, state: 'waiting' }));
+    for (const [i, piece] of pieces.entries()) {
+      if (target !== sha) throw new Error('overtaken by a newer commit');
+      arch[i] = { name: piece.name, state: 'running' };
+      setStatus({ state: 'building', sha, arch: [...arch] });
+      const t0 = Date.now();
+      try {
+        await sh(piece.run, dir);
+        arch[i] = { name: piece.name, state: 'ok', ms: Date.now() - t0 };
+      } catch (e) {
+        arch[i] = { name: piece.name, state: 'failed', ms: Date.now() - t0 };
+        for (let j = i + 1; j < arch.length; j++) arch[j] = { name: arch[j]!.name, state: 'skipped' };
+        throw new Error(`«${piece.name}» didn't pass at the arch${e instanceof Error ? `: ${e.message}` : ''}`);
+      }
+    }
+    if (arch.length) setStatus({ state: 'building', sha, arch: [...arch] });
     if (plan.build) await sh(plan.build, dir);
     const next: Live = { sha, plan, dir };
     if (plan.kind === 'static') {
@@ -136,13 +160,13 @@ async function build(sha: string): Promise<void> {
     live = next;
     if (old?.child?.pid) try { process.kill(-old.child.pid, 'SIGTERM'); } catch { /* already gone */ }
     if (old && old.dir !== next.dir) rmSync(old.dir, { recursive: true, force: true });
-    setStatus({ state: 'ready', sha, kind: plan.kind });
+    setStatus({ state: 'ready', sha, kind: plan.kind, ...(arch.length ? { arch } : {}) });
   } catch (e) {
     if (child?.pid) try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
     const error = e instanceof Error ? e.message : String(e);
     note(error);
     // A newer commit took over: its own build reports.
-    if (target === sha) setStatus({ state: 'failed', sha, error });
+    if (target === sha) setStatus({ state: 'failed', sha, error, ...(arch.length ? { arch } : {}) });
   } finally {
     building = false;
   }
