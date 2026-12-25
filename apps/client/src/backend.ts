@@ -153,19 +153,53 @@ export const pairing = {
   },
   /** The bridge's public key for sealed secrets, if the pairing link had it. */
   sealKey(): string | undefined {
-    try { return localStorage.getItem(SEAL_KEY) ?? sealMemory; } catch { return sealMemory; }
+    try { return localStorage.getItem(SEAL_KEY) ?? sealMemory ?? session?.k; } catch { return sealMemory ?? session?.k; }
   },
   token(): string | undefined {
-    try { return localStorage.getItem(TOKEN_KEY) ?? memory; } catch { return memory; }
+    try { return localStorage.getItem(TOKEN_KEY) ?? memory ?? session?.token; } catch { return memory ?? session?.token; }
+  },
+  /** Whether this device is paired (kept token), not just in a Tailscale session. */
+  kept(): boolean {
+    try { return !!(localStorage.getItem(TOKEN_KEY) ?? memory); } catch { return !!memory; }
   },
   forget(): void {
     memory = undefined;
     sealMemory = undefined;
+    session = undefined;
     try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(SEAL_KEY); } catch { /* nothing kept */ }
+  },
+  /**
+   * Through Tailscale, the owner's devices need no pairing: the bridge opens
+   * a session for the game (see the bridge's sessions.ts). Nothing is kept:
+   * the token lives in memory, is renewed before it runs out, and the next
+   * launch asks again. Whether there is one now.
+   */
+  async session(base: string): Promise<boolean> {
+    if (location.protocol !== 'https:') return false;
+    try {
+      const r = await fetch(new URL('session', base), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-pac-session': '1' },
+        body: '{}',
+        cache: 'no-store',
+      });
+      if (!r.ok) return false;
+      const v = (await r.json()) as { token?: unknown; k?: unknown; expiresAt?: unknown };
+      if (typeof v.token !== 'string' || typeof v.expiresAt !== 'number') return false;
+      session = { token: v.token, ...(typeof v.k === 'string' ? { k: v.k } : {}) };
+      clearTimeout(renew);
+      // Renewed ten minutes before it runs out (the bridge's clock, roughly).
+      renew = setTimeout(() => void pairing.session(base), Math.max(60_000, v.expiresAt - Date.now() - 600_000));
+      return true;
+    } catch {
+      return false;
+    }
   },
 };
 let memory: string | undefined;
 let sealMemory: string | undefined;
+let session: { token: string; k?: string } | undefined;
+let renew: ReturnType<typeof setTimeout> | undefined;
 
 /** Headers for the bridge's API: the token, if this device has one. */
 export function authHeaders(extra: Record<string, string> = {}): Record<string, string> {

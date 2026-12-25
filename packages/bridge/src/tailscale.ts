@@ -10,13 +10,15 @@ import { request } from 'node:http';
  * - `signin`: waiting for someone to open `signinUrl`.
  * - `starting`: signed in, not up yet.
  * - `on`: up, as `host` (`pac.<tailnet>.ts.net`); `https` says whether the
- *   tailnet gives certificates (without them, Serve can't publish the game).
+ *   tailnet gives certificates (without them, Serve can't publish the game);
+ *   `owner`, the login of the account it is signed in with (its devices get
+ *   sessions, see sessions.ts).
  */
 export type TailscaleStatus =
   | { state: 'off' }
   | { state: 'signin'; signinUrl?: string }
   | { state: 'starting' }
-  | { state: 'on'; host: string; https: boolean };
+  | { state: 'on'; host: string; https: boolean; owner?: string };
 
 /** Where the player turns on HTTPS certificates. */
 export const TAILSCALE_DNS_ADMIN = 'https://login.tailscale.com/admin/dns';
@@ -24,7 +26,8 @@ export const TAILSCALE_DNS_ADMIN = 'https://login.tailscale.com/admin/dns';
 /** The LocalAPI's `/status` → what the game needs. Pure. */
 export function parseStatus(raw: unknown): TailscaleStatus {
   const s = (typeof raw === 'object' && raw !== null ? raw : {}) as {
-    BackendState?: unknown; AuthURL?: unknown; Self?: { DNSName?: unknown }; CertDomains?: unknown;
+    BackendState?: unknown; AuthURL?: unknown; Self?: { DNSName?: unknown; UserID?: unknown; Tags?: unknown }; CertDomains?: unknown;
+    User?: Record<string, { LoginName?: unknown }>;
   };
   const url = typeof s.AuthURL === 'string' && /^https:\/\/login\.tailscale\.com\//.test(s.AuthURL) ? s.AuthURL : undefined;
   switch (s.BackendState) {
@@ -35,7 +38,11 @@ export function parseStatus(raw: unknown): TailscaleStatus {
       const name = typeof s.Self?.DNSName === 'string' ? s.Self.DNSName.replace(/\.$/, '').toLowerCase() : '';
       if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) return { state: 'starting' };
       const certs = Array.isArray(s.CertDomains) ? s.CertDomains : [];
-      return { state: 'on', host: name, https: certs.some((d) => typeof d === 'string' && d.toLowerCase() === name) };
+      const https = certs.some((d) => typeof d === 'string' && d.toLowerCase() === name);
+      // A tagged machine belongs to no one: no owner, no sessions.
+      const tagged = Array.isArray(s.Self?.Tags) && s.Self.Tags.length > 0;
+      const login = s.User?.[String(s.Self?.UserID)]?.LoginName;
+      return { state: 'on', host: name, https, ...(!tagged && typeof login === 'string' && login ? { owner: login.toLowerCase() } : {}) };
     }
     case 'Starting':
     case 'NoState':

@@ -57,7 +57,20 @@ async function main() {
   }
   const params = new URLSearchParams(location.search);
   const base = new URL(import.meta.env.BASE_URL, location.href).href;
-  const unpaired = () => { pairing.forget(); $('load').style.display = 'none'; $('pairCard').classList.add('on'); };
+  const unpaired = () => {
+    // A Tailscale session that ran out, a bridge that restarted, or a pairing
+    // it no longer knows: through Tailscale, a new session and the page again
+    // (once a minute at most, so a refusal can't loop).
+    pairing.forget();
+    let recent = false;
+    try { recent = Date.now() - Number(sessionStorage.getItem('pac.again') ?? 0) < 60_000; } catch { /* no storage: no retry */ recent = true; }
+    void (recent ? Promise.resolve(false) : pairing.session(base)).then((again) => {
+      if (again) try { sessionStorage.setItem('pac.again', String(Date.now())); } catch { /* checked above */ }
+      if (again) return location.reload();
+      $('load').style.display = 'none';
+      $('pairCard').classList.add('on');
+    });
+  };
   // On load the bridge replays its whole history (old errors included): only
   // what happens after that is news worth a toast, a buzz or a popup.
   let live = false;
@@ -70,6 +83,8 @@ async function main() {
   if (kind === 'bridge') {
     const info = (await fetch(new URL('backend.json', base), { cache: 'no-store' }).then((r) => r.json()).catch(() => null)) as { lang?: unknown } | null;
     if ((info?.lang === 'en' || info?.lang === 'es') && setLang(info.lang)) return location.reload();
+    // Not paired here: through Tailscale, the owner's devices get a session.
+    if (!pairing.kept()) await pairing.session(base);
     // The game opens on the worlds; `?w=<id>` is being inside one.
     const list = await fetchWorlds(base);
     if (list === 'unpaired') return unpaired();

@@ -33,14 +33,13 @@
 - **Each project is a world:** several at once, each with its repo, its agents, its history and its rules.
 - **Agents in parallel:** up to 4 per world. A big order is split across several buildings.
 - **Published locally and to GitHub.** Every version is served to the phone (static pages or a Node app) and can be pushed to a repo of yours.
-- **It works at home:** Docker on your computer, the phone on the same Wi-Fi, paired by QR. OpenCode with any model provider.
+- **It works at home and away:** Docker on your computer; the phone on the same Wi-Fi (paired by QR) or anywhere through Tailscale, with HTTPS, as an installed app, with notifications. OpenCode with any model provider.
 - **Secure by default:** the agent is locked in, with no network beyond its provider and npm; it never sees the tokens, and nothing is published without a decision.
 - **A demo anyone can try** in the browser, a video and an English README.
 
 **Installed on a second computer** (Windows, with WSL), phone included. **Not tested yet:** agents and worlds in parallel with real orders, and using model-provider subscriptions with OpenCode where their terms allow it.
 
 **The limits, which are what this roadmap is about:**
-- You can only play at home: neither away nor with notifications.
 - The preview can only serve static pages and Node apps; there is no CI and no real destinations.
 - No recipes: each world's architecture is whatever comes out of its first order.
 - What is published disappears from view: the game doesn't know what happens to it in production.
@@ -67,7 +66,8 @@ A profile is **a kind of user with their settings, recipe, forge and destination
 ## What's next
 
 **Profile 1: someone who wants a website**
-1. **Tailscale:** playing away from home, with HTTPS, the installable game and notifications. *Done:* away from home with HTTPS (`./start.sh --tailscale`, sign-in and QR from the game's settings), the installable game (PWA) and notifications when an agent asks something (Web Push, encrypted, from the bridge; only the bridge reaches the push services). *Missing on iPhone:* pairing inside the installed app (it doesn't share Safari's storage).
+1. **Tailscale:** playing away from home, with HTTPS, the installable game and notifications. *Done:* away from home with HTTPS (`./start.sh --tailscale`, sign-in and QR from the game's settings), the installable game (PWA) and notifications when an agent asks something (Web Push, encrypted, from the bridge; only the bridge reaches the push services). *Done too:* no pairing over Tailscale: the owner's devices get a session by themselves (Serve says who is connecting), which also covers the app installed on an iPhone, whose storage isn't Safari's.
+   *To test on an iPhone or iPad:* add it to the Home Screen, open it, and check that it gets in with no QR; then that notifications turn on and *Test* arrives; and that the preview port opens from it.
 2. **The local arch** at the preview port, with the manifest's `check` and `test`.
 3. **The mothership settings and the "Static site + TypeScript" recipe,** curated, with the recipe matrix in our CI.
 4. **The GitHub airport:** today's port, with its light plane and its hangar, reading GitHub Actions' verdict.
@@ -518,7 +518,7 @@ One column per environment; **values only for the preview:**
 - **Tailscale Serve** publishes a local port only inside that network, with HTTPS and a valid certificate: that's what we'd use. **Funnel**, which opens it to the internet, we wouldn't.
 - **It works with OAuth:** Auth0 doesn't connect to the callback address, it redirects the phone's browser, which is inside the network.
 - **Worth knowing:** the machine's name appears in the public certificate logs (people can see it exists, not get in), so better a name that says nothing about you. Tailscale coordinates the network, though it doesn't see the traffic; Headscale is the self-hosted alternative.
-- **Pairing still applies on top:** without the QR's token, nobody can drive your agents even if they get into the network.
+- **Who gets in:** through Tailscale, devices of the account the `pac` machine runs under get a session on their own, a few hours long (Serve says who is connecting; Caddy trusts that only on Serve's own door, and the bridge hands out a session only to the game's own page, never to the preview or other sites). Anyone else in the network still needs the QR's token.
 
 ## Plugins
 

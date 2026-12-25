@@ -53,12 +53,12 @@ Tailscale makes a private network between your own devices, wherever they are. T
 
 1. Create a Tailscale account, and install the Tailscale app on your phone, signed in with it.
 2. In its admin panel, **DNS**: check that MagicDNS is on, and under **HTTPS Certificates**, click **Enable**.
-3. `./start.sh --tailscale`. The first time, Tailscale waits for you to sign in: in the game, ⚙ (on the worlds screen or inside a world) → **Conectar con Tailscale**, or the link the terminal prints. Use the same account as on the phone.
-4. The settings card then shows a QR code (and `./start.sh --tailscale` prints it too). Scan it with the phone, with Tailscale on: the game opens at `https://pac.<your-tailnet>.ts.net/`, already paired.
+3. `./start.sh --tailscale`. The first time, Tailscale waits for you to sign in: in the game, ⚙ (on the worlds screen or inside a world) → **Connect with Tailscale**, or the link the terminal prints. Use the same account as on the phone.
+4. The settings card then shows a QR code (and `./start.sh --tailscale` prints it too). Scan it with the phone, with Tailscale on, to open `https://pac.<your-tailnet>.ts.net/`. No pairing needed: any of your devices signed in to that Tailscale account gets in by itself (also after clearing the browser's data, on a new phone, or in the app installed on an iPhone).
 
-Over Tailscale the game can be **installed as an app** (Chrome's ⋮ menu → *Install app*) and send **notifications** when an agent asks you something, even with the phone locked: ⚙ → *Notificaciones* → *Activar notificaciones*, then *Probar*. They travel encrypted through the browser's push service (Google's, on Android), which can't read them.
+Over Tailscale the game can be **installed as an app** (Chrome's ⋮ menu → *Install app*; on an iPhone, Share → *Add to Home Screen*) and send **notifications** when an agent asks you something, even with the phone locked: ⚙ → *Notifications* → *Turn on notifications*, then *Test*. They travel encrypted through the browser's push service (Google's, on Android), which can't read them.
 
-No auth key, and nothing to set in `.env`: the bridge reads Tailscale's state and accepts its name by itself. Worth knowing: with HTTPS on, machine names appear in public certificate logs (people can see a `pac` exists, not get in). Pairing still applies on top: without the QR, being in the tailnet isn't enough to play. `./start.sh --no-tailscale` turns it off; signing the machine out is done in Tailscale's admin panel (*Machines*).
+No auth key, and nothing to set in `.env`: the bridge reads Tailscale's state and accepts its name by itself. Worth knowing: with HTTPS on, machine names appear in public certificate logs (people can see a `pac` exists, not get in). Being in the tailnet isn't enough to play: only devices of the account the `pac` machine is signed in with get in (Tailscale says who is connecting, and the bridge checks it), and each gets a session that lasts a few hours and renews itself. Someone you share the tailnet with still needs the QR from you. To shut a device out, remove it from your tailnet. `./start.sh --no-tailscale` turns it off; signing the machine out is done in Tailscale's admin panel (*Machines*).
 
 ### On the Wi-Fi
 

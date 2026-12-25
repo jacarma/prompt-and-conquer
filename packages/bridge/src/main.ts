@@ -18,6 +18,7 @@ import { lastPort, portLeftOpen, startWorld } from './runtime.ts';
 import type { Shared, WorldRuntime } from './runtime.ts';
 import { setBridgeLang, tr } from './lang.ts';
 import { watchTailscale } from './tailscale.ts';
+import { tailscaleSessions } from './sessions.ts';
 import { pushNotifier, vapidKeys } from './push.ts';
 
 /**
@@ -269,7 +270,7 @@ const server = createBridgeServer({
   tuningFile: join(dataDir, 'buildings.json'),
   token,
   hosts,
-  ...(tailscale ? { tailscale } : {}),
+  ...(tailscale ? { tailscale, sessions: { ...tailscaleSessions(tailscale.status), sealKey: seal.publicKey } } : {}),
   push: {
     publicKey: push.publicKey,
     subscribe: push.subscribe,

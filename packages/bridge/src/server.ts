@@ -17,6 +17,7 @@ import { MAX_TEXT, readRules } from './rules.ts';
 import type { TailscaleStatus } from './tailscale.ts';
 import { TAILSCALE_DNS_ADMIN } from './tailscale.ts';
 import type { PushSubscription } from './push.ts';
+import type { SessionRefusal } from './sessions.ts';
 import { isSubscription } from './push.ts';
 
 export interface ServerOptions {
@@ -83,6 +84,17 @@ export interface ServerOptions {
    * Without it, `/tailscale` is 404.
    */
   tailscale?: { status: () => Promise<TailscaleStatus>; last: () => TailscaleStatus };
+  /**
+   * Sessions for the owner's devices through Tailscale (sessions.ts):
+   * `POST /session` opens one, and its token is as good as the pairing
+   * token. Without it, `/session` is 404. `sealKey`: the bridge's public key,
+   * handed out with the token (the QR carries it otherwise).
+   */
+  sessions?: {
+    open: (headers: IncomingMessage['headers']) => Promise<{ token: string; expiresAt: number; login: string } | SessionRefusal>;
+    valid: (token: string) => boolean;
+    sealKey: string;
+  };
   /**
    * Notifications: the bridge's public key (devices subscribe with it), the
    * devices, and a test to one. Without it, `/push*` is 404.
@@ -154,6 +166,14 @@ export function allowedHost(header: string | undefined, extra: readonly string[]
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
+/** The pairing token, or a session opened through Tailscale. No token configured: open (tests, dev). */
+function authorized(header: string | undefined, opts: ServerOptions): boolean {
+  if (opts.token === undefined) return true;
+  if (rightToken(header, opts.token)) return true;
+  const m = /^Bearer (ts_[\w-]{43})$/.exec(header ?? '');
+  return !!m && !!opts.sessions?.valid(m[1]!);
+}
+
 /** Constant time, whatever the lengths. */
 export function rightToken(header: string | undefined, token: string): boolean {
   const m = /^Bearer (.+)$/.exec(header ?? '');
@@ -175,6 +195,7 @@ export function rightToken(header: string | undefined, token: string): boolean {
  *   Caddy on the port's origin: a ticket becomes a cookie; the cookie lets in.
  * - `GET /tailscale`: Tailscale's status, for the settings card.
  * - `GET /push`, `POST /push/*`: notifications (see pushRoute).
+ * - `POST /session`: a session for the owner's devices through Tailscale (see sessionRoute).
  * - `GET /backend.json`: `{ "backend": "bridge", … }`, so the PWA knows to use it.
  * - Anything else: the PWA.
  *
@@ -190,7 +211,7 @@ export function createBridgeServer(base: ServerOptions): Server {
     let opts = base;
     const inWorld = WORLD_PATH.exec(url.pathname);
     if (inWorld && base.world) {
-      if (base.token !== undefined && !rightToken(req.headers.authorization, base.token)) {
+      if (!authorized(req.headers.authorization, base)) {
         return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Device not paired."}');
       }
       const w = await base.world(inWorld[1]!);
@@ -199,7 +220,8 @@ export function createBridgeServer(base: ServerOptions): Server {
       url.pathname = inWorld[2]!;
     }
     const api = ['/events', '/resume', '/order', '/buildings.json', '/port/open', '/port/close', '/port/ticket', '/worlds', '/github/open', '/github/close', '/settings', '/rules', '/tailscale', '/push', '/push/subscribe', '/push/unsubscribe', '/push/test'].includes(url.pathname);
-    if (api && opts.token !== undefined && !rightToken(req.headers.authorization, opts.token)) {
+    if (url.pathname === '/session' && opts.sessions) return void sessionRoute(req, res, opts.sessions);
+    if (api && !authorized(req.headers.authorization, opts)) {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"message":"Device not paired."}');
     }
     if (url.pathname === '/events' && req.method === 'GET' && opts.log) return events(req, res, opts, opts.log, url);
@@ -271,6 +293,19 @@ export function fromThisMachine(host: string | undefined): boolean {
 async function tailscaleRoute(res: ServerResponse, ts: NonNullable<ServerOptions['tailscale']>): Promise<void> {
   const s = await ts.status();
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...s, dnsAdmin: TAILSCALE_DNS_ADMIN }));
+}
+
+/**
+ * `POST /session` (no token: this is how a Tailscale device gets one) →
+ * `{ token, expiresAt, login, k }`, or 403/503 with `{ message }`. The checks
+ * are in sessions.ts; the JSON body keeps other sites out too (preflight).
+ */
+async function sessionRoute(req: IncomingMessage, res: ServerResponse, sessions: NonNullable<ServerOptions['sessions']>): Promise<void> {
+  const json = (status: number, v: unknown) => res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
+  if ((await jsonBody(req, res)) === undefined) return;
+  const r = await sessions.open(req.headers);
+  if ('status' in r) return void json(r.status, { message: r.message });
+  json(200, { ...r, k: sessions.sealKey });
 }
 
 /**

@@ -184,6 +184,7 @@ services:
       edge: {}
       control: {}
       port: {}
+      serve: {}
 
   # Optional (./start.sh --tailscale, which puts COMPOSE_PROFILES=tailscale in
   # .env): the game and the port on your tailnet, with HTTPS, without opening
@@ -203,7 +204,10 @@ services:
       - ts-sock:/run/tailscale
       - ./tailscale/start.sh:/pac/start.sh:ro
     networks:
-      edge: {}
+      # Its own network with Caddy, at a fixed address: Caddy's :8090
+      # (identity headers trusted) answers only it.
+      serve:
+        ipv4_address: 172.29.0.20
 
 networks:
   agents:
@@ -216,6 +220,12 @@ networks:
     name: pac-egress
   edge:
     name: pac-edge
+  # Tailscale Serve → Caddy, nothing else.
+  serve:
+    name: pac-serve
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
   control:
     name: pac-control
     internal: true

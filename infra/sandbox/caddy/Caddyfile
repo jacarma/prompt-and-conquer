@@ -4,16 +4,40 @@
 	auto_https off
 }
 
-# The game (PWA) and its event stream, both served by pac-bridge.
+# The game (PWA) and its event stream, both served by pac-bridge: this
+# computer and the Wi-Fi. Tailscale's identity headers are dropped: here,
+# anyone could send them.
 :8080 {
+	request_header -Tailscale-User-Login
+	request_header -Tailscale-User-Name
+	request_header -Tailscale-User-Profile-Pic
 	reverse_proxy bridge:8080
+}
+
+# The game through Tailscale Serve: not published on the host, and only for
+# the tailscale container's fixed address (the preview, agent code, can reach
+# Caddy too, on the port network). Serve fills the identity headers itself
+# and drops any a device sends, so here they say who is connecting: the
+# bridge gives the owner's devices a session.
+:8090 {
+	@serve remote_ip 172.29.0.20
+	handle @serve {
+		reverse_proxy bridge:8080
+	}
+	handle {
+		respond 403
+	}
 }
 
 # The port: the product the agent built, on an origin of its own so its code
 # can't touch the game's. Only for paired devices: the game hands out a
 # one-use ticket, /__pac/enter turns it into a cookie for this origin, and
-# the bridge checks that cookie on every request.
+# the bridge checks that cookie on every request. The agent's code never
+# learns who is looking: identity headers are dropped.
 :8081 {
+	request_header -Tailscale-User-Login
+	request_header -Tailscale-User-Name
+	request_header -Tailscale-User-Profile-Pic
 	handle /__pac/enter {
 		rewrite * /preview/enter?{query}
 		reverse_proxy bridge:8080

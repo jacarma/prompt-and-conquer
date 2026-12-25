@@ -18,9 +18,11 @@ chmod 0666 "$sock"
 # No --timeout: it waits for the sign-in. Same flags every time, or a restart would refuse them.
 until ts up --hostname="${TS_HOSTNAME:-pac}" --accept-dns=false; do sleep 5; done
 
+# The game goes to Caddy's :8090, its Tailscale-only door (identity headers
+# trusted there), the port to :8081.
 # Serve needs HTTPS certificates on in the tailnet (DNS page of the admin
 # panel). Until then it can't be set: try again, quietly, every 30 s.
-until ts serve --bg --yes --https=443 http://edge:8080 >/dev/null 2>&1 \
+until ts serve --bg --yes --https=443 http://edge:8090 >/dev/null 2>&1 \
   && ts serve --bg --yes --https=8443 http://edge:8081 >/dev/null 2>&1; do
   sleep 30
 done
